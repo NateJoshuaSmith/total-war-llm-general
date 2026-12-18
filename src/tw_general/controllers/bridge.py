@@ -73,7 +73,7 @@ def _parser() -> argparse.ArgumentParser:
         "--display",
         choices=("plan", "off"),
         default="plan",
-        help="Show the general's plan in the advisor, or not. The default is plan.",
+        help="Write the general's plan into the orders file, or not. The default is plan.",
     )
     return parser
 

@@ -370,12 +370,12 @@ def test_plan_step_sends_the_plan_and_no_orders() -> None:
     assert saved[-1].results[0].kind == "plan"
 
 
-def test_plan_display_scenario_sends_a_plan_then_a_screenshot() -> None:
+def test_plan_display_scenario_sends_a_plan_and_waits() -> None:
     scenario = ScenarioRepository(SCENARIOS).read("plan_display")
     assert scenario.battle == "test1"
+    assert len(scenario.steps) == 2
     assert scenario.steps[0].plan == "Hold the ridge"
     assert scenario.steps[1].wait == 6
-    assert scenario.steps[2].screenshot == "plan_shown"
 
 
 def test_speed_step_sends_speed_and_no_orders() -> None:

@@ -1160,9 +1160,6 @@ describe("order tick", function()
     if opts.speed ~= nil then
       battle_obj.modify_battle_speed = opts.speed
     end
-    if opts.advisor ~= nil then
-      battle_obj.show_advisor_message = opts.advisor
-    end
     _G.battle = battle_obj
     real_open = io.open
     io.open = function(path, mode)
@@ -1553,88 +1550,39 @@ describe("order tick", function()
     if not ok then error(err, 0) end
   end)
 
-  it("shows the same plan once, then a different plan", function()
-    local messages = {}
-    local keys = {}
-    orders_text = "seq=43\nplan=Hold the ridge\nend\n"
-    install({
-      advisor = function(_, key, message)
-        keys[#keys + 1] = key
-        messages[#messages + 1] = message
-      end,
-    })
-    local ok, err = pcall(function()
-      twllm_tick()
-      orders_text = "seq=44\nplan=Hold the ridge\nend\n"
-      twllm_tick()
-      orders_text = "seq=45\nplan=Fall back\nend\n"
-      twllm_tick()
-      assert.are.same({ "Hold the ridge", "Fall back" }, messages)
-      assert.are.same({ "", "" }, keys)
-      assert.are.same({}, calls)
-      assert.is_nil(seen.created)
-      local text = lines_text()
-      local shown = 0
-      for line in text:gmatch("[^\n]+") do
-        if line:find("plan shown:", 1, true) then shown = shown + 1 end
-      end
-      assert.are.equal(2, shown)
-      assert.is_truthy(text:find("plan shown: Hold the ridge", 1, true))
-      assert.is_truthy(text:find("plan shown: Fall back", 1, true))
-      assert.is_nil(text:find("FAILED", 1, true))
-      assert.is_nil(text:find("took control", 1, true))
-    end)
-    restore()
-    if not ok then error(err, 0) end
-  end)
-
-  it("a throwing advisor does not stop the order", function()
+  it("logs plan: once per change, before the orders", function()
     local position = {
       get_x = function() return 4 end,
       get_z = function() return 8 end,
     }
-    orders_text = "seq=40\nplan=Hold the ridge\nunit=1\naction=halt\nend\n"
+    orders_text = "seq=40\nplan=Hold the ridge\nend\n"
     install({
       enemy_units = { { position = function() return position end } },
-      advisor = function() error("no advisor", 0) end,
     })
     local ok, err = pcall(function()
       twllm_tick()
-      local text = lines_text()
-      assert.is_truthy(text:find("plan FAILED: no advisor", 1, true))
-      assert.is_truthy(text:find("order seq=40 applied", 1, true))
-      local failed_at = text:find("plan FAILED:", 1, true)
-      local order_at = text:find("order seq=40 applied", 1, true)
-      assert.is_true(failed_at < order_at)
-      assert.is_truthy(text:find("halt", 1, true))
-    end)
-    restore()
-    if not ok then error(err, 0) end
-  end)
-
-  it("a missing advisor is logged once and the orders still run", function()
-    local position = {
-      get_x = function() return 4 end,
-      get_z = function() return 8 end,
-    }
-    orders_text = "seq=41\nplan=Hold the ridge\nunit=1\naction=halt\nend\n"
-    install({
-      enemy_units = { { position = function() return position end } },
-    })
-    local ok, err = pcall(function()
+      orders_text = "seq=41\nplan=Hold the ridge\nend\n"
       twllm_tick()
       orders_text = "seq=42\nplan=Fall back\nunit=1\naction=halt\nend\n"
       twllm_tick()
       local text = lines_text()
-      local failed = 0
+      local shown = 0
       for line in text:gmatch("[^\n]+") do
-        if line:find("plan FAILED:", 1, true) then failed = failed + 1 end
+        if line:find("plan:", 1, true) then shown = shown + 1 end
       end
-      assert.are.equal(1, failed)
-      assert.is_truthy(text:find(
-        "plan FAILED: show_advisor_message is missing", 1, true))
-      assert.is_truthy(text:find("order seq=41 applied", 1, true))
+      assert.are.equal(2, shown)
+      assert.is_truthy(text:find("plan: Hold the ridge", 1, true))
+      assert.is_truthy(text:find("plan: Fall back", 1, true))
+      assert.is_nil(text:find("show_advisor_message", 1, true))
+      local before_order = text:sub(1, text:find("plan: Fall back", 1, true) - 1)
+      assert.is_nil(before_order:find("took control", 1, true))
+      assert.is_nil(before_order:find("order seq=", 1, true))
       assert.is_truthy(text:find("order seq=42 applied", 1, true))
+      local plan_at = text:find("plan: Fall back", 1, true)
+      local order_at = text:find("order seq=42 applied", 1, true)
+      assert.is_true(plan_at < order_at)
+      assert.is_nil(text:find("FAILED", 1, true))
+      assert.is_nil(text:find("tick ERR", 1, true))
     end)
     restore()
     if not ok then error(err, 0) end

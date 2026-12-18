@@ -61,7 +61,7 @@ class SpeedStep(_Step):
 
 
 class PlanStep(_Step):
-    """Show this one-line plan in the advisor and send no orders."""
+    """Send this one-line plan and no orders."""
 
     plan: str = Field(min_length=1, max_length=120)
 

@@ -7,8 +7,9 @@
 -- An optional speed= line (0.1 to 1) slows the battle. 0 is rejected:
 -- this timer runs on game time, so a pause would freeze it. It may be
 -- the only line besides seq and end.
--- An optional plan= line is one sentence for the advisor box. It may be
--- the only line besides seq and end. The same text is shown once.
+-- An optional plan= line is one sentence. When the text changes, Lua logs
+-- "plan: <text>". It may be the only line besides seq and end. The advisor
+-- is not used: our own words there crash the game.
 -- Every tick rewrites twllm_state.txt.
 -- TWLLM_TEST loads the parser and returns before the game, the log, or any
 -- other file is touched.
@@ -23,7 +24,6 @@ local MAX_ORDER_BYTES = 4096
 local MAX_ORDERS = 30
 local last_seq_text, tick_count, last_reason, last_tick_error = nil, 0, nil, nil
 local last_plan_text = nil
-local advisor_missing = false
 local shattered_logged = false
 local controllers = {}
 
@@ -57,7 +57,6 @@ function twllm_test_reset()
   last_reason = nil
   last_tick_error = nil
   last_plan_text = nil
-  advisor_missing = false
   shattered_logged = false
   controllers = {}
   test_lines = {}
@@ -367,7 +366,7 @@ function twllm_parse_orders(text)
     return speed_only_batch(values, speed, speed_text, plan)
   end
 
-  -- seq and plan, with no orders: show the plan and nothing else.
+  -- seq and plan, with no orders: log the plan and nothing else.
   if not saw_order_key and plan ~= nil then
     return plan_only_batch(values, plan)
   end
@@ -666,30 +665,15 @@ local function apply_one(order)
   finish_unless_skipped(order, ok, err)
 end
 
--- Once per new seq, before the orders. A missing or throwing call is logged
--- and does not stop the orders in the same file.
+-- Once per new seq, before the orders. The same text is logged once.
+-- Do not call show_advisor_message. Free text crashes Napoleon natively,
+-- so pcall cannot catch it. A key the game already has does work.
 local function apply_plan(batch)
   local text = batch.plan
   if text == nil or text == "" then return end
-  if text == last_plan_text or advisor_missing then return end
-  -- battle:show_advisor_message(localisation_key, default_message). An empty
-  -- key and this sentence is how Napoleon's own scripts show text that is
-  -- not a loc key. The method lives on the battle object.
-  local ok, err = pcall(function()
-    local show = battle.show_advisor_message
-    if show == nil then error("show_advisor_message is missing", 0) end
-    show(battle, "", text)
-  end)
-  if ok then
-    last_plan_text = text
-    log("plan shown: " .. text)
-    return
-  end
-  local message = tostring(err)
-  if message:find("show_advisor_message is missing", 1, true) then
-    advisor_missing = true
-  end
-  log("plan FAILED: " .. message)
+  if text == last_plan_text then return end
+  last_plan_text = text
+  log("plan: " .. text)
 end
 
 local function apply_speed(batch)

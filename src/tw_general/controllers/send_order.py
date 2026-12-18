@@ -92,7 +92,7 @@ def _parser() -> argparse.ArgumentParser:
         "--plan",
         default=None,
         help=(
-            'One line for the advisor, for example "Hold the ridge". '
+            'One line of the plan, for example "Hold the ridge". '
             "On its own, writes a plan-only file."
         ),
     )

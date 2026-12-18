@@ -11,6 +11,7 @@ These come from Phase 0 testing in Napoleon (see `CLAUDE.md`, "Phase 0 findings"
 - Napoleon's Lua reports 5.1 but **is missing parts of the standard library**: `math.huge` is nil. Use only functions confirmed in game. The script logs a `lua libs:` line at load.
 - **Lua numbers are single precision** (about 7 significant digits). Never compare IDs or large numbers as numbers; compare their text.
 - Never call `vfs.exists` or touch `package.loaders` (both crash the game, and pcall can't catch it).
+- Never call `show_advisor_message` with words the game does not already have. A known loc key works; our own text crashes the game natively, and pcall can't catch it. See "The plan".
 - Every Lua entry point the game calls (timer, phase handler) wraps its work in `pcall`. A bad file, a Lua error or a missing unit must never crash or stall the battle.
 
 ## Files
@@ -38,7 +39,7 @@ All three are plain ASCII text, one `key=value` per line, and **last line `end`*
 | `angle` | Facing in degrees for a `move`. 0 faces +z (north); the angle increases clockwise, the same convention as `bearing` in the state file | Optional. Both `angle` and `width`, or neither. Must be finite |
 | `width` | Line width in metres for a `move` | Optional. Both or neither. Finite and greater than 0. Order validation also requires 10 to 400 m |
 | `speed` | Battle speed for this new `seq` | Optional. Finite number from 0.1 to 1 inclusive. 1 is normal speed. There is no pause. Top-level only, not on an `o=` line. See "Battle speed" |
-| `plan` | One line of the general's plan for the advisor box | Optional. Printable ASCII, at most 120 characters, everything after the first `=`. Top-level only. See "The plan" |
+| `plan` | One line of the general's plan, logged by Lua | Optional. Printable ASCII, at most 120 characters, everything after the first `=`. Top-level only. See "The plan" |
 
 Unknown keys are ignored. `speed=` is not an unknown key. Python writes the file atomically (`.tmp` then rename, retrying if Windows has it locked). For the three mode orders, Lua calls `controller:fire_at_will(on)`, `controller:skirmish(on)` or `controller:melee(on)` with a boolean, and logs `order seq=... unit N fire_at_will=true` (and the same shape for skirmish and melee).
 
@@ -92,7 +93,7 @@ Python refuses a speed outside 0.1 to 1 before it writes the file. `send_order -
 
 ### The plan
 
-`plan=` is optional and top-level. It is one line for the in-game advisor. The text is everything after the first `=`, so it may contain `=`. It may sit next to one order, next to `o=` lines, next to `speed=`, or on its own with `seq` and `end`:
+`plan=` is optional and top-level. It is one line of the general's plan. The text is everything after the first `=`, so it may contain `=`. It may sit next to one order, next to `o=` lines, next to `speed=`, or on its own with `seq` and `end`:
 
 ```
 seq=1793507896190
@@ -100,9 +101,17 @@ plan=Hold the ridge
 end
 ```
 
-Python makes the text safe before it writes the file: line breaks are removed, any character that is not printable ASCII is replaced with `?`, and the line is cut to 120 characters. An empty plan is left out. Lua shows at most 120 characters.
+Python makes the text safe before it writes the file: line breaks are removed, any character that is not printable ASCII is replaced with `?`, and the line is cut to 120 characters. An empty plan is left out. Lua keeps at most 120 characters.
 
-Lua shows the line when the text differs from the plan it last showed. The call is `battle:show_advisor_message("", text)`, inside a pcall, before the orders in that file. Napoleon's own battle scripts take that as two arguments, a localisation key and a default message (`battle_manager:show_advisor_message` in `data.pack` forwards both to the battle object). An empty key and this sentence is how those scripts show text that is not a loc key. Lua logs `plan shown: <text>` or `plan FAILED: <error>`. If `show_advisor_message` is missing, that failure is logged once and the orders in the same file still run. A throwing call is logged and does not stop the orders either. The same plan text is not shown again.
+Lua logs `plan: <text>` when the text differs from the plan it last logged, before the orders in that file. The same text is not logged again. It does not call the advisor.
+
+**Free text in the advisor box crashes the game** (probed in game, 2026-12-18, PR #78). `show_advisor_message` takes a localisation key and a default message. A key the game already has works. Our own words crash Napoleon. The crash is native, the same kind as `vfs.exists`, so `pcall` does not catch it and the battle script never gets to log a failure. Three calls were tried:
+
+- `show_advisor_message("CreativeAssembly.HB_Lodi_Intro_1", "")`, a key the game knows: works. The advisor shows Lodi's intro line.
+- `show_advisor_message("twllm_plan", text)`, a made-up key and our own text: crashes.
+- `show_advisor_message("", text)`, as this change first shipped it: crashes, 3 runs out of 3. In all 3 runs of `plan_display`, Napoleon closed right after the plan was written, before the script could log anything.
+
+The advisor only shows text the game already has. Our own words would need our own text entries in a mod pack, which is separate work. No other script call in `data.pack` puts text on screen. Until that exists, the plan is the `plan:` line in the Lua log, next to the orders.
 
 The bridge takes `--display plan|off`. The default is `plan`. `off` never writes `plan=`. With `plan`, the commander decider writes the accepted decision's plan on the file for that decision: with the orders, or on its own when the decision is a hold or every order was refused. The decision log records the plan either way.
 

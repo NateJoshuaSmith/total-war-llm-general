@@ -60,7 +60,7 @@ _PLAN_MAX = 120
 
 
 def sanitize_plan(text: str) -> str:
-    """One advisor line: printable ASCII, line breaks removed, at most 120 characters.
+    """One plan line: printable ASCII, line breaks removed, at most 120 characters.
 
     An empty result is not written. ``=`` is kept, so the text can contain it.
     """
