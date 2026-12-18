@@ -2,8 +2,8 @@ import logging
 from pathlib import Path
 
 from tw_general.models.battle_state import BattleState
-from tw_general.models.decision import Decision, HaltIntent, MoveIntent
-from tw_general.models.order import HaltOrder, MoveOrder
+from tw_general.models.decision import AttackIntent, Decision, HaltIntent, MoveIntent
+from tw_general.models.order import AttackOrder, HaltOrder, MoveOrder
 from tw_general.repositories.run_files import MetricsRepository, SnapshotRepository
 from tw_general.services.bridge_service import BridgeService
 from tw_general.services.deciders import ScriptedDecider
@@ -96,6 +96,22 @@ def test_same_state_is_decided_once() -> None:
 
 def test_out_of_range_unit_is_dropped_and_counted() -> None:
     decider = _FixedDecider(Decision(orders=[MoveIntent(unit=99, x=0.0, z=0.0)]))
+    service, orders = _service(_States(STATE), decider)
+    service.tick()
+    assert orders.orders == []
+    assert service.metrics.invalid_orders == 1
+
+
+def test_attack_order_is_written() -> None:
+    decider = _FixedDecider(Decision(orders=[AttackIntent(unit=1, target=2, run=False)]))
+    service, orders = _service(_States(STATE), decider)
+    service.tick()
+    assert orders.orders == [AttackOrder(seq=1000, unit=1, target=2, run=False)]
+
+
+def test_attack_on_a_missing_enemy_unit_is_dropped_and_counted() -> None:
+    # The fixture's enemy (alliance 1) army 1 has 2 units.
+    decider = _FixedDecider(Decision(orders=[AttackIntent(unit=1, target=3)]))
     service, orders = _service(_States(STATE), decider)
     service.tick()
     assert orders.orders == []
