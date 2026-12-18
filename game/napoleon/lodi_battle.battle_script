@@ -16,10 +16,14 @@
 -- reflex_closing_m (0 to 50) is a test setting for how much closing counts.
 -- reflex_release_m (0 to 1000) is a test setting for how far cavalry must be
 -- before a square is left. Absent leaves that distance at 200.
--- TWLLM_OPPONENT is set on the first line when this script is deployed.
--- "ai" logs the player side's positions so a probe can see whether they moved.
--- Anything else logs "opponent: off". Napoleon has no AI planner, so this
--- script never creates one.
+-- TWLLM_OUR_ALLIANCE is the first line when this script is deployed. It is
+-- the Lua alliance we command, 1 or 2. The battle file's our_side is the XML
+-- id, one less: 0 is the player (Lua alliance 1) and 1 is Lua alliance 2.
+-- Missing or anything else is today's side, XML id 1 (Lua alliance 2), and
+-- one log line says so. Load logs both numbers.
+-- TWLLM_OPPONENT is the next line. "ai" logs the other side's positions so a
+-- probe can see whether they moved. Anything else logs "opponent: off".
+-- Napoleon has no AI planner, so this script never creates one.
 -- TWLLM_TEST loads the parser and returns before the game, the log, or any
 -- other file is touched.
 -- Log lines start "YYYY-MM-DD HH:MM:SS"; the test runner lines them up with
@@ -59,6 +63,8 @@ local reflex_lines = {}
 -- line is once per battle. The following tick says whether it reads again.
 local count_skip_logged = false
 local count_followup_due = false
+-- Set once per battle, so a bad TWLLM_OUR_ALLIANCE logs a single line.
+local our_side_logged = false
 
 local test_lines = {}
 
@@ -109,6 +115,7 @@ function twllm_test_reset()
   reflex_lines = {}
   count_skip_logged = false
   count_followup_due = false
+  our_side_logged = false
 end
 
 function twllm_test_square_settings(settings)
@@ -588,18 +595,54 @@ local function write_state()
   log("tick " .. tick_count .. " state written (" .. unit_count .. " units)")
 end
 
-local function player_army()
-  return battle:alliances():item(1):armies():item(1)
+-- 1 or 2 when the deployed script set it. Nil means missing or not one of those.
+local function configured_alliance()
+  local value = TWLLM_OUR_ALLIANCE
+  if value == 1 or value == 2 then return value end
+  return nil
 end
 
-local function enemy_army()
-  return battle:alliances():item(2):armies():item(1)
+local function note_our_side()
+  if our_side_logged then return end
+  our_side_logged = true
+  local value = configured_alliance()
+  if value == nil then
+    log("our side: missing or bad, using xml 1 (lua alliance 2)")
+    return
+  end
+  log("our side: xml " .. (value - 1) .. " (lua alliance " .. value .. ")")
 end
 
--- The player's army, alliance 1. Nil when target is past the end; the log line
--- is the whole result, and the caller must not order the unit.
+function twllm_note_our_side()
+  note_our_side()
+end
+
+local function our_index()
+  note_our_side()
+  return configured_alliance() or 2
+end
+
+local function their_index()
+  if our_index() == 1 then return 2 end
+  return 1
+end
+
+local function army_at(index)
+  return battle:alliances():item(index):armies():item(1)
+end
+
+local function our_army()
+  return army_at(our_index())
+end
+
+local function their_army()
+  return army_at(their_index())
+end
+
+-- Their army. Nil when target is past the end; the log line is the whole
+-- result, and the caller must not order the unit.
 local function attack_target_unit(order)
-  local targets = player_army():units()
+  local targets = their_army():units()
   local count = targets:count()
   if order.target > count then
     log("order seq=" .. order_label(order) .. " target " .. order.target
@@ -728,7 +771,7 @@ end
 local function command_unit(index, unit)
   local controller = controllers[index]
   if controller ~= nil then return controller end
-  controller = enemy_army():create_unit_controller()
+  controller = our_army():create_unit_controller()
   controller:add_units(unit)
   controller:take_control()
   controllers[index] = controller
@@ -741,7 +784,7 @@ end
 local function apply_one(order)
   log("order seq=" .. order_label(order) .. " read: " .. order.action .. " unit " .. order.unit)
 
-  local units = enemy_army():units()
+  local units = our_army():units()
   local count = units:count()
   if order.unit > count then
     log("order seq=" .. order_label(order) .. " unit " .. order.unit
@@ -960,12 +1003,12 @@ local function better_threat(candidate, best)
 end
 
 local function best_threat(row, enemies)
-  local prev_inf = last_pos[pos_key(2, row.index)]
+  local prev_inf = last_pos[pos_key(our_index(), row.index)]
   if prev_inf == nil then return nil end
   local best = nil
   for _, cav in ipairs(enemies) do
     if charging_cavalry(cav) then
-      local prev_cav = last_pos[pos_key(1, cav.index)]
+      local prev_cav = last_pos[pos_key(their_index(), cav.index)]
       if prev_cav ~= nil then
         local now_d = gap(row.x, row.z, cav.x, cav.z)
         local then_d = gap(prev_inf.x, prev_inf.z, prev_cav.x, prev_cav.z)
@@ -997,8 +1040,9 @@ local function form_square(row, threat)
   in_reflex_square[row.index] = true
   quiet_ticks[row.index] = 0
   log(string.format(
-    "reflex: unit %d square (cav a1.1.%d at %d m, closing %d m)",
-    row.index, threat.index, whole_metres(threat.distance), whole_metres(threat.closing)))
+    "reflex: unit %d square (cav a%d.1.%d at %d m, closing %d m)",
+    row.index, their_index(), threat.index, whole_metres(threat.distance),
+    whole_metres(threat.closing)))
   reflex_lines[#reflex_lines + 1] = "reflex=" .. row.index .. ",square"
 end
 
@@ -1062,8 +1106,8 @@ end
 
 -- Orders have already run this tick. The state write that follows records reflex= lines.
 local function apply_square_reflex()
-  local ours = read_side(enemy_army())
-  local enemies = read_side(player_army())
+  local ours = read_side(our_army())
+  local enemies = read_side(their_army())
   if not note_unit_count(ours ~= nil and enemies ~= nil) then return end
   if reflex_enabled then
     for _, row in ipairs(ours) do
@@ -1080,8 +1124,8 @@ local function apply_square_reflex()
       end
     end
   end
-  remember_positions(2, ours)
-  remember_positions(1, enemies)
+  remember_positions(our_index(), ours)
+  remember_positions(their_index(), enemies)
 end
 
 -- "ai" is the only mode that logs positions. Deploy writes the global.
@@ -1104,7 +1148,7 @@ end
 
 -- One line, so a minute of the log shows whether the French moved.
 local function log_opponent_positions()
-  local units = player_army():units()
+  local units = their_army():units()
   local count = units:count()
   if type(count) ~= "number" then
     log("opponent: positions unreadable")
@@ -1192,6 +1236,7 @@ end
 
 if TWLLM_TEST then return end
 
+note_our_side()
 log("lodi battle script loaded")
 log("lua libs: math.floor=" .. type(math.floor)
   -- Startup log only. Any other math.huge in this file is a luacheck error.

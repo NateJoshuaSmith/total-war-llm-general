@@ -21,8 +21,9 @@ _REFUSAL_LINE = re.compile(
 def types_for_alliance(battle: Battle, alliance: int) -> dict[int, str]:
     """Catalogue type for each unit index.
 
-    Lua alliance numbers are 1-based. The battle file's first side is alliance 1,
-    and the side we command in test1 is alliance 2. Unit 1 is that side's first unit.
+    Lua alliance numbers are 1-based. The battle file's first side is alliance 1.
+    ``alliance`` is the side we command (``Battle.our_alliance``). Unit 1 is that
+    side's first unit. test1 still commands alliance 2.
     """
     side_index = alliance - 1
     if side_index < 0 or side_index >= len(battle.sides):

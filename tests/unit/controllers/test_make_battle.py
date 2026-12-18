@@ -25,7 +25,9 @@ def test_writes_xml_and_a_script_that_names_the_opponent(
     folder = tmp_path / "data" / "twllm_battles" / "test1"
     xml_path = folder / "test1.xml"
     script_path = folder / "test1.battle_script"
-    assert script_path.read_bytes() == b'TWLLM_OPPONENT = "none"\n' + _SCRIPT.read_bytes()
+    assert script_path.read_bytes() == (
+        b'TWLLM_OUR_ALLIANCE = 2\nTWLLM_OPPONENT = "none"\n' + _SCRIPT.read_bytes()
+    )
     written = xml_path.read_text(encoding="utf-8")
     expected = _FIXTURE.read_text(encoding="utf-8")
     assert _signature(ET.fromstring(written)) == _signature(ET.fromstring(expected))
@@ -62,7 +64,7 @@ def test_ai_attacks_gives_the_clock_to_the_french(tmp_path: Path) -> None:
     assert [_aggression(alliance) for alliance in alliances] == ["1", "1"]
     assert _timeout_winner(folder / "ai_attacks.xml") == "0"
     script = (folder / "ai_attacks.battle_script").read_bytes()
-    assert script.startswith(b'TWLLM_OPPONENT = "none"\n')
+    assert script.startswith(b'TWLLM_OUR_ALLIANCE = 2\nTWLLM_OPPONENT = "none"\n')
 
 
 def test_mismatched_name_exits_1_and_writes_nothing(

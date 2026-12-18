@@ -37,7 +37,21 @@ def _battle(**overrides: object) -> dict[str, object]:
 def test_timeout_winner_defaults_to_alliance_1() -> None:
     battle = Battle.model_validate(_battle())
     assert battle.timeout_winner == 1
+    assert battle.our_side == 1
+    assert battle.our_alliance == 2
     assert [side.aggression for side in battle.sides] == [None, None]
+
+
+def test_our_side_0_is_lua_alliance_1() -> None:
+    battle = Battle.model_validate(_battle(our_side=0))
+    assert battle.our_alliance == 1
+
+
+@pytest.mark.parametrize("side", [2, -1])
+def test_rejects_an_our_side_that_is_not_an_alliance(side: int) -> None:
+    with pytest.raises(ValidationError) as caught:
+        Battle.model_validate(_battle(our_side=side))
+    assert "our_side" in str(caught.value)
 
 
 @pytest.mark.parametrize("winner", [2, -1])

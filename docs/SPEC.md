@@ -152,7 +152,7 @@ The test1 entries come from the ability probe. The probe tests each unit in its 
 
 `unlimber` on a gun depends on whether the gun is limbered. The 12-lber starts the battle unlimbered, so the probe refuses `unlimber`, and the table still lists it. The same order was applied in the gate battle after the gun had moved and limbered. The file's `_note` says the same.
 
-`bridge --battle test1` (the default) reads `eval/battles/test1.json`. Alliance numbers are the ones in the state file: 1 is the first side, 2 is the side we command. Unit 1 is that side's first unit. The commander checks abilities before it writes an order. The scenario decider does not, so a probe can order every ability even after the table is filled.
+`bridge --battle test1` (the default) reads `eval/battles/test1.json`. Alliance numbers are the ones in the state file: 1 is the first side, 2 is the second. Which of those we command is the battle file's `our_side`. On test1 that is alliance 2. Unit 1 is that side's first unit. The commander checks abilities before it writes an order. The scenario decider does not, so a probe can order every ability even after the table is filled.
 
 On a commander report, each of our living units gains the list after its status and before the nearest enemy: `a2.1.3 inf 100% (20,0) ok abilities: square_formation, fire_and_advance near ...`. `abilities: unknown` means no table entry. `abilities: none` means the entry is an empty list. That same report is what the next request shows. `commander menu` says abilities depend on the unit and points at the report.
 
@@ -160,7 +160,9 @@ When the game refuses an ability, Lua logs the attempt and then the game's own f
 
 `eval/scenarios/ability_probe.json` orders `square_formation`, `fire_and_advance`, `wedge_formation`, `unlimber` and `rally` on each of our units in test1. Square, wedge and unlimber are ordered twice, so a unit that has the ability ends as it started. The other two are ordered once. Each order waits for the next battle state, which is when Lua has logged the result. The scenario sets `record_unsupported`: a `FAILED` line that says `does not support` does not fail the run, and it counts as handled so the scenario can finish. A `tick ERR` line does not fail this scenario, and neither does a reflex line, so a refusal cannot stop the probe by making the next engine call fail or by tripping the square reflex. Any other failure still fails the run. The probe tests units in their starting state.
 
-Fill the table from that run's Lua log. Write an entry for a unit type only when all five abilities were ordered for it. List the ones the log did not refuse. Keep `unlimber` on a gun even when the starting-state probe refuses it. If every other ability was refused too, the gun's entry is still `["unlimber"]`. If a type that is not a gun refused all five, the entry is `[]`. Leave a type out when the probe did not finish it.
+`eval/scenarios/french_ability_probe.json` does the same on `eval/battles/french_probe.json`. That battle sets `our_side` to 0, so the probe commands the player side, and its first side is one of each French type the gate battles use. The clock still belongs to the AI, so it holds while the units are in their starting state. The French rows of the ability table are filled from that run's log. They are not in the table until that in-game run.
+
+Fill a type's row from the probe that ordered it: the test1 probe for the Austrian types already in the table, the French probe for the French types. Write an entry only when all five abilities were ordered for that type. List the ones the log did not refuse. Keep `unlimber` on a gun even when the starting-state probe refuses it. If every other ability was refused too, the gun's entry is still `["unlimber"]`. If a type that is not a gun refused all five, the entry is `[]`. Leave a type out when the probe did not finish it. The French rows stay out of the table until the French probe has been run in game.
 
 ### `twllm_state.txt`
 
@@ -191,7 +193,7 @@ Settings are plain Lua locals at the top of the battle script:
 | `square_release_ticks` | 2 | How many ticks in a row that has to be true |
 | `square_cooldown_ticks` | 3 | After leaving square, that unit does not leave again until this many ticks have passed. The same wait applies before a cancelled reflex square may form again |
 
-Our side is alliance 2, army 1. The enemy is alliance 1, army 1. A unit of ours is checked when it is infantry, alive (`men` > 0), not routing and not shattered. If `is_shattered` or `is_routing` is missing or throws, that answer counts as no. Napoleon has no `is_shattered` in this battle, and the state writer already leaves a failed flag empty. An enemy cavalry unit triggers square when it is alive, not routing, at or inside `square_trigger_m`, and the straight-line gap has shrunk by at least `charge_closing_m` since the previous tick. Our infantry walking toward cavalry that is standing still counts: closing is the change in the gap, not only the cavalry's own move. The first tick has no previous positions, so it never forms square. At exactly 120 m and exactly 15 m of closing, it does. Among several cavalry that qualify, the log names the one that closed the most, then the nearest, then the lowest index.
+Our side is the Lua alliance named by `TWLLM_OUR_ALLIANCE` (1 or 2), army 1. Their side is the other alliance, army 1. When that setting is missing or not 1 or 2, Lua logs one line and uses today's side: we are alliance 2 and they are alliance 1. The battle file's `our_side` is the XML id, one less than the Lua index. A unit of ours is checked when it is infantry, alive (`men` > 0), not routing and not shattered. If `is_shattered` or `is_routing` is missing or throws, that answer counts as no. Napoleon has no `is_shattered` in this battle, and the state writer already leaves a failed flag empty. An enemy cavalry unit triggers square when it is alive, not routing, at or inside `square_trigger_m`, and the straight-line gap has shrunk by at least `charge_closing_m` since the previous tick. Our infantry walking toward cavalry that is standing still counts: closing is the change in the gap, not only the cavalry's own move. The first tick has no previous positions, so it never forms square. At exactly 120 m and exactly 15 m of closing, it does. Among several cavalry that qualify, the log names the one that closed the most, then the nearest, then the lowest index.
 
 Forming square calls `perform_special_ability("square_formation")` on a controller for that unit. If this reflex or an earlier order already took control, that same controller is reused, so a later order from the general still finds it. The first time, it creates one the same way an order does (`create_unit_controller`, `add_units`, `take_control`).
 
@@ -232,6 +234,8 @@ reflex: unit 3 square (cav a1.1.2 at 84 m, closing 22 m)
 reflex: unit 3 leaves square
 ```
 
+The number after `cav a` is their Lua alliance. It is 1 when we command alliance 2, and 2 when we command the player.
+
 Distances in the log are whole metres. The state file gets `reflex=3,square` or `reflex=3,unsquare` on that tick. The report shows `unit 3 formed square (reflex)` or `unit 3 left square (reflex)` on the tick it happened, and omits the line when nothing happened.
 
 A failing `perform_special_ability` (a unit with no square, or the call throws) is logged once, `reflex: unit 3 square FAILED: <error>`, and that unit is skipped from then on. The battle keeps going.
@@ -244,9 +248,10 @@ If a side's unit count is not a finite number, the reflex skips that tick instea
 
 The game's own Custom Battle menu can't run our script, so we make our own battles.
 
-- A battle is described in `eval/battles/<name>.json`: map preset, climate, `"opponent"` (`"ai"` or `"none"`, and `"none"` when the field is left out), `"timeout_winner"` (the alliance id written as `<timeout_winning_alliance_index>`, `1` when left out), and per side the faction, deployment zone, units (type key and position), and `"aggression"` (`0` or `1`). Left out, the first side's aggression is 1 and the second side's is 0. Python turns it into a battle XML. The gate battles are test2, test3, test4 and ai_attacks. test1 stays as on main, because every scenario uses it. What each setting does in Napoleon, and how wins are counted, is below and in `eval/gate.md`.
-- Output goes to `<game>\data\twllm_battles\<name>\`: `<name>.xml`, plus `<name>.battle_script`, a copy of `game/napoleon/lodi_battle.battle_script`. The copy's first line is `TWLLM_OPPONENT = "ai"` or `"none"`. The XML's `<battle_script>` is `<name>`. Loose files there load with no pack edit.
-- Alliance `id="0"` is the first side (the French, always the player) and `id="1"` is the second (the Austrians, the side the script takes). In Lua those are `alliances():item(1)` and `item(2)`, the same as Lodi. `<non_playable />` is written on alliance 1 so the file matches the one that already works. Napoleon ignores that tag for who plays.
+- A battle is described in `eval/battles/<name>.json`: map preset, climate, `"opponent"` (`"ai"` or `"none"`, and `"none"` when the field is left out), `"timeout_winner"` (the alliance id written as `<timeout_winning_alliance_index>`, `1` when left out), `"our_side"` (`0` or `1`, and `1` when left out), and per side the faction, deployment zone, units (type key and position), and `"aggression"` (`0` or `1`). Left out, the first side's aggression is 1 and the second side's is 0. Python turns it into a battle XML. The gate battles are test2, test3, test4 and ai_attacks. test1 stays as on main, because every scenario uses it. What each setting does in Napoleon, and how wins are counted, is below and in `eval/gate.md`.
+- `"our_side"` is the XML alliance id we command. `0` is the first side, which Napoleon always treats as the player, and Lua reaches it with `alliances():item(1)`. `1` is the second side, Lua `item(2)`, which is who we command when the field is left out. `test_run`, the bridge and the commander read this from the battle file. There is no second flag to keep in step with it.
+- Output goes to `<game>\data\twllm_battles\<name>\`: `<name>.xml`, plus `<name>.battle_script`, a copy of `game/napoleon/lodi_battle.battle_script`. The copy's first line is `TWLLM_OUR_ALLIANCE = 1` or `2` (the Lua index, one more than `our_side`). The next line is `TWLLM_OPPONENT = "ai"` or `"none"`. The XML's `<battle_script>` is `<name>`. Loose files there load with no pack edit.
+- Alliance `id="0"` is the first side (always the player) and `id="1"` is the second (always the game's battle AI). In Lua those are `alliances():item(1)` and `item(2)`, the same as Lodi. `<non_playable />` is written on alliance 1 so the file matches the one that already works. Napoleon ignores that tag for who plays. On test1 the first side is French and the second is Austrian. On the gate battles the armies are arranged the other way, so Claude's enemy matches each battle's description.
 - XML `<position x y>` maps to game x/z. The game nudges units at deploy, so the state file, not the XML, is the truth.
 - To play one, `user.script.txt` gets the line `game_startup_mode battle data/twllm_battles/<name>/<name>.xml;`. That file is UTF-16 LE with BOM and CRLF line endings. Every other line in it is kept, and a backup is made before the first change. Removing the line puts the game back to its normal menu.
 - Reference output: `tests/fixtures/battles/test1.xml`, the file that worked in game on 2026-11-01 (script renamed from `twllm_test` to `test1`).
@@ -261,9 +266,9 @@ Alliance 0 is always the player. Putting `<non_playable />` on the French, or on
 
 `timeout_winner` is who wins when the clock runs out. The default is 1, the Austrians, so the AI can hold and still win. `ai_attacks` is test1's units with `timeout_winner` 0 and Austrian aggression 1. In vanilla that is the game's AI (the Austrians) against an idle French side. Confirmed on an 8 minute run: the Austrians marched from z=-360 to the French line (z=320-350) and the fight was starting when time ran out (French 588 to 584). The AI attacks when waiting would lose.
 
-`ai_attacks` is the reference battle for that. test1 is unchanged, because every scenario uses it and an attacking AI would break those scenarios. test2, test3 and test4 keep the units they have. The next ticket swaps the sides, so Claude commands the French against this attacking Austrian AI.
+`ai_attacks` is the reference battle for that. test1 is unchanged, because every scenario uses it and an attacking AI would break those scenarios. test2, test3 and test4 set `our_side` to 0 and `timeout_winner` to 0. Claude commands the player, and the AI has to attack because waiting would lose. The armies are arranged from Claude's side: on test2 the enemy is cavalry-heavy, on test3 the enemy has the guns and we have none, and on test4 both sides are a full army with the French mix as the enemy. Load logs both numbers, for example `our side: xml 0 (lua alliance 1)`. A missing or bad `TWLLM_OUR_ALLIANCE` logs `our side: missing or bad, using xml 1 (lua alliance 2)` once and commands that side.
 
-`"opponent": "ai"` asks the deployed script to log the first side's positions (alliance id 0, the French). `"none"`, or a script with no setting, logs `opponent: off` and writes no positions. The lines in `lua_log.txt`:
+`"opponent": "ai"` asks the deployed script to log the other side's positions (their army). When `our_side` is 1, that is still the first side. When `our_side` is 0, it is the AI. `"none"`, or a script with no setting, logs `opponent: off` and writes no positions. The lines in `lua_log.txt`:
 
 ```
 opponent: ai
@@ -293,7 +298,7 @@ Each `u=` line gains, in this order after `men_alive`: `initial_men`, `bearing` 
 
 - A repository reads `twllm_state.txt` and returns the raw text, or nothing if the file is missing or has no `end` line.
 - A parser turns it into a Pydantic `BattleState`: `tick`, `last_seq`, and a list of `Unit` (alliance, army, index, x, z, men, initial_men, bearing, type, routing, shattered, ammo). A bad `u=` line is skipped and counted, not fatal.
-- Which alliance is ours (AI side) vs the enemy (player) is a setting, defaulting to "alliance 2 is ours" for Lodi.
+- Which alliance is ours is the battle file's `our_side`. Left out, alliance 2 is ours, as on test1 and Lodi. `0` commands the player (Lua alliance 1) so the game's AI is the opponent.
 
 ### Python: report builder
 

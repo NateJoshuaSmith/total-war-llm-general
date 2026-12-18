@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from tw_general.clients.screenshot import ScreenshotClient
 from tw_general.controllers.game_dir import resolve_game_dir
+from tw_general.models.battle import Battle
 from tw_general.repositories.battle_files import BattleRepository
 from tw_general.repositories.game_files import LogTail
 from tw_general.repositories.orders_file import OrdersFileRepository
@@ -56,7 +57,6 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--interval", type=float, default=0.5, help="Seconds between checks.")
     parser.add_argument("--max-seconds", type=float, default=None)
-    parser.add_argument("--our-alliance", type=int, default=2)
     parser.add_argument(
         "--battle",
         default="test1",
@@ -112,21 +112,37 @@ def _close_logger(logger: logging.Logger) -> None:
         logger.removeHandler(handler)
 
 
-def _load_ability_book(battle_name: str, alliance: int, log: logging.Logger) -> AbilityBook:
+def _load_battle(battle_name: str, log: logging.Logger) -> Battle | None:
+    """The battle file, or nothing when it cannot be read. One warning either way."""
+    try:
+        return BattleRepository().read(BATTLES_DIR / f"{battle_name}.json")
+    except (OSError, ValidationError, ValueError) as exc:
+        log.warning("battle %s not loaded: %s", battle_name, exc)
+        return None
+
+
+def _our_alliance(battle: Battle | None, battle_name: str, log: logging.Logger) -> int:
+    """Lua alliance from the battle file. A missing file keeps today's side, alliance 2."""
+    if battle is None:
+        log.warning("our side: %s not loaded, commanding lua alliance 2", battle_name)
+        return 2
+    log.info("our side: xml %s (lua alliance %s)", battle.our_side, battle.our_alliance)
+    return battle.our_alliance
+
+
+def _load_ability_book(
+    battle: Battle | None,
+    battle_name: str,
+    alliance: int,
+    log: logging.Logger,
+) -> AbilityBook:
     """Table plus the battle's unit types. A missing file leaves that half empty."""
     try:
         table = UnitAbilitiesRepository(packaged_unit_abilities()).read()
     except (OSError, ValueError) as exc:
         log.warning("ability table not loaded: %s", exc)
         table = {}
-    types: dict[int, str] = {}
-    battle_path = BATTLES_DIR / f"{battle_name}.json"
-    try:
-        battle = BattleRepository().read(battle_path)
-    except (OSError, ValidationError, ValueError) as exc:
-        log.warning("battle %s not loaded: %s", battle_name, exc)
-    else:
-        types = types_for_alliance(battle, alliance)
+    types = {} if battle is None else types_for_alliance(battle, alliance)
     log.info(
         "ability table: battle %s, %d types, %d units mapped",
         battle_name,
@@ -141,6 +157,7 @@ def _make_decider(
     run_dir: Path,
     log: logging.Logger,
     abilities: AbilityBook | None,
+    our_alliance: int,
 ) -> Decider:
     if args.decider == "scenario":
         if not args.scenario:
@@ -159,7 +176,7 @@ def _make_decider(
         decider = CommanderDecider(
             folder,
             run_dir,
-            our_alliance=args.our_alliance,
+            our_alliance=our_alliance,
             max_decision_age_s=args.max_decision_age_s,
             silence_s=args.silence_s,
             logger=log,
@@ -170,7 +187,7 @@ def _make_decider(
         return decider
     if args.decider == "vanilla":
         return VanillaDecider()
-    return ScriptedDecider(our_alliance=args.our_alliance)
+    return ScriptedDecider(our_alliance=our_alliance)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -183,14 +200,17 @@ def main(argv: list[str] | None = None) -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     log = _logger(run_dir / "bridge_log.txt")
     try:
+        # The battle file names our side. There is no separate flag to keep in step.
+        battle = _load_battle(args.battle, log)
+        our_alliance = _our_alliance(battle, args.battle, log)
         # The probe orders every ability, including ones the table will later refuse.
         abilities = None
         lua_log = None
         if args.decider == "commander":
-            abilities = _load_ability_book(args.battle, args.our_alliance, log)
+            abilities = _load_ability_book(battle, args.battle, our_alliance, log)
             lua_log = LogTail(game_dir / "twllm_bridge_log.txt")
             lua_log.skip_existing()
-        decider = _make_decider(args, run_dir, log, abilities)
+        decider = _make_decider(args, run_dir, log, abilities, our_alliance)
         service = BridgeService(
             StateFileRepository(game_dir / "twllm_state.txt"),
             OrderService(OrdersFileRepository(game_dir / "twllm_orders.txt")),
@@ -198,7 +218,7 @@ def main(argv: list[str] | None = None) -> None:
             log,
             snapshots=SnapshotRepository(run_dir / "snapshots"),
             metrics_file=MetricsRepository(run_dir / "metrics.json"),
-            our_alliance=args.our_alliance,
+            our_alliance=our_alliance,
             display=args.display,
             abilities=abilities,
             lua_log=lua_log,

@@ -64,15 +64,22 @@ def test_deployed_script_names_the_opponent(tmp_path: Path) -> None:
     source = tmp_path / "script.lua"
     source.write_text("-- body\n", encoding="utf-8")
     _, script = BattleOutputRepository().write(
-        tmp_path / "out", "test2", "<battle/>\n", source, "ai"
+        tmp_path / "out", "test2", "<battle/>\n", source, "ai", 1
     )
     text = script.read_text(encoding="utf-8")
-    assert text.startswith('TWLLM_OPPONENT = "ai"\n')
+    assert text.startswith('TWLLM_OUR_ALLIANCE = 1\nTWLLM_OPPONENT = "ai"\n')
     assert text.endswith("-- body\n")
+
+
+def test_deployed_script_rejects_an_alliance_we_cannot_command(tmp_path: Path) -> None:
+    source = tmp_path / "script.lua"
+    source.write_text("-- body\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="our alliance must be 1 or 2"):
+        BattleOutputRepository().write(tmp_path / "out", "test2", "<battle/>\n", source, "none", 0)
 
 
 def test_deployed_script_rejects_an_unknown_opponent(tmp_path: Path) -> None:
     source = tmp_path / "script.lua"
     source.write_text("-- body\n", encoding="utf-8")
     with pytest.raises(ValueError, match="opponent must be none or ai"):
-        BattleOutputRepository().write(tmp_path / "out", "test2", "<battle/>\n", source, "both")
+        BattleOutputRepository().write(tmp_path / "out", "test2", "<battle/>\n", source, "both", 2)

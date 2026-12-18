@@ -49,13 +49,21 @@ def _count(types: list[str], prefix: str) -> int:
 
 
 def test_gate_battles_parse_and_build() -> None:
-    for name in ("test1", "test2", "test3", "test4"):
+    battle, sides = _built("test1")
+    assert battle.opponent == "none"
+    assert battle.our_side == 1
+    assert battle.our_alliance == 2
+    assert battle.timeout_winner == 1
+    assert all(side.aggression is None for side in battle.sides)
+    assert len(sides) == 2
+    for name in ("test2", "test3", "test4"):
         battle, sides = _built(name)
         assert battle.name == name
-        # test1 matches main. The other three still ask for position logging only.
-        assert battle.opponent == ("none" if name == "test1" else "ai")
-        # Today's defaults: alliance 1 wins when time runs out, and aggression is left out.
-        assert battle.timeout_winner == 1
+        assert battle.opponent == "ai"
+        # Claude commands the player. The clock is his, so the AI has to attack.
+        assert battle.our_side == 0
+        assert battle.our_alliance == 1
+        assert battle.timeout_winner == 0
         assert all(side.aggression is None for side in battle.sides)
         assert len(sides) == 2
         assert sides[0] and sides[1]
@@ -75,18 +83,19 @@ def test_ai_attacks_is_test1_with_the_clock_against_the_ai() -> None:
     assert attack_sides == [_TEST1_FRENCH, _TEST1_AUSTRIAN]
 
 
-def test_test2_is_small_and_cavalry_heavy() -> None:
+def test_test2_enemy_is_cavalry_heavy() -> None:
     _, sides = _built("test2")
     assert all(6 <= len(side) <= 7 for side in sides)
-    assert 2 <= _count(sides[0], "Cav_") <= 3
+    assert _count(sides[0], "Cav_") == 0
+    assert 2 <= _count(sides[1], "Cav_") <= 3
 
 
 def test_test3_gives_the_enemy_the_guns() -> None:
     _, sides = _built("test3")
     assert all(6 <= len(side) <= 7 for side in sides)
-    french_guns = _count(sides[0], "Art_")
-    our_guns = _count(sides[1], "Art_")
-    assert french_guns > our_guns
+    our_guns = _count(sides[0], "Art_")
+    enemy_guns = _count(sides[1], "Art_")
+    assert enemy_guns > our_guns
     assert our_guns == 0
 
 
@@ -96,11 +105,25 @@ def test_test4_is_a_full_army_with_a_normal_mix() -> None:
     for side in sides:
         assert _count(side, "Inf_Line_") >= 1
         assert _count(side, "Art_") >= 1
-    assert _count(sides[0], "Cav_") >= 2
-    assert _count(sides[0], "Inf_Line_French_Revolutionary_Infantry") >= 1
-    assert _count(sides[1], "Inf_Light_") >= 1
-    # The catalogue has no Austrian cavalry regiment. The general is that side's horse.
-    assert sides[1][0] == "Gen_Johann_Beaulieu"
+    assert _count(sides[1], "Cav_") >= 2
+    assert _count(sides[1], "Inf_Line_French_Revolutionary_Infantry") >= 1
+    assert _count(sides[0], "Inf_Light_") >= 1
+    # The catalogue has no Austrian cavalry regiment. The general is our horse.
+    assert sides[0][0] == "Gen_Johann_Beaulieu"
+
+
+def test_french_probe_has_the_french_types_the_gate_battles_use() -> None:
+    probe, sides = _built("french_probe")
+    assert probe.our_side == 0
+    assert probe.our_alliance == 1
+    # The AI still wins by waiting, so it holds while the probe orders abilities.
+    assert probe.timeout_winner == 1
+    used: set[str] = set()
+    for name in ("test2", "test3", "test4"):
+        _, gate_sides = _built(name)
+        used.update(unit_type for unit_type in gate_sides[1] if "Austrian" not in unit_type)
+    assert used
+    assert used <= set(sides[0])
 
 
 def test_opponent_must_be_none_or_ai() -> None:
