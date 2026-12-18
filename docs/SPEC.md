@@ -28,15 +28,15 @@ All three are plain ASCII text, one `key=value` per line, and **last line `end`*
 | Key | Meaning | Rules |
 | --- | --- | --- |
 | `seq` | Order ID | Positive integer, written as text. Lua acts when the text **differs** from the last one it handled. Python makes it from the clock in ms, always increasing. |
-| `unit` | Enemy unit index (1-based) into `alliances():item(2):armies():item(1):units()` | Positive integer, ≤ live unit count (checked in the tick) |
+| `unit` | Enemy unit index (1-based) into `alliances():item(2):armies():item(1):units()` | Positive integer. An index in our first army; see Order validation |
 | `action` | `move`, `release` (#20), `halt` (#41), `attack` (#42), `fire_at_will`, `skirmish` or `melee` (#43), `camera` (#54), `ability` (#44) | Optional; missing means `move` |
-| `x`, `z` | Target, meters from map center | Finite numbers; required for `move` |
-| `target` | Enemy unit index (1-based) into `alliances():item(1):armies():item(1):units()` | Positive whole number; required for `attack`. Same numbering as `a1.1.N` in the report |
+| `x`, `z` | Target, meters from map center | Finite numbers; required for `move`. See Order validation for the map limit |
+| `target` | Enemy unit index (1-based) into `alliances():item(1):armies():item(1):units()` | Positive whole number; required for `attack`. Same numbering as `a1.1.N` in the report. Alive and not shattered; see Order validation |
 | `run` | `1` run, `0` walk | Required for `move` and `attack` |
 | `on` | `1` on, `0` off | Required for `fire_at_will`, `skirmish` and `melee`. Must be 0 or 1 |
 | `name` | Special ability for `ability` | Required for `ability`. One of `square_formation`, `fire_and_advance`, `wedge_formation`, `unlimber`, `rally`. Letters and `_` only |
 | `angle` | Facing in degrees for a `move`. 0 faces +z (north); the angle increases clockwise, the same convention as `bearing` in the state file | Optional. Both `angle` and `width`, or neither. Must be finite |
-| `width` | Line width in metres for a `move` | Optional. Both or neither. Must be finite and greater than 0 |
+| `width` | Line width in metres for a `move` | Optional. Both or neither. Finite and greater than 0. Order validation also requires 10 to 400 m |
 
 Unknown keys are ignored. Python writes the file atomically (`.tmp` then rename, retrying if Windows has it locked). For the three mode orders, Lua calls `controller:fire_at_will(on)`, `controller:skirmish(on)` or `controller:melee(on)` with a boolean, and logs `order seq=... unit N fire_at_will=true` (and the same shape for skirmish and melee).
 
@@ -67,6 +67,20 @@ A bad `o=` line does not reject the file. Lua skips it, logs `order seq=<seq>/<n
 A file with `o=` lines and also a single-order key at the top (`unit`, `action`, `x`, `z`, `run`, `target`, `on`, `name`, `angle`, `width`) is rejected: `orders rejected: mixed formats`. More than 30 `o=` lines is rejected: `orders rejected: too many orders`. Unknown top-level keys are ignored (`plan=` and `speed=` come later). The file must still fit in 4096 bytes.
 
 Python writes a batch with the same temp-file rename as one order. One valid order is still written in the single-order format. Two or more go out as `o=` lines under one `seq`.
+
+## Order validation
+
+The bridge checks every order against the live state before writing the orders file. An order that fails is not written. The bridge logs `order rejected: <reason>` and counts it in `invalid_orders`, plus one count per reason kind in `metrics.json` (`rejections`). The reason is short enough to show back to the general. Nothing else is written for a rejection.
+
+- `unit` must be an index in our first army (our alliance, army 1). Example: `unit 7: no such unit (we have 6)`.
+- The unit must be alive (`men` > 0) and not shattered.
+- A routing unit may only get `release`, `camera`, or `ability` `rally`.
+- `attack`: `target` must be an index in the enemy's first army (army 1 of the other alliance, the same indexes Lua uses), alive, and not shattered.
+- `move`: `x` and `z` each within `max_coord` metres of the map centre (`max_coord` defaults to 1500). `width`, when set, from 10 to 400 m.
+- At most one movement order per unit in a batch. Movement orders are `move`, `halt`, `attack` and `release`. The first that passes the checks above is kept; a later one is rejected. Toggles, abilities and `camera` may be combined with a movement order. A move that was itself rejected does not use up that one slot.
+- At most 30 orders in a batch, the same limit as Lua. Orders after the 30th are rejected. The first 30 are still checked against the rules above.
+
+Reason kinds: `no_such_unit`, `dead`, `shattered`, `routing`, `no_such_target`, `target_dead`, `target_shattered`, `off_map`, `bad_width`, `second_movement`, `too_many`.
 
 ### `twllm_state.txt`
 
@@ -138,7 +152,7 @@ The report stays small, aiming for under 2,000 tokens for a 40-unit battle, beca
 Commands (run from the repo with the venv's Python):
 
 - `python -m tw_general.controllers.deploy --battle test1`: writes the battle XML and `game/napoleon/lodi_battle.battle_script` into `<game>\data\twllm_battles\test1\`. Before overwriting a file the first time, it copies it to `<game>\twllm_backups\<same path>`.
-- `python -m tw_general.controllers.bridge --run-dir <folder>`: the bridge loop. Every 0.5 s it reads `twllm_state.txt`; on a new state it saves a snapshot, builds the report, asks the decider, drops orders for units we don't have, and writes every valid order in one file. One order keeps the single-order format; several are `o=` lines under one `seq`. It stops when `<folder>\stop` exists. Decider today: `scripted` (moves our unit 1 halfway to the map centre once; no API call).
+- `python -m tw_general.controllers.bridge --run-dir <folder>`: the bridge loop. Every 0.5 s it reads `twllm_state.txt`; on a new state it saves a snapshot, builds the report, asks the decider, checks each order against the live battle (see Order validation), and writes every order that passes in one file. One order keeps the single-order format; several are `o=` lines under one `seq`. It stops when `<folder>\stop` exists. Decider today: `scripted` (moves our unit 1 halfway to the map centre once; no API call).
 - `python -m tw_general.controllers.test_run --battle test1`: the smoke test. It refuses to start if Napoleon is already running.
 
 ### Smoke test steps
@@ -154,7 +168,7 @@ It fails fast when Napoleon.exe or the bridge exits, a Lua line contains `tick E
 ### Log formats
 
 - Lua: `YYYY-MM-DD HH:MM:SS message` (whole seconds; `os.date` is all the game's Lua has).
-- Bridge: `YYYY-MM-DD HH:MM:SS.mmm LEVEL message`. Events: `state read`, `decision requested`, `decision received in N ms`, `order written`, `order dropped`, `tick error`.
+- Bridge: `YYYY-MM-DD HH:MM:SS.mmm LEVEL message`. Events: `state read`, `decision requested`, `decision received in N ms`, `order written`, `order rejected`, `order dropped`, `tick error`.
 
 ### Scenarios (#46)
 
