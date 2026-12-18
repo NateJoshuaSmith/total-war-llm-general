@@ -24,6 +24,15 @@ class ReleaseIntent(BaseModel):
     unit: int = Field(ge=1)
 
 
+class HaltIntent(BaseModel):
+    """Stop a unit where it is. It stays under our control."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: Literal["halt"] = "halt"
+    unit: int = Field(ge=1)
+
+
 def _action_of(value: Any) -> str:
     if isinstance(value, dict):
         return str(value.get("action", "move"))
@@ -33,7 +42,9 @@ def _action_of(value: Any) -> str:
 # Every order a decider can give. A new order type (#41-#45) adds a model here
 # and one entry in BridgeService's dispatch table.
 OrderIntent = Annotated[
-    Annotated[MoveIntent, Tag("move")] | Annotated[ReleaseIntent, Tag("release")],
+    Annotated[MoveIntent, Tag("move")]
+    | Annotated[ReleaseIntent, Tag("release")]
+    | Annotated[HaltIntent, Tag("halt")],
     Discriminator(_action_of),
 ]
 

@@ -2,8 +2,8 @@ import logging
 from pathlib import Path
 
 from tw_general.models.battle_state import BattleState
-from tw_general.models.decision import Decision, MoveIntent
-from tw_general.models.order import MoveOrder
+from tw_general.models.decision import Decision, HaltIntent, MoveIntent
+from tw_general.models.order import HaltOrder, MoveOrder
 from tw_general.repositories.run_files import MetricsRepository, SnapshotRepository
 from tw_general.services.bridge_service import BridgeService
 from tw_general.services.deciders import ScriptedDecider
@@ -76,6 +76,14 @@ def test_valid_order_is_written(tmp_path: Path) -> None:
     assert service.metrics.first_order_seq == "1000"
     assert MetricsRepository(tmp_path / "metrics.json").read() == service.metrics
     assert len(list((tmp_path / "snapshots").iterdir())) == 1
+
+
+def test_halt_order_is_written() -> None:
+    decider = _FixedDecider(Decision(orders=[HaltIntent(unit=2)]))
+    service, orders = _service(_States(STATE), decider)
+    service.tick()
+    assert orders.orders == [HaltOrder(seq=1000, unit=2)]
+    assert service.metrics.orders_sent == 1
 
 
 def test_same_state_is_decided_once() -> None:
