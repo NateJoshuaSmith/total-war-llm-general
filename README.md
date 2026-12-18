@@ -52,6 +52,16 @@ pytest
 
 Tests that call the real Claude API are marked `live` and skipped by default. Run them on purpose with `pytest -m live` (needs `ANTHROPIC_API_KEY`, and costs money).
 
+## Run a test in the game
+
+With Steam open and Napoleon closed, this deploys the test battle, starts the bridge, launches the game, clicks Start Battle, waits for one order to move a unit, then closes the game and prints PASS or FAIL. It takes about 45 seconds, and the game takes over the screen while it runs.
+
+```bash
+python -m tw_general.controllers.test_run --battle test1
+```
+
+Logs, snapshots and the result go to `runs/<date-time>-test1/`. See "Test loop" in `docs/SPEC.md`.
+
 ## Project layout
 
 ```
