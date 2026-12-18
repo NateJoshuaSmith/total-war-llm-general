@@ -72,6 +72,17 @@ The docs are Shogun 2 era, so every function must be confirmed in Napoleon durin
 - **Custom battles come from our own battle XML (2026-11-01).** The advice/trigger events fire in custom battles but run in a separate Lua state with no `empire_battle`, and their `effect` table can't give orders, so there's no hook into the game's own Custom Battle menu. Instead, `game_startup_mode battle data/<path>.xml;` in `user.script.txt` boots the game straight into any battle XML. A loose XML in `data\twllm_battles\test1\` (map `nap_mp_grassy_flatlands`, 6 French vs 7 Austrian units, `<battle_script>` = a copy of our Lodi script) loaded with no pack edit, and `send_order` moved Beaulieu from (-1.5, -366) to (-1.6, -8.7). The game moves units a little at deploy, so read real positions from the state file. XML `<position x y>` is game x/z. Probe: `game/napoleon/phase0_probe4_hooks.lua`.
 - Still open: whether controlled units still fight on their own.
 
+## Test loop: running the game without Nathan (2026-12-17, PR #39)
+
+- **One command runs a smoke test in the real game:** `.venv/Scripts/python -m tw_general.controllers.test_run --battle test1`. With Steam open and Napoleon closed, it deploys the battle, starts the bridge, sets the startup line, launches the game, clicks Start Battle, waits until the bridge's order moves our unit 1 at least 10 m, then kills the game, removes the startup line, and writes PASS/FAIL. It takes about 45 s, about 33 s of which is the game loading. It passed 4/4. Use it to check any change in the real game.
+- **Output:** `runs/<date-time>-<battle>/` (git-ignored): `summary.txt`, `result.json`, `lua_log.txt`, `bridge_log.txt`, `metrics.json`, `snapshots/`. Read `summary.txt` first, then the two logs side by side (both have full timestamps). Steps, timeouts and failure rules are in `docs/SPEC.md`, "Test loop".
+- **The bridge** (`controllers/bridge.py`, `services/bridge_service.py`) is the tick loop Phase 3 builds on. Its decider is a stand-in (`ScriptedDecider`, no API). Claude goes in as another decider with the same `decide(state, report) -> Decision` shape.
+- **Start Battle needs a real click.** No script call ends deployment, and background UI clicks are refused (the game window only takes real mouse input). `clients/game_client.py` taps Alt, brings the `Napoleon`-class window to the front (not `D3DProxyWindow`), and clicks at (0.5, 0.178) of the client area. That position was measured at 1920x1080. The game takes the screen during a run.
+- **No packs in the loop.** RPFM on this PC has no `rpfm_cli`. Test battles are loose files, so `controllers/deploy.py` just copies them, backing up anything it replaces to `<game>\twllm_backups\`.
+- **Before each run,** an old `twllm_state.txt` is moved into the run folder. Otherwise the bridge would act on the last battle and write an order that Lua then treats as the deploy baseline and ignores.
+- **Replay tests:** copy a run's `snapshots/*.txt` into `tests/fixtures/replay/<name>/` and `tests/integration/test_replay.py` picks them up.
+- Follow-ups and known problems: `docs/issues-log.md`. Metrics per batch of runs: `eval/metrics.md`.
+
 ## Phases and gates
 
 We move on when the gate passes, not on a date.
@@ -86,7 +97,7 @@ We move on when the gate passes, not on a date.
 | 5 Port to Empire | Same bridge, Empire's function names | Same test battles run in Empire |
 | 6 Ship it | Public repo, README, demo video | Anyone can install it from the README |
 
-**Current status:** Phase 0 gate passed (2026-10-31): a Python command moves an Austrian unit in Lodi through the orders file (#17). Phase 0 follow-ups are done: Lua CI (#22), `docs/SPEC.md` (#21), release order (#23). Custom battles work through our own battle XML (see Phase 0 findings). Next: battle generator + startup switch, then Phase 1 (Python reads `twllm_state.txt` and builds the battlefield report).
+**Current status:** Phase 0 gate passed (2026-10-31, #17). Phase 1: battle generator (#34), startup switch (#36), richer Lua state (#32), state reader (#33) and battlefield report (#37) are merged; the Phase 1 gate (report matches the screen) needs Nathan's check. Automated in-game test loop built (PR #39, 2026-12-17): the smoke test runs without Nathan. Next: Phase 2 (every order in the menu works), using the test loop to check each order.
 
 ## Decisions made
 
@@ -101,6 +112,7 @@ We move on when the gate passes, not on a date.
 - Default display mode at battle start
 - Spending cap per battle during testing
 - Tick interval (start at 3 s, tune in Phase 3)
+- Several orders per tick: the orders file holds one order today (the bridge drops extras and counts them). Phase 3 needs a new format; it changes both Lua and Python.
 
 ## Repo layout
 
