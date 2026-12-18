@@ -1,5 +1,7 @@
 -- Napoleon's Lua numbers are single precision (~7 digits). Never compare IDs or large numbers as numbers; compare text.
-TWLLM_TEST = true
+-- On Lua 5.1, busted gives this file its own environment. dofile runs the battle
+-- script in the real global table, so the flag has to be set there.
+_G.TWLLM_TEST = true
 dofile("game/napoleon/lodi_battle.battle_script")
 
 local napoleon_env = dofile("tests/lua/napoleon_env.lua")
