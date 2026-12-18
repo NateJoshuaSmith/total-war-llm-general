@@ -1,6 +1,7 @@
 -- Napoleon's Lua numbers are single precision (~7 digits). Never compare IDs or large numbers as numbers; compare text.
 -- On Lua 5.1, busted gives this file its own environment. dofile runs the battle
--- script in the real global table, so the flag has to be set there.
+-- script in the real global table, so the flag and the stand-ins the script
+-- reads (battle, battle_vector) have to be set there.
 _G.TWLLM_TEST = true
 dofile("game/napoleon/lodi_battle.battle_script")
 
@@ -267,7 +268,7 @@ describe("order dispatch", function()
 
   it("move still calls goto_location and logs applied", function()
     local saved = battle_vector
-    battle_vector = {
+    _G.battle_vector = {
       new = function()
         return {
           set = function(self, x, y, z)
@@ -302,7 +303,7 @@ describe("order dispatch", function()
       assert.are.equal("order seq=4 applied", lines[#lines])
       assert.is_truthy(lines[1]:find("run=true", 1, true))
     end)
-    battle_vector = saved
+    _G.battle_vector = saved
     if not ok then error(err, 0) end
   end)
 
@@ -381,7 +382,7 @@ describe("order tick", function()
     local enemy = { armies = function() return collection({ army }) end }
     local player = { armies = function() return collection({}) end }
     saved_battle = battle
-    battle = {
+    _G.battle = {
       alliances = function() return collection({ player, enemy }) end,
     }
     real_open = io.open
@@ -408,7 +409,7 @@ describe("order tick", function()
 
   local function restore()
     io.open = real_open
-    battle = saved_battle
+    _G.battle = saved_battle
     local handlers = twllm_order_handlers()
     handlers.explode = nil
   end
