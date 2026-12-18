@@ -96,6 +96,9 @@ def test_ammo_check_ignores_rounds_lost_with_dead_men() -> None:
     assert ok
     assert "9.75 -> 7.75 rounds per man" in detail
     assert not evaluate(unchanged, fired, before)[0]
+    # Ranks fire in turn: 30 s of firing cost 0.23-0.37 rounds per man in game.
+    some_fired = _state(9, (0, 0), men=144, ammo=1370)
+    assert evaluate(dropped, some_fired, before)[0]
 
 
 def test_count_checks() -> None:

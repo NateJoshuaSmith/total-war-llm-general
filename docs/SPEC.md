@@ -152,7 +152,7 @@ Steps run in order, at most one order per bridge tick (about 3 s):
 | `{"screenshot": "label"}` | Saves `screenshots/label.png` (the whole screen, using Windows' own screen copy). A failed screenshot doesn't fail the run. The game camera looks at the player's army, so our units are small in the picture. |
 | `{"check": "moved", "unit", "since", "min_m"?, "max_m"?, "within_s"?}` | Distance the unit has moved since the mark. |
 | `{"check": "closer", "unit", "to", "since", "min_m", "within_s"?}` | The gap between two units shrank by at least `min_m`. |
-| `{"check": "men" or "ammo", "unit", "since", "expect": "dropped" or "unchanged", "within_s"?}` | Compares with the mark. `ammo` compares rounds per living man (a volley costs one each); "dropped" means at least half a round per man, so men dying with their rounds doesn't count as firing. |
+| `{"check": "men" or "ammo", "unit", "since", "expect": "dropped" or "unchanged", "within_s"?}` | Compares with the mark. `ammo` compares rounds per living man (a volley costs one each); "dropped" means at least 0.1 rounds per man (ranks fire in turn, so 30 s of firing costs 0.2-0.4), so men dying with their rounds doesn't count as firing. |
 
 Units in checks use the report's IDs: `a2.1.3` = alliance 2, army 1, unit 3. A check with `within_s` is retried on every state until it passes or the time is up; without it, it's checked once. A failed check stops the scenario and reports the values it saw.
 

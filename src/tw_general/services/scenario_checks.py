@@ -51,9 +51,10 @@ def evaluate(check: Check, now: BattleState, before: BattleState) -> tuple[bool,
 
 
 # Ammo is the unit's total rounds, so it falls when men die even if nobody fires
-# (about 10 rounds per man lost in test1). One volley costs a round per man, so
-# compare rounds per living man and ignore drifts under half a round.
-_AMMO_PER_MAN_STEP = 0.5
+# (about 10 rounds per man lost in test1). Compare rounds per living man. In
+# game, a unit under fire that doesn't shoot drifts under 0.03 per man; one that
+# fires for 30 s loses 0.2-0.4 (ranks fire in turn), so 0.1 separates them.
+_AMMO_PER_MAN_STEP = 0.1
 
 
 def _ammo_per_man(check: CountCheck, unit_now: Unit, unit_then: Unit) -> tuple[bool, str]:
