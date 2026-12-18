@@ -2,7 +2,7 @@
   "name": "ability_probe",
   "battle": "test1",
   "record_unsupported": true,
-  "description": "Orders every ability on each of our seven units and waits for the next battle state, which is when the Lua log records the result. square_formation, wedge_formation and unlimber are ordered twice so a unit that has the ability ends as it started. fire_and_advance and rally are ordered once. A refusal that says the unit does not support the ability is recorded and does not fail the run. The ability table starts empty. Fill it from this log: for a unit type that was given all five abilities, list the ones the log did not refuse. All five refused is an empty list. Leave a type out if the probe did not finish it.",
+  "description": "Orders every ability on each of our seven units and waits for the next battle state, which is when the Lua log records the result. square_formation, wedge_formation and unlimber are ordered twice so a unit that has the ability ends as it started. fire_and_advance and rally are ordered once. A refusal that says the unit does not support the ability is recorded and does not fail the run. A tick error or a reflex line does not fail the run either. The ability table starts empty. Fill it from this log: for a unit type that was given all five abilities, list the ones the log did not refuse. All five refused is an empty list. Leave a type out if the probe did not finish it.",
   "steps": [
     {
       "order": {

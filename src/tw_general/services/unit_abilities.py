@@ -6,13 +6,14 @@ from collections.abc import Mapping, Sequence
 from tw_general.models.battle import Battle
 from tw_general.repositories.unit_abilities import MENU_ABILITIES
 
-# The game's own error. Lua logs it on one line with the unit and the ability.
+# The game's own refusal. The name is on the attempt line just before this FAILED line.
 _UNSUPPORTED = "does not support this special ability"
-_UNSUPPORTED_LINE = re.compile(
-    rf"unit (?P<unit>\d+) ability=(?P<name>[A-Za-z_]+) unsupported: {_UNSUPPORTED}"
+_ATTEMPT_LINE = re.compile(
+    r"order seq=(?P<seq>\d+(?:/\d+)?) unit (?P<unit>\d+) ability=(?P<name>[A-Za-z_]+)\s*$"
 )
-# The attempt line Lua writes before the call. A refusal line has more text after the name.
-_ATTEMPT_LINE = re.compile(r"unit (?P<unit>\d+) ability=(?P<name>[A-Za-z_]+)\s*$")
+_REFUSAL_LINE = re.compile(
+    rf"order seq=(?P<seq>\d+(?:/\d+)?) FAILED:.*unit '(?P<unit>\d+)' {_UNSUPPORTED}"
+)
 
 
 def types_for_alliance(battle: Battle, alliance: int) -> dict[int, str]:
@@ -27,15 +28,25 @@ def types_for_alliance(battle: Battle, alliance: int) -> dict[int, str]:
     return {index: unit.type for index, unit in enumerate(battle.sides[side_index].units, start=1)}
 
 
-def parse_unsupported(line: str) -> tuple[int, str] | None:
-    """Unit index and ability, when this log line says the game refused it."""
-    match = _UNSUPPORTED_LINE.search(line)
-    if match is None:
+def parse_unsupported(previous: str, line: str) -> tuple[int, str] | None:
+    """Unit and ability when `line` refuses the ability named on the previous line.
+
+    Lua logs `order seq=X unit N ability=NAME`, then the game's own line
+    `order seq=X FAILED: ... unit 'N' does not support this special ability`.
+    The seq and the unit have to match. The name has to be one we offer.
+    """
+    refused = _REFUSAL_LINE.search(line)
+    attempt = _ATTEMPT_LINE.search(previous)
+    if refused is None or attempt is None:
         return None
-    name = match.group("name")
+    if refused.group("seq") != attempt.group("seq"):
+        return None
+    if refused.group("unit") != attempt.group("unit"):
+        return None
+    name = attempt.group("name")
     if name not in MENU_ABILITIES:
         return None
-    return int(match.group("unit")), name
+    return int(attempt.group("unit")), name
 
 
 def table_from_probe_log(
@@ -50,8 +61,10 @@ def table_from_probe_log(
     """
     attempted: dict[str, set[str]] = {}
     denied: dict[str, set[str]] = {}
+    previous = ""
     for line in lines:
-        refused = parse_unsupported(line)
+        refused = parse_unsupported(previous, line)
+        previous = line
         if refused is not None:
             index, name = refused
             unit_type = types_by_index.get(index)
@@ -102,6 +115,7 @@ class AbilityBook:
         }
         self._types = dict(types_by_index)
         self._denied: dict[int, set[str]] = {}
+        self._previous = ""
 
     def offered(self, index: int) -> tuple[str, ...] | None:
         """Abilities to list. None means the table has no entry for this unit."""
@@ -126,7 +140,8 @@ class AbilityBook:
 
     def note_log_line(self, line: str) -> bool:
         """Remember a refusal. True the first time this unit and ability are seen."""
-        parsed = parse_unsupported(line)
+        parsed = parse_unsupported(self._previous, line)
+        self._previous = line
         if parsed is None:
             return False
         index, name = parsed

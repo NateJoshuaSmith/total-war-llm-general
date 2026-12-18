@@ -242,20 +242,33 @@ def test_any_failed_order_fails_a_scenario_run() -> None:
     assert "FAILED" in (result.error or "")
 
 
+def _game_refusal(seq: str, unit: int, name: str) -> list[str]:
+    """The two lines Napoleon logs when a unit cannot use an ability."""
+    return [
+        f"order seq={seq} unit {unit} ability={name}",
+        (
+            f"order seq={seq} FAILED: lodi_battle.battle_script:662: "
+            f"calling 'perform_special_ability' on bad self "
+            f"(error: unit '{unit}' does not support this special ability)"
+        ),
+    ]
+
+
 def test_an_unsupported_ability_fails_unless_the_scenario_records_it() -> None:
     clock = _Clock()
     progress = ScenarioProgress(name="ability_probe", status="passed")
-    line = "order seq=9 FAILED: does not support this special ability"
     failed = _scenario_service(
-        [*_STARTED, line], progress, BridgeMetrics(orders_sent=1), clock
+        [*_STARTED, *_game_refusal("9", 1, "square_formation")],
+        progress,
+        BridgeMetrics(orders_sent=1),
+        clock,
     ).run()
     assert "does not support" in (failed.error or "")
 
     metrics = BridgeMetrics(orders_sent=2)
     lines = [
         *_STARTED,
-        "order seq=1 unit 3 ability=rally unsupported: does not support this special ability",
-        "order seq=1 FAILED: perform_special_ability does not support this special ability",
+        *_game_refusal("1", 3, "rally"),
         "order seq=2 applied",
     ]
     recorded = _scenario_service(
@@ -275,6 +288,37 @@ def test_an_unsupported_ability_fails_unless_the_scenario_records_it() -> None:
         record_unsupported=True,
     ).run()
     assert "attempt to call nil" in (other.error or "")
+
+
+def test_a_refusal_does_not_fail_the_probe_through_a_tick_error_or_the_reflex() -> None:
+    clock = _Clock()
+    progress = ScenarioProgress(name="ability_probe", status="passed")
+    lines = [
+        *_STARTED,
+        *_game_refusal("1", 1, "square_formation"),
+        "tick ERR: lodi_battle.battle_script:913: 'for' limit must be a number",
+        "reflex: skipped, unit count unreadable",
+        "reflex: unit 3 square FAILED: no square",
+        "order seq=2 applied",
+    ]
+    result = _scenario_service(
+        lines,
+        progress,
+        BridgeMetrics(orders_sent=2),
+        clock,
+        record_unsupported=True,
+    ).run()
+    assert result.passed
+    assert result.step == "scenario_passed"
+
+
+def test_a_reflex_failure_still_fails_a_normal_scenario() -> None:
+    clock = _Clock()
+    progress = ScenarioProgress(name="cavalry_square")
+    lines = [*_STARTED, "reflex: unit 6 square FAILED: no square"]
+    result = _scenario_service(lines, progress, BridgeMetrics(), clock).run()
+    assert not result.passed
+    assert "square FAILED" in (result.error or "")
 
 
 def test_a_rejected_batch_line_fails_a_scenario_run() -> None:

@@ -30,7 +30,18 @@ _REPO = Path(__file__).resolve().parents[3]
 _FUSILIERS = "Inf_Line_Austrian_German_Fusiliers"
 _GENERAL = "Gen_Johann_Beaulieu"
 _TOGGLES = frozenset({"square_formation", "wedge_formation", "unlimber"})
-_REFUSAL = "unsupported: does not support this special ability"
+
+
+def _game_refusal(seq: str, unit: int, name: str) -> list[str]:
+    """The two lines Napoleon logs when a unit cannot use an ability."""
+    return [
+        f"order seq={seq} unit {unit} ability={name}",
+        (
+            f"order seq={seq} FAILED: lodi_battle.battle_script:662: "
+            f"calling 'perform_special_ability' on bad self "
+            f"(error: unit '{unit}' does not support this special ability)"
+        ),
+    ]
 
 
 def _unit(index: int = 3, *, routing: bool = False) -> Unit:
@@ -120,9 +131,12 @@ def test_the_report_and_the_request_list_abilities(tmp_path: Path) -> None:
 
 def test_a_log_line_marks_the_ability_unavailable_for_the_battle() -> None:
     book = _book({})
-    line = f"2026-12-18 12:00:00 order seq=8 unit 3 ability=rally {_REFUSAL}"
-    assert book.note_log_line(line) is True
-    assert book.note_log_line(line) is False
+    attempt, failed = _game_refusal("8", 3, "rally")
+    stamped = [f"2026-12-18 12:00:00 {attempt}", f"2026-12-18 12:00:01 {failed}"]
+    assert book.note_log_line(stamped[0]) is False
+    assert book.note_log_line(stamped[1]) is True
+    assert book.note_log_line(stamped[0]) is False
+    assert book.note_log_line(stamped[1]) is False
     state = BattleState(tick=5, units=[_unit()])
     report = build_report(state, abilities=book)
     assert "abilities: unknown unavailable: rally" in report
@@ -130,8 +144,15 @@ def test_a_log_line_marks_the_ability_unavailable_for_the_battle() -> None:
     assert refused.rejected[0].reason == "unit 3: no rally ability"
     other = AbilityIntent(unit=3, name="square_formation")
     assert _check(book, other).accepted == (other,)
-    ignored = "unit 3 ability=inspire_unit unsupported: does not support this special ability"
-    assert book.note_log_line(ignored) is False
+    wrong_unit = failed.replace("unit '3'", "unit '9'")
+    wrong_seq = failed.replace("seq=8 FAILED", "seq=9 FAILED")
+    assert book.note_log_line(attempt) is False
+    assert book.note_log_line(wrong_unit) is False
+    assert book.note_log_line(attempt) is False
+    assert book.note_log_line(wrong_seq) is False
+    inspire = _game_refusal("8", 3, "inspire_unit")
+    assert book.note_log_line(inspire[0]) is False
+    assert book.note_log_line(inspire[1]) is False
 
 
 def test_a_routing_unit_may_rally_only_when_it_has_rally() -> None:
@@ -165,24 +186,19 @@ def test_probe_log_builds_a_table_only_for_a_finished_type() -> None:
     lines: list[str] = []
     for unit in (3, 5):
         for name in MENU_ABILITIES:
-            lines.append(f"order seq=1 unit {unit} ability={name}")
+            attempt, failed = _game_refusal("1", unit, name)
+            lines.append(attempt)
             if name == "rally":
-                lines.append(f"order seq=1 unit {unit} ability=rally {_REFUSAL}")
+                lines.append(failed)
     table = table_from_probe_log(lines, types)
     assert table == {
         _FUSILIERS: ["square_formation", "fire_and_advance", "wedge_formation", "unlimber"]
     }
-    partial = [f"order seq=1 unit 3 ability=rally {_REFUSAL}"]
-    assert table_from_probe_log(partial, types) == {}
-    refused_all = [
-        line
-        for name in MENU_ABILITIES
-        for line in (
-            f"order seq=1 unit 3 ability={name}",
-            f"order seq=1 unit 3 ability={name} {_REFUSAL}",
-        )
-    ]
+    assert table_from_probe_log(_game_refusal("1", 3, "rally"), types) == {}
+    refused_all = [line for name in MENU_ABILITIES for line in _game_refusal("1", 3, name)]
     assert table_from_probe_log(refused_all, {3: _FUSILIERS}) == {_FUSILIERS: []}
+    old_line = "order seq=1 unit 3 ability=rally unsupported: does not support this special ability"
+    assert table_from_probe_log([old_line], {3: _FUSILIERS}) == {}
 
 
 def test_repository_rejects_an_unknown_ability_name(tmp_path: Path) -> None:
@@ -257,7 +273,6 @@ class _Orders:
 
 def test_the_bridge_learns_a_refusal_before_the_next_order_is_written() -> None:
     book = _book({})
-    line = f"order seq=8 unit 3 ability=rally {_REFUSAL}"
     decider = _Decider(Decision(orders=[AbilityIntent(unit=3, name="rally")]))
     service = BridgeService(
         _States("tick=4\nu=2,1,3,0,0,100\nend\n"),
@@ -265,7 +280,7 @@ def test_the_bridge_learns_a_refusal_before_the_next_order_is_written() -> None:
         decider,
         logging.getLogger("test.unit_abilities"),
         abilities=book,
-        lua_log=_Log([line]),
+        lua_log=_Log(_game_refusal("8", 3, "rally")),
     )
     service.tick()
     assert "unavailable: rally" in decider.report

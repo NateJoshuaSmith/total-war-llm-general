@@ -28,6 +28,13 @@ def _unsupported_failure(line: str) -> bool:
     return " FAILED" in line and "does not support" in line
 
 
+def _fatal_line(line: str, record_unsupported: bool) -> bool:
+    """The ability probe keeps going after a tick error. A refusal can cause one."""
+    if record_unsupported and "tick ERR" in line:
+        return False
+    return any(marker in line for marker in _FATAL)
+
+
 class Game(Protocol):
     def launch(self) -> None: ...
     def pids(self) -> list[int]: ...
@@ -218,7 +225,7 @@ class RunService:
         raise SmokeTestFailed("Napoleon.exe exited (crash or closed)")
 
     def _on_lua_line(self, line: str) -> None:
-        if any(marker in line for marker in _FATAL):
+        if _fatal_line(line, self._record_unsupported):
             raise SmokeTestFailed(f"Lua error: {line}")
         if "phase: " in line:
             self.result.phases.append(line.split("phase: ", 1)[1].strip())
@@ -236,6 +243,10 @@ class RunService:
         elif self._read_scenario is not None and (
             " FAILED" in line or _ORDER_REJECTED.search(line)
         ):
+            # A reflex line is not one of the probe's orders. Counting it would
+            # hide a real order that never ran.
+            if self._record_unsupported and "reflex:" in line:
+                return
             if self._record_unsupported and _unsupported_failure(line):
                 self._unsupported += 1
             else:
