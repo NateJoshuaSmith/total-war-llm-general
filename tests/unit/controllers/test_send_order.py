@@ -216,6 +216,43 @@ def test_toggle_rejects_a_value_other_than_on_or_off(
     assert not (tmp_path / "twllm_orders.txt").exists()
 
 
+def test_camera_writes_a_camera_order(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    main(["--unit", "3", "--camera", "--game-dir", str(tmp_path)])
+    fields = _fields(tmp_path / "twllm_orders.txt")
+    assert int(fields["seq"]) > 0
+    assert fields["unit"] == "3"
+    assert fields["action"] == "camera"
+    assert "x" not in fields
+    assert "z" not in fields
+    assert "run" not in fields
+    assert "on" not in fields
+    assert "target" not in fields
+    message = capsys.readouterr().out
+    assert f"Sent order {fields['seq']}: camera on unit 3." in message
+
+
+@pytest.mark.parametrize("extra", [["--x", "1"], ["--z", "1"], ["--x", "1", "--z", "2"]])
+def test_camera_with_coordinates_is_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["--unit", "3", "--camera", *extra, "--game-dir", str(tmp_path)])
+    assert caught.value.code == 2
+    assert "--camera" in capsys.readouterr().err
+    assert not (tmp_path / "twllm_orders.txt").exists()
+
+
+@pytest.mark.parametrize("other", [["--halt"], ["--release"], ["--fire-at-will", "on"]])
+def test_camera_with_another_mode_is_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], other: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["--unit", "3", "--camera", *other, "--game-dir", str(tmp_path)])
+    assert caught.value.code == 2
+    assert "not allowed" in capsys.readouterr().err
+    assert not (tmp_path / "twllm_orders.txt").exists()
+
+
 def test_missing_x_without_release_errors(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

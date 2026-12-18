@@ -2,8 +2,15 @@ import logging
 from pathlib import Path
 
 from tw_general.models.battle_state import BattleState
-from tw_general.models.decision import AttackIntent, Decision, HaltIntent, MoveIntent, ToggleIntent
-from tw_general.models.order import AttackOrder, HaltOrder, MoveOrder, ToggleOrder
+from tw_general.models.decision import (
+    AttackIntent,
+    CameraIntent,
+    Decision,
+    HaltIntent,
+    MoveIntent,
+    ToggleIntent,
+)
+from tw_general.models.order import AttackOrder, CameraOrder, HaltOrder, MoveOrder, ToggleOrder
 from tw_general.repositories.run_files import MetricsRepository, SnapshotRepository
 from tw_general.services.bridge_service import BridgeService
 from tw_general.services.deciders import ScriptedDecider
@@ -100,6 +107,14 @@ def test_out_of_range_unit_is_dropped_and_counted() -> None:
     service.tick()
     assert orders.orders == []
     assert service.metrics.invalid_orders == 1
+
+
+def test_camera_order_is_written() -> None:
+    decider = _FixedDecider(Decision(orders=[CameraIntent(unit=3)]))
+    service, orders = _service(_States(STATE), decider)
+    service.tick()
+    assert orders.orders == [CameraOrder(seq=1000, unit=3)]
+    assert service.metrics.orders_sent == 1
 
 
 def test_toggle_order_is_written() -> None:

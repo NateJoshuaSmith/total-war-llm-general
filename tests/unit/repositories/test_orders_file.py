@@ -4,7 +4,14 @@ from pathlib import Path
 import pytest
 
 import tw_general.repositories.orders_file as orders_file
-from tw_general.models.order import AttackOrder, HaltOrder, MoveOrder, ReleaseOrder, ToggleOrder
+from tw_general.models.order import (
+    AttackOrder,
+    CameraOrder,
+    HaltOrder,
+    MoveOrder,
+    ReleaseOrder,
+    ToggleOrder,
+)
 from tw_general.repositories.orders_file import OrdersFileRepository
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "orders_example.txt"
@@ -65,6 +72,13 @@ def test_toggle_renders_on_as_one_or_zero(
     destination = tmp_path / "twllm_orders.txt"
     OrdersFileRepository(destination).write(order)
     assert destination.read_bytes() == expected
+    assert not Path(str(destination) + ".tmp").exists()
+
+
+def test_camera_renders_seq_unit_and_action(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write(CameraOrder(seq=6, unit=3))
+    assert destination.read_bytes() == b"seq=6\nunit=3\naction=camera\nend\n"
     assert not Path(str(destination) + ".tmp").exists()
 
 

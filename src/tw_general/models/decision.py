@@ -54,14 +54,23 @@ class ToggleIntent(BaseModel):
     on: bool
 
 
+class CameraIntent(BaseModel):
+    """Point the camera at one of our units. Does not take control of it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: Literal["camera"] = "camera"
+    unit: int = Field(ge=1)
+
+
 def _action_of(value: Any) -> str:
     if isinstance(value, dict):
         return str(value.get("action", "move"))
     return str(getattr(value, "action", "move"))
 
 
-# Every order a decider can give. A new order type (#41-#45) adds a model here
-# and one entry in BridgeService's dispatch table.
+# Every order a decider can give. A new order type (#41-#45, #54) adds a model
+# here and one entry in BridgeService's dispatch table.
 OrderIntent = Annotated[
     Annotated[MoveIntent, Tag("move")]
     | Annotated[ReleaseIntent, Tag("release")]
@@ -69,7 +78,8 @@ OrderIntent = Annotated[
     | Annotated[AttackIntent, Tag("attack")]
     | Annotated[ToggleIntent, Tag("fire_at_will")]
     | Annotated[ToggleIntent, Tag("skirmish")]
-    | Annotated[ToggleIntent, Tag("melee")],
+    | Annotated[ToggleIntent, Tag("melee")]
+    | Annotated[CameraIntent, Tag("camera")],
     Discriminator(_action_of),
 ]
 

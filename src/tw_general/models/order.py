@@ -47,3 +47,12 @@ class ToggleOrder(BaseModel):
     unit: int = Field(ge=1)
     action: ToggleAction
     on: bool
+
+
+class CameraOrder(BaseModel):
+    """Point the camera at one of our units. Does not take control of it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    seq: int = Field(gt=0)
+    unit: int = Field(ge=1)

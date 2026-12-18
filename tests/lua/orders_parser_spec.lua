@@ -328,6 +328,21 @@ describe("twllm_parse_orders", function()
         assert_rejected("seq=6\nunit=3\naction=" .. name .. "\nend\n"))
     end)
   end
+
+  it("parses a camera order with seq and unit", function()
+    local order, reason = twllm_parse_orders("seq=7\nunit=3\naction=camera\nend\n")
+    assert.is_nil(reason)
+    assert.are.equal("camera", order.action)
+    assert.are.equal("7", order.seq_text)
+    assert.are.equal(3, order.unit)
+    assert.is_nil(order.x)
+    assert.is_nil(order.z)
+    assert.is_nil(order.run)
+  end)
+
+  it("rejects camera without a unit", function()
+    assert.are.equal("missing unit", assert_rejected("seq=7\naction=camera\nend\n"))
+  end)
 end)
 
 describe("order dispatch", function()
@@ -541,6 +556,84 @@ describe("order dispatch", function()
     end)
   end)
 
+  it("camera calls move_to with the unit position, a spot 40 up and 80 back, and 1", function()
+    local saved_battle = _G.battle
+    local saved_vector = _G.battle_vector
+    local position = {
+      get_x = function() return 12.5 end,
+      get_z = function() return 30 end,
+    }
+    local seen = {}
+    _G.battle_vector = {
+      new = function()
+        return {
+          set = function(self, x, y, z)
+            self.x, self.y, self.z = x, y, z
+          end,
+        }
+      end,
+    }
+    _G.battle = {
+      camera = function()
+        return {
+          move_to = function(_, target, camera_position, seconds)
+            seen.target = target
+            seen.camera_position = camera_position
+            seen.seconds = seconds
+          end,
+        }
+      end,
+    }
+    twllm_test_clear_lines()
+    local unit = { position = function() return position end }
+    local camera_order = order("camera", 6)
+    camera_order.unit = 3
+    local ok, err = pcall(function()
+      assert.is_true(twllm_perform_order(camera_order, unit, nil))
+      assert.are.equal(position, seen.target)
+      assert.are.equal(12.5, seen.camera_position.x)
+      assert.are.equal(40, seen.camera_position.y)
+      assert.are.equal(-50, seen.camera_position.z)
+      assert.are.equal(1, seen.seconds)
+      local lines = twllm_test_lines()
+      assert.is_truthy(lines[1]:find(
+        "order seq=6 camera on unit 3 at (12.5, 30.0)", 1, true))
+      assert.are.equal("order seq=6 applied", lines[#lines])
+    end)
+    _G.battle = saved_battle
+    _G.battle_vector = saved_vector
+    if not ok then error(err, 0) end
+  end)
+
+  it("camera logs FAILED when battle:camera() is nil", function()
+    local saved_battle = _G.battle
+    local saved_vector = _G.battle_vector
+    _G.battle_vector = {
+      new = function()
+        return { set = function() end }
+      end,
+    }
+    _G.battle = { camera = function() return nil end }
+    twllm_test_clear_lines()
+    local unit = {
+      position = function()
+        return {
+          get_x = function() return 1 end,
+          get_z = function() return 2 end,
+        }
+      end,
+    }
+    local ok, err = pcall(function()
+      assert.is_false(twllm_perform_order(order("camera", 8), unit, nil))
+      local lines = twllm_test_lines()
+      assert.is_truthy(lines[#lines]:find("order seq=8 FAILED:", 1, true))
+      assert.is_truthy(lines[#lines]:find("battle:camera() is nil", 1, true))
+    end)
+    _G.battle = saved_battle
+    _G.battle_vector = saved_vector
+    if not ok then error(err, 0) end
+  end)
+
   it("release still calls release_control and logs the release line", function()
     twllm_test_clear_lines()
     local calls = {}
@@ -651,7 +744,10 @@ describe("order tick", function()
     local player_units = opts.player_units or {}
     local army = {
       units = function() return collection(enemy_units) end,
-      create_unit_controller = function() return controller end,
+      create_unit_controller = function()
+        seen.created = (seen.created or 0) + 1
+        return controller
+      end,
     }
     local enemy = { armies = function() return collection({ army }) end }
     local player_army = {
@@ -659,9 +755,13 @@ describe("order tick", function()
     }
     local player = { armies = function() return collection({ player_army }) end }
     saved_battle = battle
-    _G.battle = {
+    local battle_obj = {
       alliances = function() return collection({ player, enemy }) end,
     }
+    if opts.camera ~= nil then
+      battle_obj.camera = opts.camera
+    end
+    _G.battle = battle_obj
     real_open = io.open
     io.open = function(path, mode)
       if path == "twllm_orders.txt" then
@@ -778,6 +878,60 @@ describe("order tick", function()
       if not ok then error(err, 0) end
     end)
   end
+
+  it("camera on a unit we do not control does not create a controller or take control", function()
+    local position = {
+      get_x = function() return 10 end,
+      get_z = function() return 50 end,
+    }
+    local moved = {}
+    local saved_vector = _G.battle_vector
+    _G.battle_vector = {
+      new = function()
+        return {
+          set = function(self, x, y, z)
+            self.x, self.y, self.z = x, y, z
+          end,
+        }
+      end,
+    }
+    orders_text = "seq=16\nunit=1\naction=camera\nend\n"
+    install({
+      enemy_units = {
+        { position = function() return position end },
+      },
+      camera = function()
+        return {
+          move_to = function(_, target, camera_position, seconds)
+            moved.target = target
+            moved.spot = camera_position
+            moved.seconds = seconds
+          end,
+        }
+      end,
+    })
+    local ok, err = pcall(function()
+      twllm_tick()
+      assert.are.same({}, calls)
+      assert.is_nil(seen.created)
+      assert.are.equal(position, moved.target)
+      assert.are.equal(10, moved.spot.x)
+      assert.are.equal(40, moved.spot.y)
+      assert.are.equal(-30, moved.spot.z)
+      assert.are.equal(1, moved.seconds)
+      local text = lines_text()
+      assert.is_truthy(text:find("order seq=16 read: camera unit 1", 1, true))
+      assert.is_truthy(text:find(
+        "order seq=16 camera on unit 1 at (10.0, 50.0)", 1, true))
+      assert.is_truthy(text:find("order seq=16 applied", 1, true))
+      assert.is_nil(text:find("took control", 1, true))
+      assert.is_nil(text:find("FAILED", 1, true))
+      assert.are.equal(1, state_writes)
+    end)
+    _G.battle_vector = saved_vector
+    restore()
+    if not ok then error(err, 0) end
+  end)
 
   it("halt calls halt() once, logs applied, and still writes state", function()
     local position = {

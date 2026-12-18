@@ -45,6 +45,11 @@ def _parser() -> argparse.ArgumentParser:
         choices=("on", "off"),
         help="Turn melee mode on or off. Only --unit is needed.",
     )
+    mode.add_argument(
+        "--camera",
+        action="store_true",
+        help="Point the camera at the unit. Only --unit is needed. Does not take control.",
+    )
     parser.add_argument(
         "--game-dir",
         default=None,
@@ -75,6 +80,8 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--attack cannot be combined with --x or --z")
     if toggle is not None and (args.x is not None or args.z is not None):
         parser.error(f"--{toggle[0].replace('_', '-')} cannot be combined with --x or --z")
+    if args.camera and (args.x is not None or args.z is not None):
+        parser.error("--camera cannot be combined with --x or --z")
 
     game_dir = resolve_game_dir(args.game_dir)
     if not game_dir.is_dir():
@@ -111,10 +118,15 @@ def main(argv: list[str] | None = None) -> None:
         )
         return
 
+    if args.camera:
+        order = service.send_camera(args.unit)
+        print(f"Sent order {order.seq}: camera on unit {order.unit}. Lua picks it up within 3 s.")
+        return
+
     if args.x is None or args.z is None:
         parser.error(
             "--x and --z are required unless --release, --halt, --attack, "
-            "--fire-at-will, --skirmish or --melee is set"
+            "--fire-at-will, --skirmish, --melee or --camera is set"
         )
 
     order = service.send_move(

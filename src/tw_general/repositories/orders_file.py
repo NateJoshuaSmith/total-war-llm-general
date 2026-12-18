@@ -2,13 +2,22 @@ import os
 import time
 from pathlib import Path
 
-from tw_general.models.order import AttackOrder, HaltOrder, MoveOrder, ReleaseOrder, ToggleOrder
+from tw_general.models.order import (
+    AttackOrder,
+    CameraOrder,
+    HaltOrder,
+    MoveOrder,
+    ReleaseOrder,
+    ToggleOrder,
+)
 
 _ATTEMPTS = 10
 _RETRY_WAIT_S = 0.05
 
 
-def _render(order: MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder) -> bytes:
+def _render(
+    order: MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder | CameraOrder,
+) -> bytes:
     if isinstance(order, ReleaseOrder):
         lines = (
             f"seq={order.seq}",
@@ -40,6 +49,13 @@ def _render(order: MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOr
             f"on={1 if order.on else 0}",
             "end",
         )
+    elif isinstance(order, CameraOrder):
+        lines = (
+            f"seq={order.seq}",
+            f"unit={order.unit}",
+            "action=camera",
+            "end",
+        )
     else:
         lines = (
             f"seq={order.seq}",
@@ -57,7 +73,7 @@ class OrdersFileRepository:
         self._path = Path(path)
 
     def write(
-        self, order: MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder
+        self, order: MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder | CameraOrder
     ) -> None:
         temporary = Path(str(self._path) + ".tmp")
         temporary.write_bytes(_render(order))

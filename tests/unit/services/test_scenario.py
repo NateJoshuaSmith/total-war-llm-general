@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from tw_general.models.battle_state import BattleState, Unit
 from tw_general.models.decision import (
     AttackIntent,
+    CameraIntent,
     HaltIntent,
     MoveIntent,
     ReleaseIntent,
@@ -182,6 +183,11 @@ def test_toggle_step_sends_a_toggle() -> None:
     )
     orders = decider.decide(_state(1, (0, -366)), "").orders
     assert orders == [ToggleIntent(action="melee", unit=2, on=True)]
+
+
+def test_camera_step_sends_a_camera() -> None:
+    decider, _ = _decider([{"order": {"action": "camera", "unit": 3}}], _Clock())
+    assert decider.decide(_state(1, (0, -366)), "").orders == [CameraIntent(unit=3)]
 
 
 def test_attack_step_sends_an_attack() -> None:
