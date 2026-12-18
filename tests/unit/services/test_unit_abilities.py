@@ -38,6 +38,12 @@ _PROBE_TABLE = {
     "Inf_Light_Austrian_Grenzers": (),
     "Inf_Gren_Austrian_German_Grenadiers": ("square_formation", "fire_and_advance"),
     "Inf_Militia_Austrian_Landwehr": (),
+    "Gen_Early_Napoleon": ("rally",),
+    "Cav_Heavy_French_Dragoons": ("wedge_formation",),
+    "Inf_Gren_French_Grenadiers": ("square_formation", "fire_and_advance"),
+    "Inf_Line_French_Fusiliers": ("square_formation", "fire_and_advance"),
+    "Inf_Line_French_Revolutionary_Infantry": ("square_formation",),
+    "Art_Horse_French_6_lber": ("unlimber",),
 }
 
 
