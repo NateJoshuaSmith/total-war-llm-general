@@ -2,7 +2,7 @@
 
 ## What this project is
 
-A mod where Claude replaces the battle AI in Napoleon: Total War (first) and Empire: Total War (later). Claude commands the enemy army in real time, and its prompts and plans can be shown on screen with a toggle.
+A mod where Claude replaces the battle AI in Napoleon: Total War. (Empire: Total War is out of the plan for now, Nathan 2026-12-18.) Claude commands the enemy army in real time, and its prompts and plans can be shown on screen with a toggle.
 
 Full roadmap with diagrams (private link, Nathan's): https://claude.ai/artifact/2TSEGW6kKLx91zaepzjVSF
 
@@ -123,14 +123,13 @@ We move on when the gate passes, not on a date.
 | 2 Remote control | Hand-written orders, no AI | Every order in the menu works |
 | 3 Claude takes command | A live Claude session commands through files, validator, decision log | Claude finishes a full battle without a crash |
 | 4 Make it good | Playbook, Lua reflexes, test battles | Beats vanilla AI more often than it loses |
-| 5 Port to Empire | Same bridge, Empire's function names | Same test battles run in Empire |
-| 6 Ship it | Public repo, README, demo video | Anyone can install it from the README |
+| 5 Ship it | Public repo, README, demo video | Anyone can install it from the README |
 
 **Current status:** Phase 0 gate passed (2026-10-31, #17). Phase 1 gate passed (2026-12-17, Nathan checked the report against the screen at tick 21 of test1). **Phase 2 gate passed (2026-12-17):** every order in the menu (move, release, halt, attack, fire at will, skirmish, melee, facing and width, special abilities) has an in-game scenario that passed 3 runs in a row. Claude Code ran Phase 2 unattended with Nathan's OK: it started each Cursor ticket, reviewed it, tested it in game and merged it. Open for Nathan: confirm the unlimber screenshot; line width isn't confirmed by eye. **Phase 3 built (2026-12-18):** a live Claude session is the general, with no paid API. Merged: several orders per file (#64, PR #72), order checks (#65, PR #74), battle speed (#66, PR #75), commander decider (#67, PR #76), commander tool, playbook and skill (#68, PR #77), plan in the orders file and Lua log (#69, PR #78; on-screen display is #80), full battles in `test_run` (#70, PR #79). Claude Code merged them with Nathan's OK. **Phase 3 gate passed (2026-12-18, #71):** a live session commanded test1 for 8.4 minutes of battle with no crash (see Phase 3 findings). Next: Phase 4 (make it good), starting with a tactics playbook researched from the game's players, a cavalry-square reflex in Lua, and abilities per unit.
 
 ## Decisions made
 
-- Napoleon first, Empire in Phase 5.
+- Napoleon only. Empire is out of the plan for now (Nathan, 2026-12-18); the bridge still keeps the game side separate, so a port stays possible later.
 - Python 3.12 outside the game, Lua inside. Files are the only interface.
 - Prompt display has three modes on one hotkey: **Off**, **Plan only**, **Full** (local web viewer). Every prompt and reply is always logged to a file, whatever the mode. The in-game advisor can't show our own text without a mod pack (Phase 3 findings), so Plan only means the Lua log for now; #80 is the on-screen version.
 - Tactics come from a short written playbook (`src/tw_general/prompts/playbook.md`) plus real unit stats from the game's data tables, improved from battle logs. No fine-tuning.
@@ -160,7 +159,6 @@ src/tw_general/
   prompts/            playbook.md and prompt templates
   main.py             Wires the layers together and starts the loop
 game/napoleon/        Lua battle script + pack build notes (flat, not layered)
-game/empire/          Port, later
 eval/                 Test battle list + results log
 tests/unit/           pytest, one folder per layer (services/, repositories/, ...)
 tests/integration/    Fake game + mocked Claude client, full tick

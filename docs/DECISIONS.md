@@ -2,6 +2,10 @@
 
 Newest first.
 
+## 2026-12-18: Napoleon only
+
+Nathan took Empire: Total War out of the plan for now. The old Phase 5 (port to Empire) is gone, so shipping is now Phase 5. Nothing is built for Empire. The Lua and Python sides still only talk through files, so a port stays possible if it comes back. Phase 4 aims at full-size Napoleon battles (20 units a side) instead.
+
 ## 2026-12-17: Phase 3 decisions
 
 Asked of Nathan before any Phase 3 ticket. Items marked *provisional* are defaults he hasn't confirmed; they are settings, not code.
@@ -40,7 +44,7 @@ Consequences:
 
 Five decisions made while building `test_run`, the command that runs a smoke test in the real game without Nathan.
 
-**Test battles deploy as loose files, no pack build.** Options: build a `.pack` with `rpfm_cli`, write our own pack writer, or copy loose files. RPFM on this PC has no `rpfm_cli` (only the windowed app and `rpfm_server`), and our generated battles already load as loose files under `data\twllm_battles\`. Picked loose files: nothing to download, nothing inside the game's own packs is touched. Packs are only needed again for the Lodi override or for shipping (Phase 6).
+**Test battles deploy as loose files, no pack build.** Options: build a `.pack` with `rpfm_cli`, write our own pack writer, or copy loose files. RPFM on this PC has no `rpfm_cli` (only the windowed app and `rpfm_server`), and our generated battles already load as loose files under `data\twllm_battles\`. Picked loose files: nothing to download, nothing inside the game's own packs is touched. Packs are only needed again for the Lodi override or for shipping (Phase 5).
 
 **Start Battle is pressed with a scripted mouse click.** Our battle boots into the deployment phase and waits for the player. CA's scripts have no call that ends deployment (`bm:setup_battle` only runs a callback after the player clicks), and the Lua UI script behind the button isn't reachable from the battle script. Background clicks through UI automation are refused because the game window only takes real mouse input. Picked: Python brings the game window to the front and clicks at a fixed fraction of its client area (the button's spot at 1920x1080). Cost: the game takes the screen during a run. Revisit if a resolution change moves the button.
 
