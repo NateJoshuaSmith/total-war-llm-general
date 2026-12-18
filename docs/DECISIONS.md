@@ -2,6 +2,16 @@
 
 Newest first.
 
+## 2026-12-18: Wing commanders for full-size battles
+
+Nathan wants battles at Napoleon's full army size (20 units a side). One general reading the whole report every decision is too slow there: the report is about three times longer, and today's orders already arrive about 8.5 s after each report. So command gets three layers, like a real army:
+
+- **General**: one live session, strongest model, every 30-60 s. Assigns units to wings (`assign`) and gives each wing its intent (`intent`). May still order any unit; his order wins.
+- **Wing commanders**: 2-4 long-lived live sessions (background subagents of the general's session, a faster model allowed), every 5-10 s. Each loops `commander wait/send --wing NAME` on its own folder, sees its own units in detail and the rest summarised, and may only order units it owns.
+- **Drill**: Lua reflexes every tick (#84), no waiting on anyone.
+
+Files only and no paid API, as before. The bridge keeps one owner per unit, refuses orders from the wrong wing, merges all loops into one orders file, and logs every loop. A silent wing keeps its last orders, then hands its units back to the general. Turned down: a fresh subagent per decision (cold start every time, too slow) and wings that share units (two commanders steering one regiment). Tickets #88, #89, #90, measured on the 20-v-20 battle from #86 against a single general.
+
 ## 2026-12-18: Napoleon only
 
 Nathan took Empire: Total War out of the plan for now. The old Phase 5 (port to Empire) is gone, so shipping is now Phase 5. Nothing is built for Empire. The Lua and Python sides still only talk through files, so a port stays possible if it comes back. Phase 4 aims at full-size Napoleon battles (20 units a side) instead.
