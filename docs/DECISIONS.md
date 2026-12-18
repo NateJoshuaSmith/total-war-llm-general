@@ -2,6 +2,20 @@
 
 Newest first.
 
+## 2026-12-17: Automated in-game test loop
+
+Five decisions made while building `test_run`, the command that runs a smoke test in the real game without Nathan.
+
+**Test battles deploy as loose files, no pack build.** Options: build a `.pack` with `rpfm_cli`, write our own pack writer, or copy loose files. RPFM on this PC has no `rpfm_cli` (only the windowed app and `rpfm_server`), and our generated battles already load as loose files under `data\twllm_battles\`. Picked loose files: nothing to download, nothing inside the game's own packs is touched. Packs are only needed again for the Lodi override or for shipping (Phase 6).
+
+**Start Battle is pressed with a scripted mouse click.** Our battle boots into the deployment phase and waits for the player. CA's scripts have no call that ends deployment (`bm:setup_battle` only runs a callback after the player clicks), and the Lua UI script behind the button isn't reachable from the battle script. Background clicks through UI automation are refused because the game window only takes real mouse input. Picked: Python brings the game window to the front and clicks at a fixed fraction of its client area (the button's spot at 1920x1080). Cost: the game takes the screen during a run. Revisit if a resolution change moves the button.
+
+**The bridge saves snapshots, not Lua.** The task asked for Lua to save each state. Lua 5.1 can't create a folder without `os.execute` (a console window every time), and the bridge already reads every state. Picked: the bridge copies each new state into `runs/<run>/snapshots/`. Same files, and the in-game side stays tiny.
+
+**One order per tick, for now.** The orders file holds one order, and Lua reads it every 3 s, so two writes in one tick would lose the first. The bridge sends the first valid order and counts the rest as dropped. Phase 3 needs several orders per tick; changing the orders file format is a Lua/Python format change and goes to Nathan first.
+
+**A smoke test passes when the ordered unit moves 10 m.** Lua logging "applied" only proves the call didn't error (control calls return nil). Reading the unit's position from the state file proves the order worked.
+
 ## 2026-11-01: Custom battles are battle XMLs we generate
 
 **Decision:** We don't hook the game's Custom Battle menu. Python generates a battle XML (map, armies, positions) that names our battle script, writes it to `data\twllm_battles\<name>\`, and sets `game_startup_mode battle <xml>;` in `user.script.txt` so the game boots straight into it.
