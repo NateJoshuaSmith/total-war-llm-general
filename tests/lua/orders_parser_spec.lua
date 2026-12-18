@@ -402,6 +402,41 @@ describe("twllm_parse_orders", function()
     assert.are.equal("bad width", assert_rejected(
       insert_before_end(fixture, "angle=0\nwidth=inf")))
   end)
+
+  for _, ability_name in ipairs({
+    "square_formation",
+    "fire_and_advance",
+    "wedge_formation",
+    "unlimber",
+    "rally",
+    "inspire_unit",
+  }) do
+    -- Lua 5.1 reuses the for-loop variable. Copy it so each spec keeps its own.
+    local name = ability_name
+    it("parses ability name=" .. name, function()
+      local order, reason = twllm_parse_orders(
+        "seq=8\nunit=3\naction=ability\nname=" .. name .. "\nend\n")
+      assert.is_nil(reason)
+      assert.are.equal("ability", order.action)
+      assert.are.equal("8", order.seq_text)
+      assert.are.equal(3, order.unit)
+      assert.are.equal(name, order.name)
+      assert.is_nil(order.x)
+      assert.is_nil(order.run)
+    end)
+  end
+
+  it("rejects an ability name with a space", function()
+    assert.are.equal(
+      "bad name",
+      assert_rejected("seq=8\nunit=3\naction=ability\nname=square formation\nend\n"))
+  end)
+
+  it("rejects an ability with no name", function()
+    assert.are.equal(
+      "missing name",
+      assert_rejected("seq=8\nunit=3\naction=ability\nend\n"))
+  end)
 end)
 
 describe("order dispatch", function()
@@ -750,6 +785,25 @@ describe("order dispatch", function()
     if not ok then error(err, 0) end
   end)
 
+  it("ability calls perform_special_ability with the name", function()
+    twllm_test_clear_lines()
+    local seen = {}
+    local controller = {
+      perform_special_ability = function(_, name)
+        seen.name = name
+      end,
+    }
+    local ability_order = order("ability", 4)
+    ability_order.unit = 3
+    ability_order.name = "square_formation"
+    assert.is_true(twllm_perform_order(ability_order, {}, controller))
+    assert.are.equal("square_formation", seen.name)
+    local lines = twllm_test_lines()
+    assert.is_truthy(lines[1]:find(
+      "order seq=4 unit 3 ability=square_formation", 1, true))
+    assert.are.equal("order seq=4 applied", lines[#lines])
+  end)
+
   it("release still calls release_control and logs the release line", function()
     twllm_test_clear_lines()
     local calls = {}
@@ -854,6 +908,10 @@ describe("order tick", function()
       melee = function(_, flag)
         calls[#calls + 1] = "melee"
         seen.on = flag
+      end,
+      perform_special_ability = function(_, name)
+        calls[#calls + 1] = "perform_special_ability"
+        seen.ability = name
       end,
     }
     local enemy_units = opts.enemy_units or { {} }
@@ -1069,6 +1127,25 @@ describe("order tick", function()
       assert.is_truthy(text:find("order seq=11 read: halt unit 1", 1, true))
       assert.is_truthy(text:find("halted at (4.0, 8.0)", 1, true))
       assert.is_truthy(text:find("order seq=11 applied", 1, true))
+      assert.is_nil(text:find("FAILED", 1, true))
+      assert.are.equal(1, state_writes)
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("ability takes control and calls perform_special_ability", function()
+    orders_text = "seq=13\nunit=1\naction=ability\nname=square_formation\nend\n"
+    install()
+    local ok, err = pcall(function()
+      twllm_tick()
+      assert.are.same({ "add_units", "take_control", "perform_special_ability" }, calls)
+      assert.are.equal("square_formation", seen.ability)
+      local text = lines_text()
+      assert.is_truthy(text:find("order seq=13 read: ability unit 1", 1, true))
+      assert.is_truthy(text:find(
+        "order seq=13 unit 1 ability=square_formation", 1, true))
+      assert.is_truthy(text:find("order seq=13 applied", 1, true))
       assert.is_nil(text:find("FAILED", 1, true))
       assert.are.equal(1, state_writes)
     end)

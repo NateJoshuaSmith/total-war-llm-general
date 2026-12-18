@@ -1,8 +1,9 @@
 import argparse
 import sys
+from typing import get_args
 
 from tw_general.controllers.game_dir import resolve_game_dir
-from tw_general.models.order import ToggleAction
+from tw_general.models.order import AbilityName, ToggleAction
 from tw_general.repositories.orders_file import OrdersFileRepository
 from tw_general.services.order_service import OrderService
 
@@ -62,6 +63,12 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Point the camera at the unit. Only --unit is needed. Does not take control.",
     )
+    mode.add_argument(
+        "--ability",
+        choices=get_args(AbilityName),
+        metavar="NAME",
+        help="Use a special ability. Only --unit is needed.",
+    )
     parser.add_argument(
         "--game-dir",
         default=None,
@@ -94,12 +101,19 @@ def main(argv: list[str] | None = None) -> None:
         parser.error(f"--{toggle[0].replace('_', '-')} cannot be combined with --x or --z")
     if args.camera and (args.x is not None or args.z is not None):
         parser.error("--camera cannot be combined with --x or --z")
+    if args.ability is not None and (args.x is not None or args.z is not None):
+        parser.error("--ability cannot be combined with --x or --z")
     if (args.angle is None) != (args.width is None):
         parser.error("--angle and --width must be given together")
     if args.width is not None and args.width <= 0:
         parser.error("--width must be greater than 0")
     if args.angle is not None and (
-        args.halt or args.release or args.attack is not None or toggle is not None or args.camera
+        args.halt
+        or args.release
+        or args.attack is not None
+        or toggle is not None
+        or args.camera
+        or args.ability is not None
     ):
         parser.error("--angle and --width are only for a move")
 
@@ -143,10 +157,18 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Sent order {order.seq}: camera on unit {order.unit}. Lua picks it up within 3 s.")
         return
 
+    if args.ability is not None:
+        order = service.send_ability(args.unit, args.ability)
+        print(
+            f"Sent order {order.seq}: unit {order.unit} ability={order.name}. "
+            "Lua picks it up within 3 s."
+        )
+        return
+
     if args.x is None or args.z is None:
         parser.error(
             "--x and --z are required unless --release, --halt, --attack, "
-            "--fire-at-will, --skirmish, --melee or --camera is set"
+            "--fire-at-will, --skirmish, --melee, --camera or --ability is set"
         )
 
     order = service.send_move(

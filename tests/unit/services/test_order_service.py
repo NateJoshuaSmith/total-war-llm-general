@@ -1,4 +1,5 @@
 from tw_general.models.order import (
+    AbilityOrder,
     AttackOrder,
     CameraOrder,
     HaltOrder,
@@ -12,12 +13,24 @@ from tw_general.services.order_service import OrderService
 class _Repository:
     def __init__(self) -> None:
         self.orders: list[
-            MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder | CameraOrder
+            MoveOrder
+            | ReleaseOrder
+            | HaltOrder
+            | AttackOrder
+            | ToggleOrder
+            | CameraOrder
+            | AbilityOrder
         ] = []
 
     def write(
         self,
-        order: MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder | CameraOrder,
+        order: MoveOrder
+        | ReleaseOrder
+        | HaltOrder
+        | AttackOrder
+        | ToggleOrder
+        | CameraOrder
+        | AbilityOrder,
     ) -> None:
         self.orders.append(order)
 
@@ -104,6 +117,18 @@ def test_send_toggle_gives_an_increasing_seq() -> None:
     assert on == ToggleOrder(seq=1002, unit=1, action="skirmish", on=True)
     assert melee == ToggleOrder(seq=1003, unit=2, action="melee", on=False)
     assert repository.orders == [halted, off, on, melee]
+
+
+def test_send_ability_gives_an_increasing_seq() -> None:
+    repository = _Repository()
+    service = OrderService(repository, clock=lambda: 1000)
+    halted = service.send_halt(1)
+    square = service.send_ability(3, "square_formation")
+    unlimber = service.send_ability(2, "unlimber")
+    assert halted.seq == 1000
+    assert square == AbilityOrder(seq=1001, unit=3, name="square_formation")
+    assert unlimber == AbilityOrder(seq=1002, unit=2, name="unlimber")
+    assert repository.orders == [halted, square, unlimber]
 
 
 def test_send_camera_gives_an_increasing_seq() -> None:

@@ -348,6 +348,56 @@ def test_camera_with_another_mode_is_an_error(
     assert not (tmp_path / "twllm_orders.txt").exists()
 
 
+def test_ability_writes_an_ability_order(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["--unit", "3", "--ability", "square_formation", "--game-dir", str(tmp_path)])
+    fields = _fields(tmp_path / "twllm_orders.txt")
+    assert int(fields["seq"]) > 0
+    assert fields["unit"] == "3"
+    assert fields["action"] == "ability"
+    assert fields["name"] == "square_formation"
+    assert "x" not in fields
+    assert "z" not in fields
+    assert "run" not in fields
+    assert "on" not in fields
+    assert "target" not in fields
+    message = capsys.readouterr().out
+    assert f"Sent order {fields['seq']}: unit 3 ability=square_formation." in message
+
+
+def test_ability_rejects_an_unknown_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["--unit", "3", "--ability", "inspire_unit", "--game-dir", str(tmp_path)])
+    assert caught.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
+    assert not (tmp_path / "twllm_orders.txt").exists()
+
+
+@pytest.mark.parametrize("extra", [["--x", "1"], ["--z", "1"], ["--x", "1", "--z", "2"]])
+def test_ability_with_coordinates_is_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["--unit", "3", "--ability", "rally", *extra, "--game-dir", str(tmp_path)])
+    assert caught.value.code == 2
+    assert "--ability" in capsys.readouterr().err
+    assert not (tmp_path / "twllm_orders.txt").exists()
+
+
+@pytest.mark.parametrize("other", [["--halt"], ["--release"], ["--camera"]])
+def test_ability_with_another_mode_is_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], other: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["--unit", "3", "--ability", "unlimber", *other, "--game-dir", str(tmp_path)])
+    assert caught.value.code == 2
+    assert "not allowed" in capsys.readouterr().err
+    assert not (tmp_path / "twllm_orders.txt").exists()
+
+
 def test_missing_x_without_release_errors(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

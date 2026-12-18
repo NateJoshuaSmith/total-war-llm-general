@@ -4,6 +4,8 @@ import pytest
 from pydantic import ValidationError
 
 from tw_general.models.order import (
+    AbilityName,
+    AbilityOrder,
     AttackOrder,
     CameraOrder,
     HaltOrder,
@@ -182,3 +184,32 @@ def test_camera_rejects_unit_zero() -> None:
 def test_camera_rejects_seq_zero() -> None:
     with pytest.raises(ValidationError):
         CameraOrder(seq=0, unit=1)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["square_formation", "fire_and_advance", "wedge_formation", "unlimber", "rally"],
+)
+def test_ability_order(name: AbilityName) -> None:
+    order = AbilityOrder(seq=1794100000000, unit=3, name=name)
+    assert order.seq == 1794100000000
+    assert order.unit == 3
+    assert order.name == name
+    with pytest.raises(ValidationError):
+        order.name = "rally"
+
+
+@pytest.mark.parametrize("name", ["inspire_unit", "square formation", "square", "wedge", ""])
+def test_ability_rejects_unknown_names(name: str) -> None:
+    with pytest.raises(ValidationError):
+        AbilityOrder(seq=1, unit=3, name=name)  # type: ignore[arg-type]
+
+
+def test_ability_rejects_unit_zero() -> None:
+    with pytest.raises(ValidationError):
+        AbilityOrder(seq=1, unit=0, name="square_formation")
+
+
+def test_ability_rejects_seq_zero() -> None:
+    with pytest.raises(ValidationError):
+        AbilityOrder(seq=0, unit=1, name="unlimber")

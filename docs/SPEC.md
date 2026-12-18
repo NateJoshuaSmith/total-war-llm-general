@@ -29,11 +29,12 @@ All three are plain ASCII text, one `key=value` per line, and **last line `end`*
 | --- | --- | --- |
 | `seq` | Order ID | Positive integer, written as text. Lua acts when the text **differs** from the last one it handled. Python makes it from the clock in ms, always increasing. |
 | `unit` | Enemy unit index (1-based) into `alliances():item(2):armies():item(1):units()` | Positive integer, ≤ live unit count (checked in the tick) |
-| `action` | `move`, `release` (#20), `halt` (#41), `attack` (#42), `fire_at_will`, `skirmish` or `melee` (#43), `camera` (#54) | Optional; missing means `move` |
+| `action` | `move`, `release` (#20), `halt` (#41), `attack` (#42), `fire_at_will`, `skirmish` or `melee` (#43), `camera` (#54), `ability` (#44) | Optional; missing means `move` |
 | `x`, `z` | Target, meters from map center | Finite numbers; required for `move` |
 | `target` | Enemy unit index (1-based) into `alliances():item(1):armies():item(1):units()` | Positive whole number; required for `attack`. Same numbering as `a1.1.N` in the report |
 | `run` | `1` run, `0` walk | Required for `move` and `attack` |
 | `on` | `1` on, `0` off | Required for `fire_at_will`, `skirmish` and `melee`. Must be 0 or 1 |
+| `name` | Special ability for `ability` | Required for `ability`. One of `square_formation`, `fire_and_advance`, `wedge_formation`, `unlimber`, `rally`. Letters and `_` only |
 | `angle` | Facing in degrees for a `move`. 0 faces +z (north); the angle increases clockwise, the same convention as `bearing` in the state file | Optional. Both `angle` and `width`, or neither. Must be finite |
 | `width` | Line width in metres for a `move` | Optional. Both or neither. Must be finite and greater than 0 |
 
@@ -42,6 +43,8 @@ Unknown keys are ignored. Python writes the file atomically (`.tmp` then rename,
 A `move` with both `angle` and `width` calls `controller:goto_location_angle_width(target, angle, width, run)`. A `move` with neither calls `goto_location(target, run)`, and Python leaves the two keys out of the file.
 
 `camera` needs only `seq` and `unit`. It does not take control of the unit. Lua reads that unit's position and calls `battle:camera():move_to` with the unit as the target, a camera spot at the same x, 40 m up and 80 m back (z - 80), over 1 second. It logs `order seq=... camera on unit N at (x, z)`. If `battle:camera()` is nil or throws, the order's `FAILED` line says so.
+
+`ability` needs `seq`, `unit` and `name`. Lua calls `controller:perform_special_ability(name)` and logs `order seq=... unit N ability=square_formation`. Python only writes the five names above. Lua does not keep that list: it accepts any name made of letters and underscores, and rejects a space or a missing name.
 
 ### `twllm_state.txt`
 
@@ -153,7 +156,7 @@ Steps run in order, at most one order per bridge tick (about 3 s):
 
 | Step | Does |
 | --- | --- |
-| `{"order": {...}}` | Sends one order. `unit` is our army's index, as in `send_order`. `action` is `move` (the default; optional `angle` in degrees and `width` in metres, both or neither), `release`, `halt`, `attack` (`target`, `run`), `fire_at_will`, `skirmish` or `melee` (`on` true or false), or `camera`; each new Phase 2 order adds its own. |
+| `{"order": {...}}` | Sends one order. `unit` is our army's index, as in `send_order`. `action` is `move` (the default; optional `angle` in degrees and `width` in metres, both or neither), `release`, `halt`, `attack` (`target`, `run`), `fire_at_will`, `skirmish` or `melee` (`on` true or false), `camera`, or `ability` (`name` one of `square_formation`, `fire_and_advance`, `wedge_formation`, `unlimber`, `rally`); each new Phase 2 order adds its own. |
 | `{"wait": seconds}` | Waits, measured in bridge ticks, so to within about 3 s. |
 | `{"mark": "name"}` | Remembers the current state. `start` is set automatically to the first state. |
 | `{"screenshot": "label"}` | Saves `screenshots/label.png` (the whole screen, using Windows' own screen copy). A failed screenshot doesn't fail the run. Send a `camera` order first to look at one of our units up close. Otherwise the game camera stays on the player's army and our units are small in the picture. |
