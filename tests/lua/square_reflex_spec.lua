@@ -463,6 +463,39 @@ describe("cavalry square reflex", function()
     if not ok then error(err, 0) end
   end)
 
+  it("reflex_release_m=50 leaves square while cavalry is still inside 200 m", function()
+    install()
+    local ok, err = pcall(function()
+      cavalry.state.x = 112
+      orders_text = "seq=1\nreflex_closing_m=0\nend\n"
+      tick()
+      assert.are.equal(1, count_text("reflex closing=0"))
+      assert.are.equal(0, ability_calls())
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(1, count_text(
+        "reflex: unit 1 square (cav a1.1.1 at 112 m, closing 0 m)"))
+      orders_text = "seq=2\nreflex_release_m=50\nend\n"
+      tick()
+      assert.are.equal(1, count_text("reflex release=50"))
+      assert.are.equal(0, count_text("leaves square"))
+      tick()
+      assert.are.equal(1, count_text("reflex: unit 1 leaves square"))
+      assert.is_truthy(state_text:find("reflex=1,unsquare", 1, true))
+      orders_text = "seq=3\nreflex_release_m=200\nend\n"
+      tick()
+      assert.are.equal(1, count_text("reflex release=200"))
+      assert.are.equal(3, ability_calls())
+      assert.is_truthy(state_text:find("reflex=1,square", 1, true))
+      tick()
+      tick()
+      assert.are.equal(1, count_text("leaves square"))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
   it("logs a throwing ability once and keeps writing state", function()
     install()
     local ok, err = pcall(function()

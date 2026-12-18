@@ -14,6 +14,8 @@
 -- After orders, infantry forms square on its own when enemy cavalry closes,
 -- and leaves square once that cavalry has gone. reflex_square=0 turns it off.
 -- reflex_closing_m (0 to 50) is a test setting for how much closing counts.
+-- reflex_release_m (0 to 1000) is a test setting for how far cavalry must be
+-- before a square is left. Absent leaves that distance at 200.
 -- TWLLM_TEST loads the parser and returns before the game, the log, or any
 -- other file is touched.
 -- Log lines start "YYYY-MM-DD HH:MM:SS"; the test runner lines them up with
@@ -330,6 +332,16 @@ local function parse_closing_value(raw)
   return n, nil
 end
 
+-- Absent leaves square_release_m as it is. A test setting: 0 to 1000 metres.
+local function parse_release_value(raw)
+  if raw == nil then return nil, nil end
+  local text = trim(raw)
+  if text == "" then return nil, "missing reflex_release_m" end
+  local n = finite_number(text)
+  if n == nil or n < 0 or n > 1000 then return nil, "bad reflex_release_m" end
+  return n, nil
+end
+
 local function empty_batch(values, speed, speed_text, plan, reflex_square)
   if values.seq == nil then return nil, "missing seq" end
   local seq = finite_number(values.seq)
@@ -421,6 +433,10 @@ function twllm_parse_orders(text)
   if closing_reason ~= nil then return nil, closing_reason end
   local closing_text = nil
   if values.reflex_closing_m ~= nil then closing_text = trim(values.reflex_closing_m) end
+  local release, release_reason = parse_release_value(values.reflex_release_m)
+  if release_reason ~= nil then return nil, release_reason end
+  local release_text = nil
+  if values.reflex_release_m ~= nil then release_text = trim(values.reflex_release_m) end
 
   local batch, reason
   if #payloads > 0 then
@@ -433,7 +449,7 @@ function twllm_parse_orders(text)
   elseif not saw_order_key and plan ~= nil then
     -- seq and plan, with no orders: log the plan and nothing else.
     batch, reason = plan_only_batch(values, plan, reflex_square)
-  elseif not saw_order_key and (reflex_square ~= nil or closing ~= nil) then
+  elseif not saw_order_key and (reflex_square ~= nil or closing ~= nil or release ~= nil) then
     -- seq and a reflex setting, with no orders.
     batch, reason = empty_batch(values, nil, nil, nil, reflex_square)
   else
@@ -445,6 +461,8 @@ function twllm_parse_orders(text)
   if batch == nil then return nil, reason end
   batch.reflex_closing_m = closing
   batch.reflex_closing_text = closing_text
+  batch.reflex_release_m = release
+  batch.reflex_release_text = release_text
   return batch
 end
 
@@ -808,6 +826,12 @@ local function apply_reflex_closing(batch)
   log("reflex closing=" .. batch.reflex_closing_text)
 end
 
+local function apply_reflex_release(batch)
+  if batch.reflex_release_m == nil then return end
+  square_release_m = batch.reflex_release_m
+  log("reflex release=" .. batch.reflex_release_text)
+end
+
 local function apply_order()
   local text = read_orders()
   if text == nil then return end
@@ -826,6 +850,7 @@ local function apply_order()
   apply_plan(batch)
   apply_reflex_flag(batch)
   apply_reflex_closing(batch)
+  apply_reflex_release(batch)
   for _, skipped in ipairs(batch.skipped) do
     log("order seq=" .. batch.seq_text .. "/" .. skipped.n
       .. " rejected: " .. tostring(skipped.reason))

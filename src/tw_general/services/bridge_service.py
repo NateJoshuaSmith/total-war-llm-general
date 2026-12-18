@@ -16,7 +16,12 @@ from tw_general.models.order import (
     ReleaseOrder,
     ToggleOrder,
 )
-from tw_general.repositories.orders_file import format_closing, format_speed, sanitize_plan
+from tw_general.repositories.orders_file import (
+    format_closing,
+    format_release,
+    format_speed,
+    sanitize_plan,
+)
 from tw_general.repositories.run_files import MetricsRepository, SnapshotRepository
 from tw_general.repositories.state_file import StateFileRepository
 from tw_general.services.order_service import OrderService
@@ -120,6 +125,7 @@ class BridgeService:
             decision.speed,
             self._plan_for(decision.plan),
             decision.reflex_closing_m,
+            decision.reflex_release_m,
         )
         self._save_metrics()
 
@@ -137,6 +143,7 @@ class BridgeService:
         speed: float | None,
         plan: str | None,
         reflex_closing_m: float | None = None,
+        reflex_release_m: float | None = None,
     ) -> None:
         result = self._validator.validate(state, self._our_alliance, intents)
         for rejection in result.rejected:
@@ -146,8 +153,12 @@ class BridgeService:
                 self._write_speed(speed, plan)
             elif plan is not None:
                 self._write_plan(plan)
+            elif reflex_closing_m is not None and reflex_release_m is not None:
+                self._write_reflex_settings(reflex_closing_m, reflex_release_m)
             elif reflex_closing_m is not None:
                 self._write_closing(reflex_closing_m)
+            elif reflex_release_m is not None:
+                self._write_release(reflex_release_m)
             return
         try:
             written = self._orders.send_batch(
@@ -155,6 +166,7 @@ class BridgeService:
                 speed=speed,
                 plan=plan,
                 reflex_closing_m=reflex_closing_m,
+                reflex_release_m=reflex_release_m,
             )
         except ValidationError as exc:
             self.metrics.invalid_orders += len(result.accepted)
@@ -178,6 +190,12 @@ class BridgeService:
                 written[0].seq,
                 format_closing(reflex_closing_m),
             )
+        if reflex_release_m is not None and written:
+            self._log.info(
+                "reflex release written: seq=%s release=%s",
+                written[0].seq,
+                format_release(reflex_release_m),
+            )
 
     def _write_speed(self, speed: float, plan: str | None = None) -> None:
         try:
@@ -196,6 +214,23 @@ class BridgeService:
             self._log.warning("reflex closing dropped: %s", exc)
             return
         self._log.info("reflex closing written: seq=%s closing=%s", seq, format_closing(metres))
+
+    def _write_release(self, metres: float) -> None:
+        try:
+            seq = self._orders.send_reflex_release(metres)
+        except (ValidationError, ValueError) as exc:
+            self._log.warning("reflex release dropped: %s", exc)
+            return
+        self._log.info("reflex release written: seq=%s release=%s", seq, format_release(metres))
+
+    def _write_reflex_settings(self, closing: float, release: float) -> None:
+        try:
+            seq = self._orders.send_reflex_settings(closing, release)
+        except (ValidationError, ValueError) as exc:
+            self._log.warning("reflex settings dropped: %s", exc)
+            return
+        self._log.info("reflex closing written: seq=%s closing=%s", seq, format_closing(closing))
+        self._log.info("reflex release written: seq=%s release=%s", seq, format_release(release))
 
     def _write_plan(self, plan: str) -> None:
         try:

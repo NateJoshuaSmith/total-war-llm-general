@@ -1,7 +1,7 @@
 {
   "name": "cavalry_square",
   "battle": "test1",
-  "description": "Austrian grenadiers (unit 6) run to about 110 m south of the French dragoons, face them and turn fire at will on. Once they have closed 500 m on the dragoons, the scenario waits up to 3 minutes for a charge to form square. That wait does not fail the run. It then sets reflex_closing_m to 0 and runs unit 6 north to (250, 620), more than 200 m from the dragoons. With closing at 0, our own approach forms square, and two quiet ticks after they are clear log the leave. Run with --total-seconds 900.",
+  "description": "Austrian grenadiers (unit 6) run to about 110 m south of the French dragoons, face them and turn fire at will on. The French cavalry does not charge on its own. Once the grenadiers have closed 500 m, the scenario waits up to 3 minutes for a charge. That wait does not fail the run. It then sets reflex_closing_m to 0 and sends no move, so the square forms where the unit stands, and takes a screenshot. A unit in square ignores a move that arrives on the same tick, which is why this square is not paired with a move. It sets reflex_release_m to 50: the dragoons at about 112 m count as gone, and after the quiet ticks the reflex leaves square. A screenshot follows. It sets reflex_release_m back to 200. Closing is still 0 and the dragoons are still inside 120 m, so the square forms again. Then unit 6 walks 150 m south, to (250, 136), and must move at least 30 m within 60 s. That checks that a later move takes it out of square. Run with --total-seconds 900.",
   "steps": [
     {
       "orders": [
@@ -24,11 +24,22 @@
       "within_s": 180,
       "optional": true
     },
+    {"reflex_closing_m": 0},
+    {"check": "reflex", "unit": "a2.1.6", "action": "square", "within_s": 60},
+    {"screenshot": "square"},
+    {"reflex_release_m": 50},
+    {"check": "reflex", "unit": "a2.1.6", "action": "unsquare", "within_s": 60},
+    {"screenshot": "unsquare"},
+    {"reflex_release_m": 200},
+    {"check": "reflex", "unit": "a2.1.6", "action": "square", "within_s": 60},
+    {"mark": "before_walk"},
+    {"order": {"action": "move", "unit": 6, "x": 250, "z": 136, "run": false}},
     {
-      "order": {"action": "move", "unit": 6, "x": 250, "z": 620, "run": true},
-      "reflex_closing_m": 0
-    },
-    {"check": "reflex", "unit": "a2.1.6", "action": "square", "within_s": 180},
-    {"check": "reflex", "unit": "a2.1.6", "action": "unsquare", "within_s": 300}
+      "check": "moved",
+      "unit": "a2.1.6",
+      "since": "before_walk",
+      "min_m": 30,
+      "within_s": 60
+    }
   ]
 }

@@ -32,6 +32,10 @@ class _Repository:
         self.closings: list[float | None] = []
         self.batch_closings: list[float | None] = []
         self.closing_files: list[tuple[int, float]] = []
+        self.releases: list[float | None] = []
+        self.batch_releases: list[float | None] = []
+        self.release_files: list[tuple[int, float]] = []
+        self.setting_files: list[tuple[int, float | None, float | None]] = []
 
     def write(
         self,
@@ -45,11 +49,13 @@ class _Repository:
         speed: float | None = None,
         plan: str | None = None,
         reflex_closing_m: float | None = None,
+        reflex_release_m: float | None = None,
     ) -> None:
         self.orders.append(order)
         self.order_speeds.append(speed)
         self.order_plans.append(plan)
         self.closings.append(reflex_closing_m)
+        self.releases.append(reflex_release_m)
 
     def write_batch(
         self,
@@ -58,14 +64,27 @@ class _Repository:
         speed: float | None = None,
         plan: str | None = None,
         reflex_closing_m: float | None = None,
+        reflex_release_m: float | None = None,
     ) -> None:
         self.batches.append((seq, list(orders)))
         self.batch_speeds.append(speed)
         self.batch_plans.append(plan)
         self.batch_closings.append(reflex_closing_m)
+        self.batch_releases.append(reflex_release_m)
 
     def write_reflex_closing(self, seq: int, metres: float) -> None:
         self.closing_files.append((seq, metres))
+
+    def write_reflex_release(self, seq: int, metres: float) -> None:
+        self.release_files.append((seq, metres))
+
+    def write_reflex_settings(
+        self,
+        seq: int,
+        reflex_closing_m: float | None = None,
+        reflex_release_m: float | None = None,
+    ) -> None:
+        self.setting_files.append((seq, reflex_closing_m, reflex_release_m))
 
     def write_speed(self, seq: int, speed: float, plan: str | None = None) -> None:
         self.speeds.append((seq, speed))
@@ -202,6 +221,22 @@ def test_send_batch_passes_reflex_closing_through() -> None:
     service = OrderService(repository, clock=lambda: 50)
     service.send_batch([HaltIntent(unit=1)], reflex_closing_m=0)
     assert repository.closings == [0]
+    assert repository.releases == [None]
+
+
+def test_send_reflex_release_writes_a_release_only_file() -> None:
+    repository = _Repository()
+    service = OrderService(repository, clock=lambda: 1000)
+    seq = service.send_reflex_release(50)
+    assert seq == 1000
+    assert repository.release_files == [(1000, 50)]
+
+
+def test_send_batch_passes_reflex_release_through() -> None:
+    repository = _Repository()
+    service = OrderService(repository, clock=lambda: 50)
+    service.send_batch([HaltIntent(unit=1)], reflex_release_m=200)
+    assert repository.releases == [200]
 
 
 def test_send_speed_writes_a_speed_only_file_and_advances_seq() -> None:

@@ -32,8 +32,9 @@ class OrderStep(_Step):
     """Send one order. Units are our army's indexes, as in send_order."""
 
     order: OrderIntent
-    # Test setting, written on the same file as the order. 0 to 50 metres.
+    # Test settings, written on the same file as the order.
     reflex_closing_m: float | None = Field(default=None, ge=0, le=50, allow_inf_nan=False)
+    reflex_release_m: float | None = Field(default=None, ge=0, le=1000, allow_inf_nan=False)
 
 
 class OrdersStep(_Step):
@@ -69,6 +70,15 @@ class ReflexClosingStep(_Step):
     """
 
     reflex_closing_m: float = Field(ge=0, le=50, allow_inf_nan=False)
+
+
+class ReflexReleaseStep(_Step):
+    """Set how far cavalry must be before a reflex square is left, and send no orders.
+
+    A test setting. 50 means cavalry at 112 m counts as gone. 200 is the battle default.
+    """
+
+    reflex_release_m: float = Field(ge=0, le=1000, allow_inf_nan=False)
 
 
 class PlanStep(_Step):
@@ -201,6 +211,7 @@ def _step_kind(value: Any) -> str:
         "speed",
         "plan",
         "reflex_closing_m",
+        "reflex_release_m",
     ):
         if kind in keys:
             return kind
@@ -219,6 +230,7 @@ Step = Annotated[
     | Annotated[SpeedStep, Tag("speed")]
     | Annotated[PlanStep, Tag("plan")]
     | Annotated[ReflexClosingStep, Tag("reflex_closing_m")]
+    | Annotated[ReflexReleaseStep, Tag("reflex_release_m")]
     | Annotated[MovedCheck, Tag("moved")]
     | Annotated[CloserCheck, Tag("closer")]
     | Annotated[CountCheck, Tag("count")]

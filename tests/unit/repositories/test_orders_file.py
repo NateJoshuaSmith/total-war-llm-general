@@ -245,6 +245,46 @@ def test_batch_can_carry_reflex_closing(tmp_path: Path) -> None:
     assert destination.read_bytes() == b"seq=9\nreflex_closing_m=12\no=action=halt;unit=2\nend\n"
 
 
+def test_reflex_release_only_file(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write_reflex_release(7, 50)
+    assert destination.read_bytes() == b"seq=7\nreflex_release_m=50\nend\n"
+    OrdersFileRepository(destination).write_reflex_release(8, 0)
+    assert destination.read_bytes() == b"seq=8\nreflex_release_m=0\nend\n"
+    OrdersFileRepository(destination).write_reflex_release(9, 1000)
+    assert destination.read_bytes() == b"seq=9\nreflex_release_m=1000\nend\n"
+
+
+def test_order_can_carry_reflex_release(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write(HaltOrder(seq=5, unit=1), reflex_release_m=200)
+    assert destination.read_bytes() == b"seq=5\nreflex_release_m=200\nunit=1\naction=halt\nend\n"
+
+
+def test_batch_can_carry_reflex_release(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write_batch(
+        9, [HaltOrder(seq=9, unit=2)], reflex_release_m=50
+    )
+    assert destination.read_bytes() == b"seq=9\nreflex_release_m=50\no=action=halt;unit=2\nend\n"
+
+
+def test_reflex_settings_file_can_carry_both_distances(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write_reflex_settings(
+        4, reflex_closing_m=0, reflex_release_m=50
+    )
+    assert destination.read_bytes() == b"seq=4\nreflex_closing_m=0\nreflex_release_m=50\nend\n"
+
+
+def test_reflex_release_outside_0_to_1000_is_refused(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    for metres in (-1, 1001, float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            OrdersFileRepository(destination).write_reflex_release(1, metres)
+    assert not destination.exists()
+
+
 def test_batch_can_carry_reflex_square(tmp_path: Path) -> None:
     destination = tmp_path / "twllm_orders.txt"
     OrdersFileRepository(destination).write_batch(

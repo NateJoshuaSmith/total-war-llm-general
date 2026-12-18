@@ -741,6 +741,57 @@ describe("twllm_parse_orders", function()
     assert.are.equal("missing reflex_closing_m", assert_rejected(
       "seq=1\nreflex_closing_m=\nend\n"))
   end)
+
+  it("leaves reflex_release_m nil when the line is absent", function()
+    local batch, reason = twllm_parse_orders(fixture)
+    assert.is_nil(reason)
+    assert.is_nil(batch.reflex_release_m)
+  end)
+
+  it("accepts a reflex_release_m-only file at 0 and at 1000", function()
+    local zero, zero_reason = twllm_parse_orders("seq=8\nreflex_release_m=0\nend\n")
+    assert.is_nil(zero_reason)
+    assert.are.equal(0, zero.reflex_release_m)
+    assert.are.equal("0", zero.reflex_release_text)
+    assert.are.equal(0, #zero.orders)
+    local top, top_reason = twllm_parse_orders("seq=9\nreflex_release_m=1000\nend\n")
+    assert.is_nil(top_reason)
+    assert.are.equal(1000, top.reflex_release_m)
+    assert.are.equal("1000", top.reflex_release_text)
+  end)
+
+  it("parses reflex_release_m next to an order and a batch", function()
+    local single, single_reason = twllm_parse_orders(
+      "seq=9\nreflex_release_m=50\nunit=3\naction=halt\nend\n")
+    assert.is_nil(single_reason)
+    assert.are.equal(50, single.reflex_release_m)
+    assert.are.equal(1, #single.orders)
+    assert.are.equal("halt", single.orders[1].action)
+    local batch, batch_reason = twllm_parse_orders(
+      "seq=4\nreflex_release_m=200\no=action=halt;unit=1\nend\n")
+    assert.is_nil(batch_reason)
+    assert.are.equal(200, batch.reflex_release_m)
+    assert.are.equal(1, #batch.orders)
+  end)
+
+  it("does not treat reflex_release_m on an o= line as the setting", function()
+    local batch, reason = twllm_parse_orders(
+      "seq=3\no=action=halt;unit=1;reflex_release_m=50\nend\n")
+    assert.is_nil(reason)
+    assert.is_nil(batch.reflex_release_m)
+    assert.are.equal(1, #batch.orders)
+  end)
+
+  it("rejects a bad reflex_release_m and does not keep the order", function()
+    assert.are.equal("bad reflex_release_m", assert_rejected(
+      "seq=1\nreflex_release_m=1001\nunit=1\naction=halt\nend\n"))
+    assert.are.equal("bad reflex_release_m", assert_rejected(
+      "seq=1\nreflex_release_m=-1\nend\n"))
+    assert.are.equal("bad reflex_release_m", assert_rejected(
+      "seq=1\nreflex_release_m=nan\nend\n"))
+    assert.are.equal("missing reflex_release_m", assert_rejected(
+      "seq=1\nreflex_release_m=\nend\n"))
+  end)
 end)
 
 describe("order dispatch", function()
