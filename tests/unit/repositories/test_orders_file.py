@@ -96,6 +96,17 @@ def test_release_matches_fixture_bytes(tmp_path: Path) -> None:
     assert not Path(str(destination) + ".tmp").exists()
 
 
+def test_move_with_facing_writes_angle_and_width(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write(
+        MoveOrder(seq=9, unit=3, x=0.0, z=-200.0, run=True, angle=0.0, width=80.0)
+    )
+    assert destination.read_bytes() == (
+        b"seq=9\nunit=3\nx=0.0\nz=-200.0\nrun=1\nangle=0.0\nwidth=80.0\nend\n"
+    )
+    assert not Path(str(destination) + ".tmp").exists()
+
+
 def test_second_write_replaces_the_first(tmp_path: Path) -> None:
     destination = tmp_path / "twllm_orders.txt"
     repository = OrdersFileRepository(destination)

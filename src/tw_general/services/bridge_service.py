@@ -173,7 +173,14 @@ class BridgeService:
         if isinstance(intent, CameraIntent):
             return self._orders.send_camera(intent.unit)
         if isinstance(intent, MoveIntent):
-            return self._orders.send_move(intent.unit, intent.x, intent.z, run=intent.run)
+            return self._orders.send_move(
+                intent.unit,
+                intent.x,
+                intent.z,
+                run=intent.run,
+                angle=intent.angle,
+                width=intent.width,
+            )
         raise TypeError(f"no writer for order {intent!r}")
 
     def _save_metrics(self) -> None:
@@ -195,4 +202,7 @@ def _describe(
         return f"unit {order.unit} {order.action} {state}"
     if isinstance(order, CameraOrder):
         return f"camera on unit {order.unit}"
-    return f"unit {order.unit} -> ({order.x:.1f}, {order.z:.1f}) run={order.run}"
+    text = f"unit {order.unit} -> ({order.x:.1f}, {order.z:.1f}) run={order.run}"
+    if order.angle is not None and order.width is not None:
+        text += f" angle={order.angle:.1f} width={order.width:.1f}"
+    return text

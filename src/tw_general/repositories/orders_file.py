@@ -57,14 +57,18 @@ def _render(
             "end",
         )
     else:
-        lines = (
+        parts = [
             f"seq={order.seq}",
             f"unit={order.unit}",
             f"x={order.x}",
             f"z={order.z}",
             f"run={1 if order.run else 0}",
-            "end",
-        )
+        ]
+        if order.angle is not None and order.width is not None:
+            parts.append(f"angle={order.angle}")
+            parts.append(f"width={order.width}")
+        parts.append("end")
+        lines = tuple(parts)
     return ("\n".join(lines) + "\n").encode("ascii")
 
 

@@ -1,0 +1,39 @@
+import math
+
+import pytest
+from pydantic import ValidationError
+
+from tw_general.models.decision import MoveIntent
+
+
+def test_move_intent_with_angle_and_width() -> None:
+    intent = MoveIntent(unit=3, x=0.0, z=-200.0, angle=0.0, width=80.0)
+    assert intent.angle == 0.0
+    assert intent.width == 80.0
+    assert intent.run is True
+
+
+def test_move_intent_without_facing_leaves_both_unset() -> None:
+    intent = MoveIntent(unit=1, x=1.0, z=2.0)
+    assert intent.angle is None
+    assert intent.width is None
+
+
+@pytest.mark.parametrize("extra", [{"angle": 90.0}, {"width": 40.0}])
+def test_move_intent_rejects_angle_or_width_alone(extra: dict[str, float]) -> None:
+    with pytest.raises(ValidationError):
+        MoveIntent(unit=1, x=0.0, z=0.0, **extra)
+
+
+@pytest.mark.parametrize("width", [0.0, -1.0])
+def test_move_intent_rejects_width_that_is_not_positive(width: float) -> None:
+    with pytest.raises(ValidationError):
+        MoveIntent(unit=1, x=0.0, z=0.0, angle=0.0, width=width)
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_move_intent_rejects_non_finite_facing(bad: float) -> None:
+    with pytest.raises(ValidationError):
+        MoveIntent(unit=1, x=0.0, z=0.0, angle=bad, width=80.0)
+    with pytest.raises(ValidationError):
+        MoveIntent(unit=1, x=0.0, z=0.0, angle=0.0, width=bad)

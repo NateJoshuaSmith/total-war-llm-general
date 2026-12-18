@@ -27,9 +27,17 @@ class OrderService:
         self._clock = _now_ms if clock is None else clock
         self._last_seq = 0
 
-    def send_move(self, unit: int, x: float, z: float, run: bool) -> MoveOrder:
+    def send_move(
+        self,
+        unit: int,
+        x: float,
+        z: float,
+        run: bool,
+        angle: float | None = None,
+        width: float | None = None,
+    ) -> MoveOrder:
         seq = max(self._clock(), self._last_seq + 1)
-        order = MoveOrder(seq=seq, unit=unit, x=x, z=z, run=run)
+        order = MoveOrder(seq=seq, unit=unit, x=x, z=z, run=run, angle=angle, width=width)
         self._repository.write(order)
         self._last_seq = seq
         return order

@@ -343,6 +343,65 @@ describe("twllm_parse_orders", function()
   it("rejects camera without a unit", function()
     assert.are.equal("missing unit", assert_rejected("seq=7\naction=camera\nend\n"))
   end)
+
+  it("leaves angle and width unset on a plain move", function()
+    local order, reason = twllm_parse_orders(fixture)
+    assert.is_nil(reason)
+    assert.is_nil(order.angle)
+    assert.is_nil(order.width)
+  end)
+
+  it("parses a move with angle and width", function()
+    local order, reason = twllm_parse_orders(
+      "seq=9\nunit=3\nx=0\nz=-200\nrun=1\nangle=0\nwidth=80\nend\n")
+    assert.is_nil(reason)
+    assert.are.equal("move", order.action)
+    assert.are.equal(0, order.x)
+    assert.are.equal(-200, order.z)
+    assert.is_true(order.run)
+    assert.are.equal(0, order.angle)
+    assert.are.equal(80, order.width)
+  end)
+
+  it("parses a negative angle", function()
+    local order, reason = twllm_parse_orders(
+      insert_before_end(fixture, "angle=-89.07\nwidth=40"))
+    assert.is_nil(reason)
+    assert.are.equal(-89.07, order.angle)
+    assert.are.equal(40, order.width)
+  end)
+
+  it("rejects angle without width", function()
+    assert.are.equal("missing width", assert_rejected(insert_before_end(fixture, "angle=0")))
+  end)
+
+  it("rejects width without angle", function()
+    assert.are.equal("missing angle", assert_rejected(insert_before_end(fixture, "width=80")))
+  end)
+
+  it("rejects width=0", function()
+    assert.are.equal("bad width", assert_rejected(
+      insert_before_end(fixture, "angle=0\nwidth=0")))
+  end)
+
+  it("rejects a negative width", function()
+    assert.are.equal("bad width", assert_rejected(
+      insert_before_end(fixture, "angle=90\nwidth=-5")))
+  end)
+
+  it("rejects a non-finite angle", function()
+    assert.are.equal("bad angle", assert_rejected(
+      insert_before_end(fixture, "angle=nan\nwidth=80")))
+    assert.are.equal("bad angle", assert_rejected(
+      insert_before_end(fixture, "angle=inf\nwidth=80")))
+  end)
+
+  it("rejects a non-finite width", function()
+    assert.are.equal("bad width", assert_rejected(
+      insert_before_end(fixture, "angle=0\nwidth=nan")))
+    assert.are.equal("bad width", assert_rejected(
+      insert_before_end(fixture, "angle=0\nwidth=inf")))
+  end)
 end)
 
 describe("order dispatch", function()
@@ -461,6 +520,63 @@ describe("order dispatch", function()
       local lines = twllm_test_lines()
       assert.are.equal("order seq=4 applied", lines[#lines])
       assert.is_truthy(lines[1]:find("run=true", 1, true))
+    end)
+    _G.battle_vector = saved
+    if not ok then error(err, 0) end
+  end)
+
+  it("move with angle and width calls goto_location_angle_width", function()
+    local saved = battle_vector
+    _G.battle_vector = {
+      new = function()
+        return {
+          set = function(self, x, y, z)
+            self.x, self.y, self.z = x, y, z
+          end,
+        }
+      end,
+    }
+    twllm_test_clear_lines()
+    local seen = {}
+    local controller = {
+      goto_location = function()
+        seen.plain = true
+      end,
+      goto_location_angle_width = function(_, target, angle, width, run)
+        seen.x = target.x
+        seen.z = target.z
+        seen.angle = angle
+        seen.width = width
+        seen.run = run
+      end,
+    }
+    local unit = {
+      position = function()
+        return {
+          get_x = function() return 1 end,
+          get_z = function() return 2 end,
+        }
+      end,
+    }
+    local move = order("move", 8)
+    move.unit = 3
+    move.x = 0
+    move.z = -200
+    move.run = false
+    move.angle = 90
+    move.width = 40
+    local ok, err = pcall(function()
+      assert.is_true(twllm_perform_order(move, unit, controller))
+      assert.is_nil(seen.plain)
+      assert.are.equal(0, seen.x)
+      assert.are.equal(-200, seen.z)
+      assert.are.equal(90, seen.angle)
+      assert.are.equal(40, seen.width)
+      assert.is_false(seen.run)
+      local lines = twllm_test_lines()
+      assert.is_truthy(lines[1]:find("angle=90", 1, true))
+      assert.is_truthy(lines[1]:find("width=40", 1, true))
+      assert.are.equal("order seq=8 applied", lines[#lines])
     end)
     _G.battle_vector = saved
     if not ok then error(err, 0) end

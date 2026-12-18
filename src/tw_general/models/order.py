@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ToggleAction = Literal["fire_at_will", "skirmish", "melee"]
 
@@ -13,6 +13,15 @@ class MoveOrder(BaseModel):
     x: float = Field(allow_inf_nan=False)
     z: float = Field(allow_inf_nan=False)
     run: bool
+    # Degrees. 0 faces +z (north); clockwise, the same convention as bearing.
+    angle: float | None = Field(default=None, allow_inf_nan=False)
+    width: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _angle_and_width_together(self) -> "MoveOrder":
+        if (self.angle is None) != (self.width is None):
+            raise ValueError("angle and width must both be set, or neither")
+        return self
 
 
 class ReleaseOrder(BaseModel):

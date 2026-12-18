@@ -74,6 +74,18 @@ def test_no_state_file_sends_nothing() -> None:
     assert orders.orders == []
 
 
+def test_move_with_facing_is_written() -> None:
+    decider = _FixedDecider(
+        Decision(orders=[MoveIntent(unit=3, x=0.0, z=-200.0, angle=90.0, width=40.0)])
+    )
+    service, orders = _service(_States(STATE), decider)
+    service.tick()
+    assert orders.orders == [
+        MoveOrder(seq=1000, unit=3, x=0.0, z=-200.0, run=True, angle=90.0, width=40.0)
+    ]
+    assert service.metrics.orders_sent == 1
+
+
 def test_valid_order_is_written(tmp_path: Path) -> None:
     decider = _FixedDecider(Decision(orders=[MoveIntent(unit=1, x=5.0, z=-7.0)]))
     service, orders = _service(_States(STATE), decider, tmp_path)

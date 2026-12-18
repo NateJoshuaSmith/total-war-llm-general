@@ -13,6 +13,18 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--x", type=float)
     parser.add_argument("--z", type=float)
     parser.add_argument("--walk", action="store_true", help="Walk. The default is to run.")
+    parser.add_argument(
+        "--angle",
+        type=float,
+        default=None,
+        help="Facing in degrees for a move. 0 is north (+z), clockwise. Use with --width.",
+    )
+    parser.add_argument(
+        "--width",
+        type=float,
+        default=None,
+        help="Line width in metres for a move. Use with --angle.",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--release",
@@ -82,6 +94,14 @@ def main(argv: list[str] | None = None) -> None:
         parser.error(f"--{toggle[0].replace('_', '-')} cannot be combined with --x or --z")
     if args.camera and (args.x is not None or args.z is not None):
         parser.error("--camera cannot be combined with --x or --z")
+    if (args.angle is None) != (args.width is None):
+        parser.error("--angle and --width must be given together")
+    if args.width is not None and args.width <= 0:
+        parser.error("--width must be greater than 0")
+    if args.angle is not None and (
+        args.halt or args.release or args.attack is not None or toggle is not None or args.camera
+    ):
+        parser.error("--angle and --width are only for a move")
 
     game_dir = resolve_game_dir(args.game_dir)
     if not game_dir.is_dir():
@@ -134,10 +154,15 @@ def main(argv: list[str] | None = None) -> None:
         args.x,
         args.z,
         run=not args.walk,
+        angle=args.angle,
+        width=args.width,
     )
     pace = "running" if order.run else "walking"
+    facing = ""
+    if order.angle is not None and order.width is not None:
+        facing = f", facing {order.angle} deg, line {order.width} m"
     print(
-        f"Sent order {order.seq}: unit {order.unit} -> ({order.x}, {order.z}), {pace}. "
+        f"Sent order {order.seq}: unit {order.unit} -> ({order.x}, {order.z}), {pace}{facing}. "
         "Lua picks it up within 3 s."
     )
 

@@ -125,6 +125,15 @@ function twllm_parse_orders(text)
   if TOGGLE_ACTIONS[action] and parsed.on ~= 0 and parsed.on ~= 1 then
     return nil, "bad on"
   end
+  -- angle and width are optional on a move, and only as a pair. width is metres.
+  if action == "move" and (values.angle ~= nil or values.width ~= nil) then
+    if values.angle == nil then return nil, "missing angle" end
+    if values.width == nil then return nil, "missing width" end
+    parsed.angle = finite_number(values.angle)
+    if parsed.angle == nil then return nil, "bad angle" end
+    parsed.width = finite_number(values.width)
+    if parsed.width == nil or parsed.width <= 0 then return nil, "bad width" end
+  end
   local seq_text = values.seq:match("^%s*(.-)%s*$")
   local order = {
     seq = parsed.seq,
@@ -136,6 +145,10 @@ function twllm_parse_orders(text)
     order.x = parsed.x
     order.z = parsed.z
     order.run = (parsed.run == 1)
+    if parsed.angle ~= nil then
+      order.angle = parsed.angle
+      order.width = parsed.width
+    end
   elseif action == "attack" then
     order.target = parsed.target
     order.run = (parsed.run == 1)
@@ -290,10 +303,19 @@ local order_handlers = {
     local position = unit:position()
     local target = battle_vector:new()
     target:set(order.x, 0, order.z)
+    local facing = ""
+    if order.angle ~= nil then
+      facing = string.format(" angle=%s width=%s", tostring(order.angle), tostring(order.width))
+    end
     log("order seq=" .. order.seq_text .. " unit " .. order.unit
       .. string.format(" at (%.1f, %.1f) -> (%.1f, %.1f) run=%s",
-        position:get_x(), position:get_z(), order.x, order.z, tostring(order.run)))
-    controller:goto_location(target, order.run)
+        position:get_x(), position:get_z(), order.x, order.z, tostring(order.run))
+      .. facing)
+    if order.angle ~= nil then
+      controller:goto_location_angle_width(target, order.angle, order.width, order.run)
+    else
+      controller:goto_location(target, order.run)
+    end
   end,
   release = function(order, unit, controller) -- luacheck: ignore 212
     controller:release_control()

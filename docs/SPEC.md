@@ -34,8 +34,12 @@ All three are plain ASCII text, one `key=value` per line, and **last line `end`*
 | `target` | Enemy unit index (1-based) into `alliances():item(1):armies():item(1):units()` | Positive whole number; required for `attack`. Same numbering as `a1.1.N` in the report |
 | `run` | `1` run, `0` walk | Required for `move` and `attack` |
 | `on` | `1` on, `0` off | Required for `fire_at_will`, `skirmish` and `melee`. Must be 0 or 1 |
+| `angle` | Facing in degrees for a `move`. 0 faces +z (north); the angle increases clockwise, the same convention as `bearing` in the state file | Optional. Both `angle` and `width`, or neither. Must be finite |
+| `width` | Line width in metres for a `move` | Optional. Both or neither. Must be finite and greater than 0 |
 
 Unknown keys are ignored. Python writes the file atomically (`.tmp` then rename, retrying if Windows has it locked). For the three mode orders, Lua calls `controller:fire_at_will(on)`, `controller:skirmish(on)` or `controller:melee(on)` with a boolean, and logs `order seq=... unit N fire_at_will=true` (and the same shape for skirmish and melee).
+
+A `move` with both `angle` and `width` calls `controller:goto_location_angle_width(target, angle, width, run)`. A `move` with neither calls `goto_location(target, run)`, and Python leaves the two keys out of the file.
 
 `camera` needs only `seq` and `unit`. It does not take control of the unit. Lua reads that unit's position and calls `battle:camera():move_to` with the unit as the target, a camera spot at the same x, 40 m up and 80 m back (z - 80), over 1 second. It logs `order seq=... camera on unit N at (x, z)`. If `battle:camera()` is nil or throws, the order's `FAILED` line says so.
 
@@ -149,7 +153,7 @@ Steps run in order, at most one order per bridge tick (about 3 s):
 
 | Step | Does |
 | --- | --- |
-| `{"order": {...}}` | Sends one order. `unit` is our army's index, as in `send_order`. `action` is `move` (the default), `release`, `halt`, `attack` (`target`, `run`), `fire_at_will`, `skirmish` or `melee` (`on` true or false), or `camera`; each new Phase 2 order adds its own. |
+| `{"order": {...}}` | Sends one order. `unit` is our army's index, as in `send_order`. `action` is `move` (the default; optional `angle` in degrees and `width` in metres, both or neither), `release`, `halt`, `attack` (`target`, `run`), `fire_at_will`, `skirmish` or `melee` (`on` true or false), or `camera`; each new Phase 2 order adds its own. |
 | `{"wait": seconds}` | Waits, measured in bridge ticks, so to within about 3 s. |
 | `{"mark": "name"}` | Remembers the current state. `start` is set automatically to the first state. |
 | `{"screenshot": "label"}` | Saves `screenshots/label.png` (the whole screen, using Windows' own screen copy). A failed screenshot doesn't fail the run. Send a `camera` order first to look at one of our units up close. Otherwise the game camera stays on the player's army and our units are small in the picture. |
