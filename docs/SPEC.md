@@ -173,8 +173,8 @@ The report stays small, aiming for under 2,000 tokens for a 40-unit battle, beca
 Commands (run from the repo with the venv's Python):
 
 - `python -m tw_general.controllers.deploy --battle test1`: writes the battle XML and `game/napoleon/lodi_battle.battle_script` into `<game>\data\twllm_battles\test1\`. Before overwriting a file the first time, it copies it to `<game>\twllm_backups\<same path>`.
-- `python -m tw_general.controllers.bridge --run-dir <folder>`: the bridge loop. Every 0.5 s it reads `twllm_state.txt`; on a new state it saves a snapshot, builds the report, asks the decider, checks each order against the live battle (see Order validation), and writes every order that passes in one file. One order keeps the single-order format; several are `o=` lines under one `seq`. It stops when `<folder>\stop` exists. Decider today: `scripted` (moves our unit 1 halfway to the map centre once; no API call).
-- `python -m tw_general.controllers.test_run --battle test1`: the smoke test. It refuses to start if Napoleon is already running.
+- `python -m tw_general.controllers.bridge --run-dir <folder>`: the bridge loop. Every 0.5 s it reads `twllm_state.txt`; on a new state it saves a snapshot, builds the report, asks the decider, checks each order against the live battle (see Order validation), and writes every order that passes in one file. One order keeps the single-order format; several are `o=` lines under one `seq`. It stops when `<folder>\stop` exists. Deciders: `scripted` (the default; moves our unit 1 halfway to the map centre once), `scenario` (with `--scenario`), or `commander` (a live session through files; see Commander). No decider calls an API.
+- `python -m tw_general.controllers.test_run --battle test1`: the smoke test. It refuses to start if Napoleon is already running. `--decider commander` uses the commander decider instead of `scripted`.
 
 ### Smoke test steps
 
@@ -184,12 +184,12 @@ It fails fast when Napoleon.exe or the bridge exits, a Lua line contains `tick E
 
 ### Run folder
 
-`runs/<YYYYMMDD-HHMMSS>-<battle>/` (git-ignored): `summary.txt`, `result.json` (pass, step reached, error, seconds per step, decision time p50/p95/max, orders sent, invalid orders and rate, unit moved, API cost), `lua_log.txt` (this run's lines only), `bridge_log.txt`, `metrics.json`, `snapshots/state_tickNNNNN.txt`, `last_state.txt`.
+`runs/<YYYYMMDD-HHMMSS>-<battle>/` (git-ignored): `summary.txt`, `result.json` (pass, step reached, error, seconds per step, decision time p50/p95/max, orders sent, invalid orders and rate, unit moved, API cost), `lua_log.txt` (this run's lines only), `bridge_log.txt`, `metrics.json`, `snapshots/state_tickNNNNN.txt`, `last_state.txt`. With the commander decider, also `decisions.jsonl` and `decisions/`.
 
 ### Log formats
 
 - Lua: `YYYY-MM-DD HH:MM:SS message` (whole seconds; `os.date` is all the game's Lua has).
-- Bridge: `YYYY-MM-DD HH:MM:SS.mmm LEVEL message`. Events: `state read`, `decision requested`, `decision received in N ms`, `order written`, `order rejected`, `order dropped`, `tick error`.
+- Bridge: `YYYY-MM-DD HH:MM:SS.mmm LEVEL message`. Events: `state read`, `decision requested`, `decision received in N ms`, `order written`, `order rejected`, `order dropped`, `tick error`, and `general silent: N units handed to the game AI` when the commander has been quiet.
 
 ### Scenarios (#46)
 
@@ -232,4 +232,30 @@ Units in checks use the report's IDs: `a2.1.3` = alliance 2, army 1, unit 3. A c
 
 ### Replay tests
 
-`tests/fixtures/replay/<battle>/` holds snapshots copied from a run's `snapshots/` folder (kept byte for byte, CRLF). `tests/integration/test_replay.py` feeds them through the real bridge and orders file with fake deciders and checks orders are valid, bad ones are dropped and counted, and every decision takes under 5 s. A live version (real Claude) comes with the Claude client in Phase 3 and is marked `live`.
+`tests/fixtures/replay/<battle>/` holds snapshots copied from a run's `snapshots/` folder (kept byte for byte, CRLF). `tests/integration/test_replay.py` feeds them through the real bridge and orders file with fake deciders and checks orders are valid, bad ones are dropped and counted, and every decision takes under 5 s. One replay drives the commander decider: a fake general writes `decision.json` between ticks. No test calls an API.
+
+## Commander
+
+A live session commands the army through files. Nothing in this path calls the Claude API. `bridge --decider commander` and `test_run --decider commander` select it. `scripted` stays the default.
+
+The folder is `runs/commander/` (git-ignored), or `--commander-dir`. The bridge empties it when it starts. `request.json`, `decision.json` and `result.json` are JSON, UTF-8, each written by a temp file and a rename.
+
+`request.json` is written on every new state:
+
+- `request_id`: the state tick.
+- `written_at`: an ISO time.
+- `battle_over`: true when every unit on one alliance is routing, shattered, or has no men left. A unit with men still up and unknown flags is still fighting. Once this becomes true it stays true, and the decider sends no further orders. Requests keep being written so the session can see that the battle is over.
+- `report`: the report text.
+- `our_units` and `enemy_units`: indexes in each side's first army (army 1), the same indexes an order's `unit` and `target` use.
+- `plan`: the last plan from a decision that was accepted, or `""`.
+- `last_result`: the previous result (below), or `null` before the first decision.
+
+The session writes `decision.json` (the next ticket's tool does this). It has `request_id`, `plan` (one line, at most 120 characters) and `orders` (a list of orders, which may be empty: that is a hold). The decider does not wait. If the file is missing it returns no orders, and units keep their last orders.
+
+When the file is there, the bridge moves it to `runs/<run>/decisions/<request_id>.json` and keeps it. A file that does not parse is kept as `unreadable.json`, nothing is sent, and `result.json` says why. A `request_id` older than `--max-decision-age-s` (default 45) seconds of battle time is rejected as stale. Age is `(current tick - request_id) × 3` seconds, the script timer. A decision at exactly that age is still accepted.
+
+Orders go through the same checks as every other order (see Order validation). `result.json` then holds `request_id`, `accepted` (the orders that passed) and `rejected` (each with `order` and `reason`). The next request copies that result into `last_result`. An accepted plan is shown on later requests. A file that does not parse, a stale decision, or a decision after the battle is over does not change the plan and does not count as the general having answered.
+
+If no decision has been accepted for `--silence-s` real seconds (default 60), measured from the first request and then from the last accepted decision, the bridge sends `release` once for each unit it has ordered since that unit was last released, and logs `general silent: N units handed to the game AI`. A camera order does not count, because it does not take control. The next accepted decision takes the units back. This does not run after the battle is over.
+
+`runs/<run>/decisions.jsonl` has one JSON line per request (`id`, `tick`, `report_size` in characters) and one per decision, whatever happened to it (`id`, `plan`, `accepted`, `rejected` with reasons, `seconds` from when that request was written to when the decision was handled).

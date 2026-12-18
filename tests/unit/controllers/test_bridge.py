@@ -1,0 +1,152 @@
+from pathlib import Path
+
+import pytest
+
+from tw_general.clients.bridge_process import BridgeProcess
+from tw_general.controllers import bridge, test_run
+
+
+def test_default_commander_folder_is_under_runs() -> None:
+    path = bridge.default_commander_dir()
+    assert path.parts[-2:] == ("runs", "commander")
+
+
+def test_scripted_bridge_still_starts(tmp_path: Path) -> None:
+    game = tmp_path / "game"
+    game.mkdir()
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "stop").write_text("stop\n", encoding="ascii")
+    bridge.main(["--run-dir", str(run), "--game-dir", str(game)])
+    text = (run / "bridge_log.txt").read_text(encoding="utf-8")
+    assert "decider=scripted" in text
+
+
+def test_commander_bridge_empties_its_folder_on_start(tmp_path: Path) -> None:
+    game = tmp_path / "game"
+    game.mkdir()
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "stop").write_text("stop\n", encoding="ascii")
+    commander = tmp_path / "commander"
+    commander.mkdir()
+    (commander / "decision.json").write_text("old", encoding="utf-8")
+    nested = commander / "leftover"
+    nested.mkdir()
+    (nested / "x.txt").write_text("x", encoding="utf-8")
+    bridge.main(
+        [
+            "--run-dir",
+            str(run),
+            "--game-dir",
+            str(game),
+            "--decider",
+            "commander",
+            "--commander-dir",
+            str(commander),
+        ]
+    )
+    assert list(commander.iterdir()) == []
+    text = (run / "bridge_log.txt").read_text(encoding="utf-8")
+    assert "decider=commander" in text
+    assert f"commander folder: {commander}" in text
+
+
+def test_commander_refuses_a_scenario_flag(tmp_path: Path) -> None:
+    game = tmp_path / "game"
+    game.mkdir()
+    with pytest.raises(SystemExit) as caught:
+        bridge.main(
+            [
+                "--run-dir",
+                str(tmp_path / "run"),
+                "--game-dir",
+                str(game),
+                "--decider",
+                "commander",
+                "--scenario",
+                "move_then_halt",
+            ]
+        )
+    assert caught.value.code == 2
+
+
+def test_test_run_refuses_scenario_and_commander_together() -> None:
+    with pytest.raises(SystemExit) as caught:
+        test_run.main(["--scenario", "anything", "--decider", "commander"])
+    assert caught.value.code == 2
+
+
+def test_test_run_commander_settings_reach_the_bridge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commands: list[list[str]] = []
+
+    def fake_popen(command: list[str], **kwargs: object) -> object:
+        commands.append(command)
+
+        class _Proc:
+            def poll(self) -> int:
+                return 0
+
+            def kill(self) -> None:
+                return None
+
+        return _Proc()
+
+    monkeypatch.setattr("tw_general.clients.bridge_process.subprocess.Popen", fake_popen)
+    args = test_run._parser().parse_args(
+        [
+            "--decider",
+            "commander",
+            "--commander-dir",
+            str(tmp_path / "cmd"),
+            "--silence-s",
+            "30",
+            "--max-decision-age-s",
+            "10",
+        ]
+    )
+    process = test_run._bridge(args, tmp_path / "run", tmp_path / "game")
+    process.start()
+    command = commands[0]
+    assert command[command.index("--decider") + 1] == "commander"
+    assert command[command.index("--commander-dir") + 1] == str(tmp_path / "cmd")
+    assert command[command.index("--silence-s") + 1] == "30.0"
+    assert command[command.index("--max-decision-age-s") + 1] == "10.0"
+    assert "--scenario" not in command
+    process.stop()
+
+
+def test_scripted_bridge_process_does_not_pass_commander_flags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commands: list[list[str]] = []
+
+    def fake_popen(command: list[str], **kwargs: object) -> object:
+        commands.append(command)
+
+        class _Proc:
+            def poll(self) -> int:
+                return 0
+
+            def kill(self) -> None:
+                return None
+
+        return _Proc()
+
+    monkeypatch.setattr("tw_general.clients.bridge_process.subprocess.Popen", fake_popen)
+    process = BridgeProcess(tmp_path / "run", tmp_path / "game")
+    process.start()
+    command = commands[0]
+    assert command[command.index("--decider") + 1] == "scripted"
+    assert "--commander-dir" not in command
+    assert "--silence-s" not in command
+    process.stop()
+
+
+def test_parser_default_decider_is_scripted() -> None:
+    args = bridge._parser().parse_args(["--run-dir", "runs/example"])
+    assert args.decider == "scripted"
+    assert args.max_decision_age_s == 45
+    assert args.silence_s == 60

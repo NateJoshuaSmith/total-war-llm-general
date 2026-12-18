@@ -1,0 +1,302 @@
+import json
+import logging
+import time
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from tw_general.models.battle_state import BattleState
+from tw_general.models.commander import CommanderDecision
+from tw_general.models.decision import (
+    CameraIntent,
+    Decision,
+    OrderIntent,
+    ReleaseIntent,
+)
+from tw_general.repositories.commander_files import (
+    REQUEST_FILE,
+    RESULT_FILE,
+    CommanderFiles,
+    DecisionLog,
+)
+from tw_general.services.battle_over import battle_over
+from tw_general.services.order_validator import OrderValidator
+
+# The battle script's repeating timer. Decision age is counted in these, not wall-clock time.
+SCRIPT_TICK_S = 3.0
+
+
+class CommanderDecider:
+    """A live session commands through files. decide() never blocks and never calls an API.
+
+    No decision file means an empty Decision, so units keep their last orders.
+    """
+
+    def __init__(
+        self,
+        commander_dir: Path,
+        run_dir: Path,
+        *,
+        our_alliance: int = 2,
+        max_decision_age_s: float = 45.0,
+        silence_s: float = 60.0,
+        clock: Callable[[], float] = time.monotonic,
+        logger: logging.Logger | None = None,
+        validator: OrderValidator | None = None,
+    ) -> None:
+        self._files = CommanderFiles(commander_dir)
+        self._log = DecisionLog(run_dir)
+        self._our_alliance = our_alliance
+        self._max_age_s = max_decision_age_s
+        self._silence_s = silence_s
+        self._clock = clock
+        self._logger = logger or logging.getLogger("tw_general.commander")
+        self._validator = validator or OrderValidator()
+        self._plan = ""
+        self._last_result: dict[str, object] | None = None
+        self._request_at: dict[int, float] = {}
+        self._controlled: set[int] = set()
+        self._silence_from: float | None = None
+        self._battle_over = False
+
+    def prepare(self) -> None:
+        """Empty the commander folder. The bridge calls this once, at start."""
+        self._files.prepare()
+
+    def decide(self, state: BattleState, report: str) -> Decision:
+        self._battle_over = self._battle_over or battle_over(state)
+        self._write_request(state, report)
+        handled = self._take_decision(state)
+        if handled is not None:
+            return handled
+        return self._idle(state)
+
+    def _write_request(self, state: BattleState, report: str) -> None:
+        now = self._clock()
+        if self._silence_from is None:
+            self._silence_from = now
+        self._request_at[state.tick] = now
+        payload = {
+            "request_id": state.tick,
+            "written_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "battle_over": self._battle_over,
+            "report": report,
+            "our_units": _indexes(state, ours=True, our_alliance=self._our_alliance),
+            "enemy_units": _indexes(state, ours=False, our_alliance=self._our_alliance),
+            "plan": self._plan,
+            "last_result": self._last_result,
+        }
+        self._files.write_json(REQUEST_FILE, payload)
+        self._log.append(
+            {
+                "kind": "request",
+                "id": state.tick,
+                "tick": state.tick,
+                "report_size": len(report),
+            }
+        )
+
+    def _take_decision(self, state: BattleState) -> Decision | None:
+        try:
+            text = self._files.read_decision()
+        except FileNotFoundError:
+            return None
+        except UnicodeDecodeError:
+            self._files.move_decision(self._log.archive_path(None))
+            return self._unreadable("decision.json could not be read: not utf-8", None)
+        except OSError as exc:
+            self._files.move_decision(self._log.archive_path(None))
+            detail = exc.strerror or "could not read the file"
+            return self._unreadable(f"decision.json could not be read: {detail}", None)
+        if text is None:
+            return None
+        request_id = _peek_request_id(text)
+        self._files.move_decision(self._log.archive_path(request_id))
+        parsed, reason = _parse(text)
+        if parsed is None:
+            return self._unreadable(reason, request_id)
+        if self._battle_over:
+            return self._refuse(parsed, "battle is over", "commander: battle over")
+        age = (state.tick - parsed.request_id) * SCRIPT_TICK_S
+        if age > self._max_age_s:
+            stale = (
+                f"stale: request {parsed.request_id} is {_num(age)} s behind the battle "
+                f"(limit {_num(self._max_age_s)} s)"
+            )
+            return self._refuse(parsed, stale, "commander: stale decision")
+        return self._accept(parsed, state)
+
+    def _accept(self, parsed: CommanderDecision, state: BattleState) -> Decision:
+        checked = self._validator.validate(state, self._our_alliance, parsed.orders)
+        rejected = [
+            {"order": _order_json(item.intent), "reason": item.reason} for item in checked.rejected
+        ]
+        accepted = list(checked.accepted)
+        seconds = self._seconds_since(parsed.request_id)
+        self._plan = parsed.plan
+        self._silence_from = self._clock()
+        self._remember(accepted)
+        self._record(parsed.request_id, parsed.plan, accepted, rejected, seconds)
+        return Decision(orders=accepted, note=_note(parsed.plan, accepted, rejected))
+
+    def _refuse(self, parsed: CommanderDecision, reason: str, note: str) -> Decision:
+        self._record(
+            parsed.request_id,
+            parsed.plan,
+            [],
+            _rejected_all(parsed.orders, reason),
+            self._seconds_since(parsed.request_id),
+        )
+        return Decision(note=note)
+
+    def _unreadable(self, reason: str, request_id: int | None) -> Decision:
+        self._record(
+            request_id,
+            "",
+            [],
+            [{"order": None, "reason": reason}],
+            self._seconds_since(request_id),
+        )
+        return Decision(note="commander: unreadable decision")
+
+    def _idle(self, state: BattleState) -> Decision:
+        if self._battle_over:
+            return Decision(note="commander: battle over")
+        silent = self._silence(state)
+        if silent is not None:
+            return silent
+        return Decision(note="commander: waiting")
+
+    def _silence(self, state: BattleState) -> Decision | None:
+        """Hand controlled units back once, after silence_s with no accepted decision."""
+        if not self._controlled or self._silence_from is None:
+            return None
+        if self._clock() - self._silence_from < self._silence_s:
+            return None
+        pending = [ReleaseIntent(unit=unit) for unit in sorted(self._controlled)]
+        self._controlled.clear()
+        checked = self._validator.validate(state, self._our_alliance, pending)
+        orders = list(checked.accepted)
+        if not orders:
+            return Decision(note="commander: waiting")
+        message = f"general silent: {len(orders)} units handed to the game AI"
+        self._logger.info("%s", message)
+        return Decision(orders=orders, note=message)
+
+    def _remember(self, orders: Sequence[OrderIntent]) -> None:
+        for order in orders:
+            if isinstance(order, CameraIntent):
+                continue
+            if isinstance(order, ReleaseIntent):
+                self._controlled.discard(order.unit)
+            else:
+                self._controlled.add(order.unit)
+
+    def _seconds_since(self, request_id: int | None) -> float | None:
+        if request_id is None:
+            return None
+        started = self._request_at.get(request_id)
+        if started is None:
+            return None
+        return round(self._clock() - started, 3)
+
+    def _record(
+        self,
+        request_id: int | None,
+        plan: str,
+        accepted: list[OrderIntent],
+        rejected: list[dict[str, object]],
+        seconds: float | None,
+    ) -> None:
+        result: dict[str, object] = {
+            "request_id": request_id,
+            "accepted": [_order_json(order) for order in accepted],
+            "rejected": rejected,
+        }
+        self._files.write_json(RESULT_FILE, result)
+        self._last_result = result
+        self._log.append(
+            {
+                "kind": "decision",
+                "id": request_id,
+                "plan": plan,
+                "accepted": result["accepted"],
+                "rejected": rejected,
+                "seconds": seconds,
+            }
+        )
+
+
+def _note(plan: str, accepted: list[OrderIntent], rejected: list[dict[str, object]]) -> str:
+    if plan:
+        return plan
+    if accepted:
+        return f"commander: {len(accepted)} orders"
+    if rejected:
+        return "commander: no orders passed"
+    return "commander: hold"
+
+
+def _rejected_all(orders: Sequence[OrderIntent], reason: str) -> list[dict[str, object]]:
+    if not orders:
+        return [{"order": None, "reason": reason}]
+    return [{"order": _order_json(order), "reason": reason} for order in orders]
+
+
+def _indexes(state: BattleState, *, ours: bool, our_alliance: int) -> list[int]:
+    """Army 1 indexes, the same ones the order validator accepts."""
+    seen: set[int] = set()
+    found: list[int] = []
+    for unit in state.units:
+        if (unit.alliance == our_alliance) != ours or unit.army != 1:
+            continue
+        if unit.index in seen:
+            continue
+        seen.add(unit.index)
+        found.append(unit.index)
+    return sorted(found)
+
+
+def _order_json(order: OrderIntent) -> dict[str, object]:
+    return order.model_dump(mode="json", exclude_none=True)
+
+
+def _peek_request_id(text: str) -> int | None:
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    request_id = payload.get("request_id")
+    if isinstance(request_id, bool) or not isinstance(request_id, int):
+        return None
+    return request_id
+
+
+def _parse(text: str) -> tuple[CommanderDecision | None, str]:
+    try:
+        return CommanderDecision.model_validate_json(text), ""
+    except json.JSONDecodeError as exc:
+        return None, f"decision.json could not be read: {exc.msg}"
+    except ValidationError as exc:
+        return None, _validation_reason(exc)
+
+
+def _validation_reason(exc: ValidationError) -> str:
+    parts: list[str] = []
+    for error in exc.errors():
+        where = ".".join(str(item) for item in error["loc"])
+        message = str(error["msg"])
+        parts.append(f"{where}: {message}" if where else message)
+    detail = "; ".join(parts) if parts else str(exc)
+    return f"decision.json could not be read: {detail}"
+
+
+def _num(value: float) -> str:
+    whole = int(value)
+    if value == whole:
+        return str(whole)
+    return f"{value:g}"
