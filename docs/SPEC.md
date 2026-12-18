@@ -38,6 +38,7 @@ All three are plain ASCII text, one `key=value` per line, and **last line `end`*
 | `angle` | Facing in degrees for a `move`. 0 faces +z (north); the angle increases clockwise, the same convention as `bearing` in the state file | Optional. Both `angle` and `width`, or neither. Must be finite |
 | `width` | Line width in metres for a `move` | Optional. Both or neither. Finite and greater than 0. Order validation also requires 10 to 400 m |
 | `speed` | Battle speed for this new `seq` | Optional. Finite number from 0.1 to 1 inclusive. 1 is normal speed. There is no pause. Top-level only, not on an `o=` line. See "Battle speed" |
+| `plan` | One line of the general's plan for the advisor box | Optional. Printable ASCII, at most 120 characters, everything after the first `=`. Top-level only. See "The plan" |
 
 Unknown keys are ignored. `speed=` is not an unknown key. Python writes the file atomically (`.tmp` then rename, retrying if Windows has it locked). For the three mode orders, Lua calls `controller:fire_at_will(on)`, `controller:skirmish(on)` or `controller:melee(on)` with a boolean, and logs `order seq=... unit N fire_at_will=true` (and the same shape for skirmish and melee).
 
@@ -49,7 +50,7 @@ A `move` with both `angle` and `width` calls `controller:goto_location_angle_wid
 
 ### Several orders in one file
 
-A file with no `o=` lines and no `speed=` line is one order, in the format above. `send_order` and a scenario `order` step still write that. A file with `speed=` and no order is the speed-only file in "Battle speed".
+A file with no `o=` lines, no `speed=` line and no `plan=` line is one order, in the format above. `send_order` and a scenario `order` step still write that. A file with `speed=` and no order is the speed-only file in "Battle speed". A file with `plan=` and no order is the plan-only file in "The plan".
 
 A file with `o=` lines is one batch. One `seq` for the whole file, then up to 30 `o=` lines, then `end`. Each `o=` line is one order: the same keys as above, joined with `;`. `seq` is not repeated on the line. `action` may be left out and means `move`. Numbers are written the same way as in a single order (`60.0`, not `60`).
 
@@ -65,9 +66,9 @@ A bad `o=` line does not reject the file. Lua skips it, logs `order seq=<seq>/<n
 
 `last_seq` in the state file is the batch `seq`. The deploy baseline uses that same `seq` and does not act on the file.
 
-A file with `o=` lines and also a single-order key at the top (`unit`, `action`, `x`, `z`, `run`, `target`, `on`, `name`, `angle`, `width`) is rejected: `orders rejected: mixed formats`. More than 30 `o=` lines is rejected: `orders rejected: too many orders`. Unknown top-level keys are ignored (`plan=` comes later). `speed=` may sit next to one order, next to `o=` lines, or on its own. The file must still fit in 4096 bytes.
+A file with `o=` lines and also a single-order key at the top (`unit`, `action`, `x`, `z`, `run`, `target`, `on`, `name`, `angle`, `width`) is rejected: `orders rejected: mixed formats`. More than 30 `o=` lines is rejected: `orders rejected: too many orders`. Unknown top-level keys are ignored. `speed=` and `plan=` are not unknown keys. `speed=` and `plan=` may sit next to one order, next to `o=` lines, or on their own. The file must still fit in 4096 bytes.
 
-Python writes a batch with the same temp-file rename as one order. One valid order is still written in the single-order format. Two or more go out as `o=` lines under one `seq`. When a speed is set, `speed=` is the line after `seq`.
+Python writes a batch with the same temp-file rename as one order. One valid order is still written in the single-order format. Two or more go out as `o=` lines under one `seq`. When a speed is set, `speed=` is the line after `seq`. When a plan is set, `plan=` is the next line.
 
 ### Battle speed
 
@@ -89,9 +90,27 @@ An empty `speed=` is `orders rejected: missing speed`. Anything that is not a fi
 
 Python refuses a speed outside 0.1 to 1 before it writes the file. `send_order --speed 0.5` writes a speed-only file. `--speed` may also be added to an order, and the file then has both. If that decision's orders were refused, the speed is still written on its own.
 
+### The plan
+
+`plan=` is optional and top-level. It is one line for the in-game advisor. The text is everything after the first `=`, so it may contain `=`. It may sit next to one order, next to `o=` lines, next to `speed=`, or on its own with `seq` and `end`:
+
+```
+seq=1793507896190
+plan=Hold the ridge
+end
+```
+
+Python makes the text safe before it writes the file: line breaks are removed, any character that is not printable ASCII is replaced with `?`, and the line is cut to 120 characters. An empty plan is left out. Lua shows at most 120 characters.
+
+Lua shows the line when the text differs from the plan it last showed. The call is `battle:show_advisor_message("", text)`, inside a pcall, before the orders in that file. Napoleon's own battle scripts take that as two arguments, a localisation key and a default message (`battle_manager:show_advisor_message` in `data.pack` forwards both to the battle object). An empty key and this sentence is how those scripts show text that is not a loc key. Lua logs `plan shown: <text>` or `plan FAILED: <error>`. If `show_advisor_message` is missing, that failure is logged once and the orders in the same file still run. A throwing call is logged and does not stop the orders either. The same plan text is not shown again.
+
+The bridge takes `--display plan|off`. The default is `plan`. `off` never writes `plan=`. With `plan`, the commander decider writes the accepted decision's plan on the file for that decision: with the orders, or on its own when the decision is a hold or every order was refused. The decision log records the plan either way.
+
+`send_order --plan "Hold the ridge"` writes a plan-only file. `--plan` may also be added to an order. A scenario step `{"plan": "Hold the ridge"}` sends a plan and no orders.
+
 ## Order validation
 
-The bridge checks every order against the live state before writing the orders file. An order that fails is not written. The bridge logs `order rejected: <reason>` and counts it in `invalid_orders`, plus one count per reason kind in `metrics.json` (`rejections`). The reason is short enough to show back to the general. Nothing else is written for a rejection. A speed on the same decision is still written, with the orders that passed or on its own when every order was refused.
+The bridge checks every order against the live state before writing the orders file. An order that fails is not written. The bridge logs `order rejected: <reason>` and counts it in `invalid_orders`, plus one count per reason kind in `metrics.json` (`rejections`). The reason is short enough to show back to the general. Nothing else is written for a rejection. A speed on the same decision is still written, with the orders that passed or on its own when every order was refused. A plan is written the same way when the display is `plan`.
 
 - `unit` must be an index in our first army (our alliance, army 1). Example: `unit 7: no such unit (we have 6)`.
 - The unit must be alive (`men` > 0) and not shattered.
@@ -173,7 +192,7 @@ The report stays small, aiming for under 2,000 tokens for a 40-unit battle, beca
 Commands (run from the repo with the venv's Python):
 
 - `python -m tw_general.controllers.deploy --battle test1`: writes the battle XML and `game/napoleon/lodi_battle.battle_script` into `<game>\data\twllm_battles\test1\`. Before overwriting a file the first time, it copies it to `<game>\twllm_backups\<same path>`.
-- `python -m tw_general.controllers.bridge --run-dir <folder>`: the bridge loop. Every 0.5 s it reads `twllm_state.txt`; on a new state it saves a snapshot, builds the report, asks the decider, checks each order against the live battle (see Order validation), and writes every order that passes in one file. One order keeps the single-order format; several are `o=` lines under one `seq`. It stops when `<folder>\stop` exists. Deciders: `scripted` (the default; moves our unit 1 halfway to the map centre once), `scenario` (with `--scenario`), or `commander` (a live session through files; see Commander). No decider calls an API.
+- `python -m tw_general.controllers.bridge --run-dir <folder>`: the bridge loop. Every 0.5 s it reads `twllm_state.txt`; on a new state it saves a snapshot, builds the report, asks the decider, checks each order against the live battle (see Order validation), and writes every order that passes in one file. One order keeps the single-order format; several are `o=` lines under one `seq`. `--display plan` (the default) writes the decision's plan into that file; `--display off` leaves it out. It stops when `<folder>\stop` exists. Deciders: `scripted` (the default; moves our unit 1 halfway to the map centre once), `scenario` (with `--scenario`), or `commander` (a live session through files; see Commander). No decider calls an API.
 - `python -m tw_general.controllers.test_run --battle test1`: the smoke test. It refuses to start if Napoleon is already running. `--decider commander` uses the commander decider instead of `scripted`.
 - `python -m tw_general.controllers.commander`: the live session's tool (`wait`, `send`, `menu`, `playbook`, `status`). See Commander.
 
@@ -229,6 +248,7 @@ Steps run in order. An `order` step is one order per bridge tick (about 3 s), st
 | `{"order": {...}}` | Sends one order. `unit` is our army's index, as in `send_order`. `action` is `move` (the default; optional `angle` in degrees and `width` in metres, both or neither), `release`, `halt`, `attack` (`target`, `run`), `fire_at_will`, `skirmish` or `melee` (`on` true or false), `camera`, or `ability` (`name` one of `square_formation`, `fire_and_advance`, `wedge_formation`, `unlimber`, `rally`); each new Phase 2 order adds its own. |
 | `{"orders": [ {...}, {...} ]}` | Sends every order in the list as one batch, in one tick. Each item is the same as an `order` step. |
 | `{"speed": 0.5}` | Sends a speed-only file. From 0.1 to 1 inclusive. 1 is normal speed. There is no pause, because the script timer runs on game time. |
+| `{"plan": "Hold the ridge"}` | Sends a plan and no orders. One line, at most 120 characters. The bridge writes it when display is `plan`. |
 | `{"wait": seconds}` | Waits, measured in bridge ticks, so to within about 3 s. |
 | `{"mark": "name"}` | Remembers the current state. `start` is set automatically to the first state. |
 | `{"screenshot": "label"}` | Saves `screenshots/label.png` (the whole screen, using Windows' own screen copy). A failed screenshot doesn't fail the run. Send a `camera` order first to look at one of our units up close. Otherwise the game camera stays on the player's army and our units are small in the picture. |

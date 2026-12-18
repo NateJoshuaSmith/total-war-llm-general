@@ -60,6 +60,19 @@ class SpeedStep(_Step):
     speed: float = Field(ge=0.1, le=1, allow_inf_nan=False)
 
 
+class PlanStep(_Step):
+    """Show this one-line plan in the advisor and send no orders."""
+
+    plan: str = Field(min_length=1, max_length=120)
+
+    @field_validator("plan")
+    @classmethod
+    def _one_line(cls, value: str) -> str:
+        if "\n" in value or "\r" in value:
+            raise ValueError("plan must be one line")
+        return value
+
+
 class _Check(_Step):
     unit: str
     since: str = "start"
@@ -148,7 +161,7 @@ class PaceCheck(BaseModel):
 def _step_kind(value: Any) -> str:
     keys = value if isinstance(value, dict) else value.__dict__
     # "orders" before "order": the names are different keys, and a batch is its own step.
-    for kind in ("orders", "order", "wait", "mark", "screenshot", "speed"):
+    for kind in ("orders", "order", "wait", "mark", "screenshot", "speed", "plan"):
         if kind in keys:
             return kind
     check = keys.get("check")
@@ -164,6 +177,7 @@ Step = Annotated[
     | Annotated[MarkStep, Tag("mark")]
     | Annotated[ScreenshotStep, Tag("screenshot")]
     | Annotated[SpeedStep, Tag("speed")]
+    | Annotated[PlanStep, Tag("plan")]
     | Annotated[MovedCheck, Tag("moved")]
     | Annotated[CloserCheck, Tag("closer")]
     | Annotated[CountCheck, Tag("count")]

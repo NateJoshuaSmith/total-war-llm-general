@@ -69,10 +69,17 @@ class OrderService:
     def _take_seq(self) -> int:
         return max(self._clock(), self._last_seq + 1)
 
-    def send_speed(self, speed: float) -> int:
-        """A file with only seq, speed and end."""
+    def send_speed(self, speed: float, plan: str | None = None) -> int:
+        """A file with seq, speed and end. plan= is included when set."""
         seq = self._take_seq()
-        self._repository.write_speed(seq, speed)
+        self._repository.write_speed(seq, speed, plan=plan)
+        self._last_seq = seq
+        return seq
+
+    def send_plan(self, plan: str) -> int:
+        """A file with seq, plan and end, and no orders."""
+        seq = self._take_seq()
+        self._repository.write_plan(seq, plan)
         self._last_seq = seq
         return seq
 
@@ -85,70 +92,96 @@ class OrderService:
         angle: float | None = None,
         width: float | None = None,
         speed: float | None = None,
+        plan: str | None = None,
     ) -> MoveOrder:
         seq = self._take_seq()
         order = MoveOrder(seq=seq, unit=unit, x=x, z=z, run=run, angle=angle, width=width)
-        self._repository.write(order, speed=speed)
+        self._repository.write(order, speed=speed, plan=plan)
         self._last_seq = seq
         return order
 
-    def send_release(self, unit: int, speed: float | None = None) -> ReleaseOrder:
+    def send_release(
+        self, unit: int, speed: float | None = None, plan: str | None = None
+    ) -> ReleaseOrder:
         seq = self._take_seq()
         order = ReleaseOrder(seq=seq, unit=unit)
-        self._repository.write(order, speed=speed)
+        self._repository.write(order, speed=speed, plan=plan)
         self._last_seq = seq
         return order
 
-    def send_halt(self, unit: int, speed: float | None = None) -> HaltOrder:
+    def send_halt(
+        self, unit: int, speed: float | None = None, plan: str | None = None
+    ) -> HaltOrder:
         seq = self._take_seq()
         order = HaltOrder(seq=seq, unit=unit)
-        self._repository.write(order, speed=speed)
+        self._repository.write(order, speed=speed, plan=plan)
         self._last_seq = seq
         return order
 
     def send_attack(
-        self, unit: int, target: int, run: bool, speed: float | None = None
+        self,
+        unit: int,
+        target: int,
+        run: bool,
+        speed: float | None = None,
+        plan: str | None = None,
     ) -> AttackOrder:
         seq = self._take_seq()
         order = AttackOrder(seq=seq, unit=unit, target=target, run=run)
-        self._repository.write(order, speed=speed)
+        self._repository.write(order, speed=speed, plan=plan)
         self._last_seq = seq
         return order
 
     def send_toggle(
-        self, unit: int, action: ToggleAction, on: bool, speed: float | None = None
+        self,
+        unit: int,
+        action: ToggleAction,
+        on: bool,
+        speed: float | None = None,
+        plan: str | None = None,
     ) -> ToggleOrder:
         seq = self._take_seq()
         order = ToggleOrder(seq=seq, unit=unit, action=action, on=on)
-        self._repository.write(order, speed=speed)
+        self._repository.write(order, speed=speed, plan=plan)
         self._last_seq = seq
         return order
 
-    def send_camera(self, unit: int, speed: float | None = None) -> CameraOrder:
+    def send_camera(
+        self, unit: int, speed: float | None = None, plan: str | None = None
+    ) -> CameraOrder:
         seq = self._take_seq()
         order = CameraOrder(seq=seq, unit=unit)
-        self._repository.write(order, speed=speed)
+        self._repository.write(order, speed=speed, plan=plan)
         self._last_seq = seq
         return order
 
     def send_ability(
-        self, unit: int, name: AbilityName, speed: float | None = None
+        self,
+        unit: int,
+        name: AbilityName,
+        speed: float | None = None,
+        plan: str | None = None,
     ) -> AbilityOrder:
         seq = self._take_seq()
         order = AbilityOrder(seq=seq, unit=unit, name=name)
-        self._repository.write(order, speed=speed)
+        self._repository.write(order, speed=speed, plan=plan)
         self._last_seq = seq
         return order
 
-    def send_batch(self, intents: Sequence[OrderIntent], speed: float | None = None) -> list[Order]:
+    def send_batch(
+        self,
+        intents: Sequence[OrderIntent],
+        speed: float | None = None,
+        plan: str | None = None,
+    ) -> list[Order]:
         """One seq for the whole list. One order keeps today's file; several are o= lines."""
         if not intents:
             return []
         seq = self._take_seq()
         orders = [_order_for(intent, seq) for intent in intents]
         if len(orders) == 1:
-            self._repository.write(orders[0], speed=speed)
+            self._repository.write(orders[0], speed=speed, plan=plan)
         else:
-            self._repository.write_batch(seq, orders, speed=speed)
+            self._repository.write_batch(seq, orders, speed=speed, plan=plan)
         self._last_seq = seq
         return orders

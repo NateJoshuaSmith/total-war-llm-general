@@ -360,6 +360,24 @@ def test_pace_check_needs_a_ratio_or_record() -> None:
         PaceCheck.model_validate({"check": "pace", "unit": "a2.1.3", "from": "a", "to": "b"})
 
 
+def test_plan_step_sends_the_plan_and_no_orders() -> None:
+    decider, saved = _decider([{"plan": "Hold the ridge"}], _Clock())
+    decision = decider.decide(_state(1, (0.0, 0.0)), "")
+    assert decision.orders == []
+    assert decision.speed is None
+    assert decision.plan == "Hold the ridge"
+    assert saved[-1].status == "passed"
+    assert saved[-1].results[0].kind == "plan"
+
+
+def test_plan_display_scenario_sends_a_plan_then_a_screenshot() -> None:
+    scenario = ScenarioRepository(SCENARIOS).read("plan_display")
+    assert scenario.battle == "test1"
+    assert scenario.steps[0].plan == "Hold the ridge"
+    assert scenario.steps[1].wait == 6
+    assert scenario.steps[2].screenshot == "plan_shown"
+
+
 def test_speed_step_sends_speed_and_no_orders() -> None:
     decider, saved = _decider([{"speed": 0.5}], _Clock())
     decision = decider.decide(_state(1, (0.0, 0.0)), "")

@@ -1,0 +1,10 @@
+{
+  "name": "plan_display",
+  "battle": "test1",
+  "description": "Show one line of the general's plan in the advisor box, wait for it to appear, then take a screenshot.",
+  "steps": [
+    {"plan": "Hold the ridge"},
+    {"wait": 6},
+    {"screenshot": "plan_shown"}
+  ]
+}

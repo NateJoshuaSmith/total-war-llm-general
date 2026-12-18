@@ -140,7 +140,11 @@ class CommanderDecider:
         self._silence_from = self._clock()
         self._remember(accepted)
         self._record(parsed.request_id, parsed.plan, accepted, rejected, seconds)
-        return Decision(orders=accepted, note=_note(parsed.plan, accepted, rejected))
+        return Decision(
+            orders=accepted,
+            plan=parsed.plan,
+            note=_note(parsed.plan, accepted, rejected),
+        )
 
     def _refuse(self, parsed: CommanderDecision, reason: str, note: str) -> Decision:
         self._record(

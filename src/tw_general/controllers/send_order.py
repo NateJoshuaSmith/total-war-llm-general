@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from tw_general.controllers.game_dir import resolve_game_dir
 from tw_general.models.order import AbilityName, BattleSpeed, ToggleAction
-from tw_general.repositories.orders_file import OrdersFileRepository, format_speed
+from tw_general.repositories.orders_file import OrdersFileRepository, format_speed, sanitize_plan
 from tw_general.services.order_service import OrderService
 
 
@@ -89,6 +89,14 @@ def _parser() -> argparse.ArgumentParser:
         help="Battle speed from 0.1 to 1. 1 is normal. On its own, writes a speed-only file.",
     )
     parser.add_argument(
+        "--plan",
+        default=None,
+        help=(
+            'One line for the advisor, for example "Hold the ridge". '
+            "On its own, writes a plan-only file."
+        ),
+    )
+    parser.add_argument(
         "--game-dir",
         default=None,
         help="Napoleon install folder. Defaults to TWLLM_GAME_DIR, else the Steam path.",
@@ -125,23 +133,39 @@ def _wants_an_order(args: argparse.Namespace, toggle: tuple[ToggleAction, bool] 
     )
 
 
+def _say(text: str, plan: str) -> None:
+    if plan:
+        text = text.replace(
+            " Lua picks it up within 3 s.",
+            f" Plan: {plan}. Lua picks it up within 3 s.",
+            1,
+        )
+    print(text)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = _parser()
     args = parser.parse_args(argv)
     toggle = _toggle(args)
-    if args.speed is not None and not _wants_an_order(args, toggle):
+    plan = sanitize_plan(args.plan) if args.plan is not None else ""
+    if not _wants_an_order(args, toggle) and (args.speed is not None or plan):
         game_dir = resolve_game_dir(args.game_dir)
         if not game_dir.is_dir():
             print(f"Game directory does not exist: {game_dir}", file=sys.stderr)
             raise SystemExit(2)
-        seq = OrderService(OrdersFileRepository(game_dir / "twllm_orders.txt")).send_speed(
-            args.speed
-        )
-        print(
-            f"Sent speed {seq}: battle speed {format_speed(args.speed)}. "
-            "Lua picks it up within 3 s."
-        )
+        service = OrderService(OrdersFileRepository(game_dir / "twllm_orders.txt"))
+        if args.speed is not None:
+            seq = service.send_speed(args.speed, plan=plan or None)
+            text = f"Sent speed {seq}: battle speed {format_speed(args.speed)}."
+            if plan:
+                text += f" Plan: {plan}."
+            print(f"{text} Lua picks it up within 3 s.")
+            return
+        seq = service.send_plan(plan)
+        print(f"Sent plan {seq}: {plan}. Lua picks it up within 3 s.")
         return
+    if not _wants_an_order(args, toggle) and args.plan is not None:
+        parser.error("--plan is empty")
     if args.unit is None:
         parser.error("--unit is required")
     if args.halt and (args.x is not None or args.z is not None):
@@ -175,52 +199,64 @@ def main(argv: list[str] | None = None) -> None:
 
     service = OrderService(OrdersFileRepository(game_dir / "twllm_orders.txt"))
     speed = args.speed
+    shown = plan or None
     if args.halt:
-        order = service.send_halt(args.unit, speed=speed)
-        print(f"Sent order {order.seq}: halted unit {order.unit}. Lua picks it up within 3 s.")
+        order = service.send_halt(args.unit, speed=speed, plan=shown)
+        _say(f"Sent order {order.seq}: halted unit {order.unit}. Lua picks it up within 3 s.", plan)
         return
 
     if args.attack is not None:
-        order = service.send_attack(args.unit, args.attack, run=not args.walk, speed=speed)
+        order = service.send_attack(
+            args.unit, args.attack, run=not args.walk, speed=speed, plan=shown
+        )
         pace = "running" if order.run else "walking"
-        print(
+        _say(
             f"Sent order {order.seq}: unit {order.unit} attacks enemy unit {order.target}, "
-            f"{pace}. Lua picks it up within 3 s."
+            f"{pace}. Lua picks it up within 3 s.",
+            plan,
         )
         return
 
     if args.release:
-        order = service.send_release(args.unit, speed=speed)
-        print(f"Sent order {order.seq}: released unit {order.unit}. Lua picks it up within 3 s.")
+        order = service.send_release(args.unit, speed=speed, plan=shown)
+        _say(
+            f"Sent order {order.seq}: released unit {order.unit}. Lua picks it up within 3 s.",
+            plan,
+        )
         return
 
     if toggle is not None:
         action, enabled = toggle
-        order = service.send_toggle(args.unit, action, enabled, speed=speed)
+        order = service.send_toggle(args.unit, action, enabled, speed=speed, plan=shown)
         state = "on" if order.on else "off"
-        print(
+        _say(
             f"Sent order {order.seq}: unit {order.unit} {order.action} {state}. "
-            "Lua picks it up within 3 s."
+            "Lua picks it up within 3 s.",
+            plan,
         )
         return
 
     if args.camera:
-        order = service.send_camera(args.unit, speed=speed)
-        print(f"Sent order {order.seq}: camera on unit {order.unit}. Lua picks it up within 3 s.")
+        order = service.send_camera(args.unit, speed=speed, plan=shown)
+        _say(
+            f"Sent order {order.seq}: camera on unit {order.unit}. Lua picks it up within 3 s.",
+            plan,
+        )
         return
 
     if args.ability is not None:
-        order = service.send_ability(args.unit, args.ability, speed=speed)
-        print(
+        order = service.send_ability(args.unit, args.ability, speed=speed, plan=shown)
+        _say(
             f"Sent order {order.seq}: unit {order.unit} ability={order.name}. "
-            "Lua picks it up within 3 s."
+            "Lua picks it up within 3 s.",
+            plan,
         )
         return
 
     if args.x is None or args.z is None:
         parser.error(
             "--x and --z are required unless --release, --halt, --attack, "
-            "--fire-at-will, --skirmish, --melee, --camera or --ability is set"
+            "--fire-at-will, --skirmish, --melee, --camera, --ability or --plan is set"
         )
 
     order = service.send_move(
@@ -231,14 +267,16 @@ def main(argv: list[str] | None = None) -> None:
         angle=args.angle,
         width=args.width,
         speed=speed,
+        plan=shown,
     )
     pace = "running" if order.run else "walking"
     facing = ""
     if order.angle is not None and order.width is not None:
         facing = f", facing {order.angle} deg, line {order.width} m"
-    print(
+    _say(
         f"Sent order {order.seq}: unit {order.unit} -> ({order.x}, {order.z}), {pace}{facing}. "
-        "Lua picks it up within 3 s."
+        "Lua picks it up within 3 s.",
+        plan,
     )
 
 

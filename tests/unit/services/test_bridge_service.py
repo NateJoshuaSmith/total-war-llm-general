@@ -43,18 +43,30 @@ class _Orders:
     def __init__(self) -> None:
         self.orders: list[MoveOrder | HaltOrder] = []
         self.order_speeds: list[float | None] = []
+        self.order_plans: list[str | None] = []
         self.batches: list[tuple[int, list]] = []
         self.speeds: list[tuple[int, float]] = []
+        self.plans: list[tuple[int, str]] = []
 
-    def write(self, order: MoveOrder | HaltOrder, speed: float | None = None) -> None:
+    def write(
+        self, order: MoveOrder | HaltOrder, speed: float | None = None, plan: str | None = None
+    ) -> None:
         self.orders.append(order)
         self.order_speeds.append(speed)
+        self.order_plans.append(plan)
 
-    def write_batch(self, seq: int, orders: list, speed: float | None = None) -> None:
+    def write_batch(
+        self, seq: int, orders: list, speed: float | None = None, plan: str | None = None
+    ) -> None:
         self.batches.append((seq, list(orders)))
 
-    def write_speed(self, seq: int, speed: float) -> None:
+    def write_speed(self, seq: int, speed: float, plan: str | None = None) -> None:
         self.speeds.append((seq, speed))
+        if plan is not None:
+            self.order_plans.append(plan)
+
+    def write_plan(self, seq: int, plan: str) -> None:
+        self.plans.append((seq, plan))
 
 
 class _FixedDecider:
@@ -69,7 +81,7 @@ class _FixedDecider:
         return self._decision
 
 
-def _service(states: _States, decider, tmp_path: Path | None = None, clock=None):
+def _service(states: _States, decider, tmp_path: Path | None = None, clock=None, display="plan"):
     orders = _Orders()
     kwargs = {}
     if tmp_path is not None:
@@ -77,6 +89,7 @@ def _service(states: _States, decider, tmp_path: Path | None = None, clock=None)
         kwargs["metrics_file"] = MetricsRepository(tmp_path / "metrics.json")
     if clock is not None:
         kwargs["clock"] = clock
+    kwargs["display"] = display
     service = BridgeService(
         states,
         OrderService(orders, clock=lambda: 1000),
@@ -136,6 +149,62 @@ def test_speed_is_written_with_the_order() -> None:
     assert orders.orders == [HaltOrder(seq=1000, unit=7)]
     assert orders.order_speeds == [0.1]
     assert service.metrics.orders_sent == 1
+
+
+def test_plan_is_written_with_the_order() -> None:
+    decider = _FixedDecider(Decision(orders=[HaltIntent(unit=7)], plan="Hold the ridge"))
+    service, orders = _service(_States(STATE), decider)
+    service.tick()
+    assert orders.orders == [HaltOrder(seq=1000, unit=7)]
+    assert orders.order_plans == ["Hold the ridge"]
+    assert service.metrics.orders_sent == 1
+
+
+def test_plan_only_is_written_and_is_not_an_order() -> None:
+    decider = _FixedDecider(Decision(plan="Hold the ridge"))
+    service, orders = _service(_States(STATE), decider)
+    service.tick()
+    assert orders.orders == []
+    assert orders.plans == [(1000, "Hold the ridge")]
+    assert service.metrics.orders_sent == 0
+
+
+def test_rejected_order_still_writes_the_plan() -> None:
+    decider = _FixedDecider(
+        Decision(orders=[MoveIntent(unit=99, x=0.0, z=0.0)], plan="Hold the ridge")
+    )
+    service, orders = _service(_States(STATE), decider)
+    service.tick()
+    assert orders.orders == []
+    assert orders.plans == [(1000, "Hold the ridge")]
+    assert service.metrics.orders_sent == 0
+    assert service.metrics.invalid_orders == 1
+
+
+def test_display_off_writes_no_plan() -> None:
+    decider = _FixedDecider(Decision(orders=[HaltIntent(unit=7)], plan="Hold the ridge"))
+    service, orders = _service(_States(STATE), decider, display="off")
+    service.tick()
+    assert orders.orders == [HaltOrder(seq=1000, unit=7)]
+    assert orders.order_plans == [None]
+    assert orders.plans == []
+    assert service.metrics.orders_sent == 1
+
+
+def test_a_long_plan_is_cut_before_it_is_written() -> None:
+    decider = _FixedDecider(Decision(plan="é" * 50 + "\n" + "a" * 200))
+    service, orders = _service(_States(STATE), decider)
+    service.tick()
+    assert orders.plans == [(1000, "?" * 50 + "a" * 70)]
+
+
+def test_an_empty_plan_is_not_written() -> None:
+    decider = _FixedDecider(Decision(orders=[HaltIntent(unit=7)], plan="\n\n"))
+    service, orders = _service(_States(STATE), decider)
+    service.tick()
+    assert orders.orders == [HaltOrder(seq=1000, unit=7)]
+    assert orders.order_plans == [None]
+    assert orders.plans == []
 
 
 def test_rejected_order_still_writes_speed() -> None:

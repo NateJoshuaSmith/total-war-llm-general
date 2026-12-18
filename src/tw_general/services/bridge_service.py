@@ -1,7 +1,7 @@
 import logging
 import time
 from collections.abc import Callable
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import ValidationError
 
@@ -16,7 +16,7 @@ from tw_general.models.order import (
     ReleaseOrder,
     ToggleOrder,
 )
-from tw_general.repositories.orders_file import format_speed
+from tw_general.repositories.orders_file import format_speed, sanitize_plan
 from tw_general.repositories.run_files import MetricsRepository, SnapshotRepository
 from tw_general.repositories.state_file import StateFileRepository
 from tw_general.services.order_service import OrderService
@@ -44,6 +44,7 @@ class BridgeService:
         metrics_file: MetricsRepository | None = None,
         our_alliance: int = 2,
         clock: Callable[[], float] = time.perf_counter,
+        display: Literal["plan", "off"] = "plan",
     ) -> None:
         self._states = states
         self._orders = orders
@@ -53,6 +54,7 @@ class BridgeService:
         self._metrics_file = metrics_file
         self._our_alliance = our_alliance
         self._clock = clock
+        self._display = display
         self._validator = OrderValidator()
         self._last_text: str | None = None
         self._waiting_logged = False
@@ -112,19 +114,34 @@ class BridgeService:
             len(decision.orders),
             decision.note,
         )
-        self._send(decision.orders, state, decision.speed)
+        self._send(decision.orders, state, decision.speed, self._plan_for(decision.plan))
         self._save_metrics()
 
-    def _send(self, intents: list[OrderIntent], state: BattleState, speed: float | None) -> None:
+    def _plan_for(self, plan: str) -> str | None:
+        """The plan line to write, or nothing in off mode and for an empty plan."""
+        if self._display == "off" or not plan:
+            return None
+        safe = sanitize_plan(plan)
+        return safe or None
+
+    def _send(
+        self,
+        intents: list[OrderIntent],
+        state: BattleState,
+        speed: float | None,
+        plan: str | None,
+    ) -> None:
         result = self._validator.validate(state, self._our_alliance, intents)
         for rejection in result.rejected:
             self._count_rejection(rejection)
         if not result.accepted:
             if speed is not None:
-                self._write_speed(speed)
+                self._write_speed(speed, plan)
+            elif plan is not None:
+                self._write_plan(plan)
             return
         try:
-            written = self._orders.send_batch(result.accepted, speed=speed)
+            written = self._orders.send_batch(result.accepted, speed=speed, plan=plan)
         except ValidationError as exc:
             self.metrics.invalid_orders += len(result.accepted)
             self._log.warning("order dropped: %s", exc)
@@ -139,14 +156,26 @@ class BridgeService:
             self._log.info(
                 "battle speed written: seq=%s speed=%s", written[0].seq, format_speed(speed)
             )
+        if plan is not None and written:
+            self._log.info("plan written: seq=%s", written[0].seq)
 
-    def _write_speed(self, speed: float) -> None:
+    def _write_speed(self, speed: float, plan: str | None = None) -> None:
         try:
-            seq = self._orders.send_speed(speed)
+            seq = self._orders.send_speed(speed, plan=plan)
         except ValidationError as exc:
             self._log.warning("speed dropped: %s", exc)
             return
         self._log.info("battle speed written: seq=%s speed=%s", seq, format_speed(speed))
+        if plan is not None:
+            self._log.info("plan written: seq=%s", seq)
+
+    def _write_plan(self, plan: str) -> None:
+        try:
+            seq = self._orders.send_plan(plan)
+        except (ValidationError, ValueError) as exc:
+            self._log.warning("plan dropped: %s", exc)
+            return
+        self._log.info("plan written: seq=%s", seq)
 
     def _count_rejection(self, rejection: RejectedOrder) -> None:
         self.metrics.invalid_orders += 1
