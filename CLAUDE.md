@@ -86,6 +86,15 @@ Every order has a scenario in `eval/scenarios/` that passed 3 runs in a row: `mo
 - **`square_formation` is a toggle:** ordering it again takes the unit out of square. `unlimber` looks right in screenshots (Nathan to confirm).
 - **Camera:** `battle:camera():move_to(target, camera_position, seconds)` works from our script and doesn't affect control.
 
+## Phase 3 findings (confirmed in game, 2026-12-18)
+
+- **Battle speed:** `battle:modify_battle_speed(n)` works (#66, PR #75). At 0.5 a walking unit kept 0.30-0.44 of its normal pace (3/3 runs), and 1 restores it. **The repeating timer runs on game time**, so at speed s Lua reads the orders file every 3/s real seconds (6 s at 0.5). **Speed 0 pauses the battle and our timer with it, and nothing can unpause it**: the battle freezes for good. Allowed range is 0.1 to 1.
+- **Advisor box:** `battle:show_advisor_message(key, "")` works only with a key the game knows (`"CreativeAssembly.HB_Lodi_Intro_1"` showed Lodi's intro). **Our own text crashes Napoleon natively**: `("", text)` crashed 3/3, and a made-up key with our text crashed too; `pcall` can't catch it. No other battle-script call in `data.pack` puts text on screen. So the plan goes into the orders file and the Lua log (`plan: <text>`), not the advisor (#69, PR #78). Showing it on screen needs our own text in a mod pack: #80.
+- **Commander loop:** a live session commanded test1 through `commander wait` / `send` (#67/#68, PRs #76/#77). A decision is applied on the next Lua tick after `send` (about 3 s), and the next request carries its result.
+- **Nobody attacks on their own.** A 25-minute full battle with the scripted decider ended with no losses on either side (#70, PR #79): the game's AI holds our Austrians in place and the French player side stands idle. The general has to take the fight to them for a battle to end.
+- The smoke test (`unit_moved` on our unit 1) ends a run as soon as unit 1 is 10 m from where it deployed, even if it was told to halt, so use `--full-battle` for commander runs.
+- The battle phases logged are `Startup`, `Deployment`, `Deployed`. No end-of-battle phase has been seen yet (CA's later games call them `VictoryCountdown` and `Complete`); `test_run --full-battle` watches for both.
+
 ## Test loop: running the game without Nathan (2026-12-17, PR #39)
 
 - **One command runs a smoke test in the real game:** `.venv/Scripts/python -m tw_general.controllers.test_run --battle test1`. With Steam open and Napoleon closed, it deploys the battle, starts the bridge, sets the startup line, launches the game, clicks Start Battle, waits until the bridge's order moves our unit 1 at least 10 m, then kills the game, removes the startup line, and writes PASS/FAIL. It takes about 45 s, about 33 s of which is the game loading. It passed 4/4. Use it to check any change in the real game.
@@ -113,13 +122,13 @@ We move on when the gate passes, not on a date.
 | 5 Port to Empire | Same bridge, Empire's function names | Same test battles run in Empire |
 | 6 Ship it | Public repo, README, demo video | Anyone can install it from the README |
 
-**Current status:** Phase 0 gate passed (2026-10-31, #17). Phase 1 gate passed (2026-12-17, Nathan checked the report against the screen at tick 21 of test1). **Phase 2 gate passed (2026-12-17):** every order in the menu (move, release, halt, attack, fire at will, skirmish, melee, facing and width, special abilities) has an in-game scenario that passed 3 runs in a row. Claude Code ran Phase 2 unattended with Nathan's OK: it started each Cursor ticket, reviewed it, tested it in game and merged it. Open for Nathan: confirm the unlimber screenshot; line width isn't confirmed by eye. **Phase 3 started (2026-12-17):** decisions recorded (a live Claude session is the general, no paid API), issues #64-#71 written, #64 (several orders in one file, PR #72) merged.
+**Current status:** Phase 0 gate passed (2026-10-31, #17). Phase 1 gate passed (2026-12-17, Nathan checked the report against the screen at tick 21 of test1). **Phase 2 gate passed (2026-12-17):** every order in the menu (move, release, halt, attack, fire at will, skirmish, melee, facing and width, special abilities) has an in-game scenario that passed 3 runs in a row. Claude Code ran Phase 2 unattended with Nathan's OK: it started each Cursor ticket, reviewed it, tested it in game and merged it. Open for Nathan: confirm the unlimber screenshot; line width isn't confirmed by eye. **Phase 3 built (2026-12-18):** a live Claude session is the general, with no paid API. Merged: several orders per file (#64, PR #72), order checks (#65, PR #74), battle speed (#66, PR #75), commander decider (#67, PR #76), commander tool, playbook and skill (#68, PR #77), plan in the orders file and Lua log (#69, PR #78; on-screen display is #80), full battles in `test_run` (#70, PR #79). Claude Code merged them with Nathan's OK. Next: the gate (#71), a full battle commanded by a live session with Nathan.
 
 ## Decisions made
 
 - Napoleon first, Empire in Phase 5.
 - Python 3.12 outside the game, Lua inside. Files are the only interface.
-- Prompt display has three modes on one hotkey: **Off**, **Plan only** (one-line plan via the in-game advisor window), **Full** (local web viewer). Every prompt and reply is always logged to a file, whatever the mode.
+- Prompt display has three modes on one hotkey: **Off**, **Plan only**, **Full** (local web viewer). Every prompt and reply is always logged to a file, whatever the mode. The in-game advisor can't show our own text without a mod pack (Phase 3 findings), so Plan only means the Lua log for now; #80 is the on-screen version.
 - Tactics come from a short written playbook (`src/tw_general/prompts/playbook.md`) plus real unit stats from the game's data tables, improved from battle logs. No fine-tuning.
 
 ## Phase 3 decisions (2026-12-17, details in `docs/DECISIONS.md`)
@@ -130,7 +139,7 @@ We move on when the gate passes, not on a date.
 
 ## Open decisions (ask Nathan)
 
-- Display at battle start: proposed Plan only.
+- Display at battle start: proposed Plan only (today: the plan is logged, not shown on screen; see #80).
 - How long the general may stay silent before our units go back to the game's AI (proposed 60 s).
 
 ## Repo layout
