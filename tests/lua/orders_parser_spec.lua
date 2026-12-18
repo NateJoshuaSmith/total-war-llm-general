@@ -308,17 +308,34 @@ describe("order dispatch", function()
     }
   end
 
-  it("halt calls halt() once and logs applied", function()
+  it("halt calls halt() then goto_location at its own position and logs applied", function()
     twllm_test_clear_lines()
     local calls = {}
+    local seen = {}
+    local position = {
+      get_x = function() return 12.34 end,
+      get_z = function() return -5 end,
+    }
     local controller = {
       halt = function()
         calls[#calls + 1] = "halt"
       end,
+      goto_location = function(_, target, run)
+        calls[#calls + 1] = "goto_location"
+        seen.target = target
+        seen.run = run
+      end,
     }
-    assert.is_true(twllm_perform_order(order("halt", 1), {}, controller))
-    assert.are.same({ "halt" }, calls)
-    assert.are.equal("order seq=1 applied", twllm_test_lines()[#twllm_test_lines()])
+    local unit = {
+      position = function() return position end,
+    }
+    assert.is_true(twllm_perform_order(order("halt", 1), unit, controller))
+    assert.are.same({ "halt", "goto_location" }, calls)
+    assert.are.equal(position, seen.target)
+    assert.is_false(seen.run)
+    local lines = twllm_test_lines()
+    assert.is_truthy(lines[1]:find("order seq=1 unit 1 halted at (12.3, -5.0)", 1, true))
+    assert.are.equal("order seq=1 applied", lines[#lines])
   end)
 
   it("move still calls goto_location and logs applied", function()
@@ -486,13 +503,25 @@ describe("order dispatch", function()
 
     twllm_test_clear_lines()
     local calls = {}
+    local position = {
+      get_x = function() return 1 end,
+      get_z = function() return 2 end,
+    }
     local controller = {
       halt = function()
         calls[#calls + 1] = "halt"
       end,
+      goto_location = function(_, target, run)
+        calls[#calls + 1] = "goto_location"
+        assert.are.equal(position, target)
+        assert.is_false(run)
+      end,
     }
-    assert.is_true(twllm_perform_order(order("halt", 3), {}, controller))
-    assert.are.same({ "halt" }, calls)
+    local unit = {
+      position = function() return position end,
+    }
+    assert.is_true(twllm_perform_order(order("halt", 3), unit, controller))
+    assert.are.same({ "halt", "goto_location" }, calls)
     assert.are.equal("order seq=3 applied", twllm_test_lines()[#twllm_test_lines()])
   end)
 end)
@@ -522,6 +551,11 @@ describe("order tick", function()
       add_units = function() calls[#calls + 1] = "add_units" end,
       take_control = function() calls[#calls + 1] = "take_control" end,
       halt = function() calls[#calls + 1] = "halt" end,
+      goto_location = function(_, target, run)
+        calls[#calls + 1] = "goto_location"
+        seen.goto_target = target
+        seen.goto_run = run
+      end,
       attack_unit = function(_, target, primary, run)
         calls[#calls + 1] = "attack_unit"
         seen.target = target
@@ -635,13 +669,24 @@ describe("order tick", function()
   end)
 
   it("halt calls halt() once, logs applied, and still writes state", function()
+    local position = {
+      get_x = function() return 4 end,
+      get_z = function() return 8 end,
+    }
     orders_text = "seq=11\nunit=1\naction=halt\nend\n"
-    install()
+    install({
+      enemy_units = {
+        { position = function() return position end },
+      },
+    })
     local ok, err = pcall(function()
       twllm_tick()
-      assert.are.same({ "add_units", "take_control", "halt" }, calls)
+      assert.are.same({ "add_units", "take_control", "halt", "goto_location" }, calls)
+      assert.are.equal(position, seen.goto_target)
+      assert.is_false(seen.goto_run)
       local text = lines_text()
       assert.is_truthy(text:find("order seq=11 read: halt unit 1", 1, true))
+      assert.is_truthy(text:find("halted at (4.0, 8.0)", 1, true))
       assert.is_truthy(text:find("order seq=11 applied", 1, true))
       assert.is_nil(text:find("FAILED", 1, true))
       assert.are.equal(1, state_writes)
