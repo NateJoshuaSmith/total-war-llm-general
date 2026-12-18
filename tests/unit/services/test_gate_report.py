@@ -41,16 +41,18 @@ def test_gate_report_counts_wins_losses_and_draws() -> None:
     assert by_battle["extra"].split()[1:] == ["0-0-0", "1-0-0"]
 
 
-def test_probe_files_are_left_out_of_the_count(tmp_path, capsys) -> None:
+def test_only_the_attacking_battles_are_gate_rows(tmp_path, capsys) -> None:
     metrics = tmp_path / "metrics.md"
-    metrics.write_text(_TABLE, encoding="utf-8")
+    metrics.write_text("", encoding="utf-8")
     battles = tmp_path / "battles"
     battles.mkdir()
-    (battles / "test1.json").write_text("{}", encoding="utf-8")
-    (battles / "probe_ai_both.json").write_text("{}", encoding="utf-8")
+    for name in ("test1", "test2", "ai_attacks", "probe_ai_both"):
+        (battles / f"{name}.json").write_text("{}", encoding="utf-8")
     main(["--metrics", str(metrics), "--battles-dir", str(battles)])
     out = capsys.readouterr().out
-    assert "test1" in out
+    assert "test2" in out
+    assert "ai_attacks" in out
+    assert "test1" not in out
     assert "probe_ai_both" not in out
 
 

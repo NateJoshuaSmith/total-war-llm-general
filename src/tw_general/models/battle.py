@@ -58,10 +58,11 @@ class BattleSide(BaseModel):
 
 
 class Battle(BaseModel):
-    """Alliance 0 is the first side and alliance 1 is the second, the army we command.
+    """Alliance 0 is the first side (the player) and alliance 1 is the second.
 
-    Who the game's AI plays is ``ai_alliances``. The default is alliance 1.
     ``timeout_winner`` is the alliance that wins when time runs out. The default is 1.
+    Napoleon ignores ``<non_playable />`` for who plays, so a battle file cannot choose it.
+    The XML still writes that tag on alliance 1, matching the file that already works.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -72,22 +73,10 @@ class Battle(BaseModel):
     # "ai" asks the script to log the player side's positions. "none" logs that
     # logging is off. Napoleon has no AI planner, so this does not move anyone.
     opponent: Literal["none", "ai"] = "none"
-    # Alliance ids that get <non_playable />, so the game's AI plays that side.
-    # [1] is today's file: the second side is the AI, the first is the player.
-    ai_alliances: list[int] = Field(default_factory=lambda: [1])
-    # Alliance that wins when the clock runs out. 1 is today's file: our side
+    # Alliance that wins when the clock runs out. 1 is today's file: alliance 1
     # wins by waiting, so the AI can hold. 0 gives the clock to the player side.
     timeout_winner: Literal[0, 1] = 1
     sides: list[BattleSide]
-
-    @field_validator("ai_alliances")
-    @classmethod
-    def _alliance_ids(cls, ids: list[int]) -> list[int]:
-        if any(alliance_id not in (0, 1) for alliance_id in ids):
-            raise ValueError("ai_alliances ids must be 0 or 1")
-        if len(ids) != len(set(ids)):
-            raise ValueError("ai_alliances ids must not repeat")
-        return ids
 
     @field_validator("name")
     @classmethod

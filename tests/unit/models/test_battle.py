@@ -34,9 +34,8 @@ def _battle(**overrides: object) -> dict[str, object]:
     return battle
 
 
-def test_ai_alliances_default_to_our_side() -> None:
+def test_timeout_winner_defaults_to_alliance_1() -> None:
     battle = Battle.model_validate(_battle())
-    assert battle.ai_alliances == [1]
     assert battle.timeout_winner == 1
     assert [side.aggression for side in battle.sides] == [None, None]
 
@@ -48,10 +47,9 @@ def test_rejects_a_timeout_winner_that_is_not_an_alliance(winner: int) -> None:
     assert "timeout_winner" in str(caught.value)
 
 
-@pytest.mark.parametrize("ids", [[2], [-1], [0, 0], [1, 1]])
-def test_rejects_a_bad_ai_alliance_list(ids: list[int]) -> None:
+def test_rejects_ai_alliances() -> None:
     with pytest.raises(ValidationError) as caught:
-        Battle.model_validate(_battle(ai_alliances=ids))
+        Battle.model_validate(_battle(ai_alliances=[0, 1]))
     assert "ai_alliances" in str(caught.value)
 
 

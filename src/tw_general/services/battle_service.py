@@ -16,6 +16,9 @@ _XSI = "http://www.w3.org/2001/XMLSchema-instance"
 @dataclass(frozen=True)
 class _AllianceDefaults:
     time_period: str | None
+    # Written on alliance 1 so the file matches the one that works in game.
+    # Napoleon ignores the tag for who plays: alliance 0 is always the player.
+    non_playable: bool
     camera_start: tuple[int, int, int]
     camera_target: tuple[int, int, int]
     aggression: str
@@ -25,8 +28,8 @@ class _AllianceDefaults:
 
 # Aggression here is what a side gets when its JSON leaves the field out.
 _ALLIANCES = (
-    _AllianceDefaults("late", (0, 150, 650), (0, 30, 380), "1", "0.0", "-2000.0"),
-    _AllianceDefaults(None, (0, 150, -650), (0, 30, -380), "0", "2000.0", "2000.0"),
+    _AllianceDefaults("late", False, (0, 150, 650), (0, 30, 380), "1", "0.0", "-2000.0"),
+    _AllianceDefaults(None, True, (0, 150, -650), (0, 30, -380), "0", "2000.0", "2000.0"),
 )
 
 
@@ -123,11 +126,10 @@ def _add_alliance(
     index: int,
     side: BattleSide,
     catalogue: Mapping[str, UnitType],
-    ai_alliances: set[int],
 ) -> None:
     defaults = _ALLIANCES[index]
     alliance = _add(root, "alliance", attrs={"id": str(index)})
-    if index in ai_alliances:
+    if defaults.non_playable:
         _add(alliance, "non_playable")
     army = _add(alliance, "army")
     if defaults.time_period is not None:
@@ -174,9 +176,8 @@ def build_battle_xml(battle: Battle, catalogue: Mapping[str, UnitType]) -> str:
         "battle",
         {f"{{{_XSI}}}noNamespaceSchemaLocation": "battle.xsd"},
     )
-    chosen = set(battle.ai_alliances)
     for index, side in enumerate(battle.sides):
-        _add_alliance(root, index, side, catalogue, chosen)
+        _add_alliance(root, index, side, catalogue)
     _add_description(root, battle)
     _add_environment(root, battle)
     ET.indent(root, space="\t")
