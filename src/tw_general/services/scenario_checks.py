@@ -1,7 +1,14 @@
 import math
 
 from tw_general.models.battle_state import BattleState, Unit
-from tw_general.models.scenario import Check, CloserCheck, CountCheck, MovedCheck, parse_unit_id
+from tw_general.models.scenario import (
+    Check,
+    CloserCheck,
+    CountCheck,
+    FacingCheck,
+    MovedCheck,
+    parse_unit_id,
+)
 
 
 def find_unit(state: BattleState, unit_id: str) -> Unit | None:
@@ -36,6 +43,15 @@ def evaluate(check: Check, now: BattleState, before: BattleState) -> tuple[bool,
         closed = then - gap
         return closed >= check.min_m, (
             f"{check.unit} to {check.to}: {then:.0f} m -> {gap:.0f} m (closed {closed:.0f} m)"
+        )
+
+    if isinstance(check, FacingCheck):
+        if unit_now.bearing is None:
+            return False, f"{check.unit} has no bearing"
+        off = abs((unit_now.bearing - check.degrees + 180.0) % 360.0 - 180.0)
+        return off <= check.tolerance, (
+            f"{check.unit} faces {unit_now.bearing:.0f} deg, wanted {check.degrees:.0f} "
+            f"(off by {off:.0f}, tolerance {check.tolerance:.0f})"
         )
 
     assert isinstance(check, CountCheck)

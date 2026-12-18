@@ -16,6 +16,7 @@ from tw_general.models.decision import (
 from tw_general.models.scenario import (
     CloserCheck,
     CountCheck,
+    FacingCheck,
     MovedCheck,
     Scenario,
     ScenarioProgress,
@@ -106,6 +107,18 @@ def test_ammo_check_ignores_rounds_lost_with_dead_men() -> None:
     # Ranks fire in turn: 30 s of firing cost 0.23-0.37 rounds per man in game.
     some_fired = _state(9, (0, 0), men=144, ammo=1370)
     assert evaluate(dropped, some_fired, before)[0]
+
+
+def test_facing_check_wraps_around_north() -> None:
+    state = _state(1, (0, 0))
+    facing = state.units[0].model_copy(update={"bearing": 355.0})
+    state = state.model_copy(update={"units": [facing, *state.units[1:]]})
+    ok, detail = evaluate(FacingCheck(check="facing", unit="a2.1.1", degrees=5), state, state)
+    assert ok
+    assert "off by 10" in detail
+    assert not evaluate(FacingCheck(check="facing", unit="a2.1.1", degrees=90), state, state)[0]
+    no_bearing = _state(1, (0, 0))
+    assert not evaluate(FacingCheck(check="facing", unit="a2.1.1", degrees=0), no_bearing, state)[0]
 
 
 def test_count_checks() -> None:

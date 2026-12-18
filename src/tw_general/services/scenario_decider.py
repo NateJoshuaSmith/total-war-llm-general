@@ -7,6 +7,7 @@ from tw_general.models.decision import Decision, OrderIntent
 from tw_general.models.scenario import (
     CloserCheck,
     CountCheck,
+    FacingCheck,
     MarkStep,
     MovedCheck,
     OrderStep,
@@ -80,7 +81,7 @@ class ScenarioDecider:
                 orders.append(step.order)
                 self._done("order", True, f"sent {step.order!r}")
             else:
-                assert isinstance(step, MovedCheck | CloserCheck | CountCheck)
+                assert isinstance(step, MovedCheck | CloserCheck | CountCheck | FacingCheck)
                 before = self._marks.get(step.since)
                 if before is None:
                     self._fail(step.check, f"no mark named {step.since!r}")
