@@ -17,6 +17,8 @@ Known problems:
 
 - The report marks units with no guns (generals) as `ammo-low`, because their ammo is 0. It should only flag units that started with ammo.
 - `data\battle_scripted.lua` in the game folder still loads the November hook probe (`pcall(require, "data.twllm_hook_probe")`). The clean original is `battle_scripted.lua.twllm-backup` next to it. Restoring it needs Nathan's OK, since it's a game file.
+- **Halt only pauses a unit** (#49). After `controller:halt()` the unit stops at once, then about 15 s later resumes its last `goto_location` toward the old target. `move_then_halt` catches it. Two traps found while tuning that scenario: a halted general's horsemen shuffle 4-5 m while standing, and a unit halted inside our own line gets pushed by our AI infantry, so the scenario halts on the empty left flank and allows 6 m.
+- **The game sometimes stalls at deployment** (1 run in about 20 on 2026-12-17): Start Battle was clicked, then no Lua line for 60 s. The run fails cleanly; rerun it.
 - `is_shattered` fails in our generated battle (`attempt to call field '?'`), so that column is always empty. Logged once per battle.
 - One order per tick (see DECISIONS and CLAUDE.md "Open decisions").
 

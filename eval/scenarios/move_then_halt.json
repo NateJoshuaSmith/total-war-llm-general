@@ -1,0 +1,17 @@
+{
+  "name": "move_then_halt",
+  "battle": "test1",
+  "description": "Our general gallops toward an empty spot behind the left flank (about 30 m per tick), then is halted. Once settled he must move less than 6 m over the next ~15 s. Watched for 15 s because a halt that only pauses the unit lets it resume its old move about 15 s later (#49). A running general overshoots about 8 m and his horsemen shuffle a few metres, hence the 12 s settle and the 6 m limit.",
+  "steps": [
+    {"order": {"action": "move", "unit": 1, "x": -400, "z": -450, "run": true}},
+    {"wait": 3},
+    {"mark": "moving"},
+    {"check": "moved", "unit": "a2.1.1", "since": "moving", "min_m": 15, "within_s": 12},
+    {"order": {"action": "halt", "unit": 1}},
+    {"wait": 12},
+    {"mark": "halted"},
+    {"wait": 15},
+    {"check": "moved", "unit": "a2.1.1", "since": "halted", "max_m": 6},
+    {"order": {"action": "release", "unit": 1}}
+  ]
+}
