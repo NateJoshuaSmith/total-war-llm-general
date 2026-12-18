@@ -6,17 +6,21 @@ from pathlib import Path
 
 from tw_general.clients.bridge_process import BridgeProcess
 from tw_general.clients.game_client import NapoleonClient
+from tw_general.controllers.bridge import default_commander_dir
 from tw_general.controllers.deploy import deploy_battle
 from tw_general.controllers.game_dir import resolve_game_dir, resolve_scripts_dir
 from tw_general.models.run_result import RunResult
 from tw_general.repositories.game_files import LogTail
 from tw_general.repositories.run_files import (
+    FullBattleTable,
     MetricsRepository,
     ProgressRepository,
+    RunLogs,
     ScenarioRepository,
 )
 from tw_general.repositories.state_file import StateFileRepository
 from tw_general.repositories.user_script import UserScriptRepository
+from tw_general.services.battle_result import decision_stats, silence_fallbacks
 from tw_general.services.run_service import RunService, Timeouts
 from tw_general.services.startup_service import edit_startup_lines
 
@@ -50,6 +54,17 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--game-dir", default=None)
     parser.add_argument("--scripts-dir", default=None)
     parser.add_argument("--total-seconds", type=float, default=420.0)
+    parser.add_argument(
+        "--full-battle",
+        action="store_true",
+        help="Play the battle to the end (one side beaten) or --max-minutes, then say who won.",
+    )
+    parser.add_argument(
+        "--max-minutes",
+        type=float,
+        default=25.0,
+        help="Full battle: stop with no winner after this many minutes of battle.",
+    )
     return parser
 
 
@@ -65,7 +80,60 @@ def _summary(result: RunResult) -> str:
         f"unit moved: {result.unit_moved_m} m, API cost: ${result.api_cost_usd:.2f}",
         f"logs: {result.run_dir}",
     ]
+    if result.full_battle:
+        lines[-1:-1] = _full_battle_lines(result)
     return "\n".join(lines)
+
+
+def _full_battle_lines(result: RunResult) -> list[str]:
+    start, end = result.men_start, result.men_end
+    rejected = sum(result.rejections.values())
+    reasons = ", ".join(f"{kind} {count}" for kind, count in sorted(result.rejections.items()))
+    return [
+        f"winner: {result.winner or '-'} ({result.end_reason or 'no end seen'}), "
+        f"{result.minutes_played} min of battle",
+        f"men ours: {start.get('ours', '-')} -> {end.get('ours', '-')}, "
+        f"theirs: {start.get('theirs', '-')} -> {end.get('theirs', '-')}",
+        f"decisions handled: {_dash(result.decisions_handled)}, request to decision: "
+        f"p50 {_dash(result.decision_seconds_p50)} s, max {_dash(result.decision_seconds_max)} s, "
+        f"silence fallbacks: {_dash(result.silence_fallbacks)}",
+        f"orders rejected: {rejected}"
+        + (f" ({reasons})" if reasons else "")
+        + f", bridge tick errors: {result.bridge_errors}",
+        f"phases: {', '.join(result.phases) or '-'}",
+    ]
+
+
+def _dash(value: object) -> str:
+    return "-" if value is None else str(value)
+
+
+def _add_commander_stats(result: RunResult, logs: RunLogs) -> None:
+    handled, p50, worst = decision_stats(logs.decision_records())
+    result.decisions_handled = handled
+    result.decision_seconds_p50 = p50
+    result.decision_seconds_max = worst
+    result.silence_fallbacks = silence_fallbacks(logs.bridge_lines())
+
+
+def _metrics_row(result: RunResult, battle: str, decider: str) -> list[str]:
+    start, end = result.men_start, result.men_end
+    return [
+        result.started_at[:10],
+        battle,
+        decider,
+        "PASS" if result.passed else f"FAIL ({result.error})",
+        result.winner or "-",
+        _dash(result.minutes_played),
+        f"{start.get('ours', '-')} -> {end.get('ours', '-')}",
+        f"{start.get('theirs', '-')} -> {end.get('theirs', '-')}",
+        _dash(result.decisions_handled),
+        f"{_dash(result.decision_seconds_p50)} / {_dash(result.decision_seconds_max)}",
+        str(result.orders_sent),
+        str(sum(result.rejections.values())),
+        _dash(result.silence_fallbacks),
+        str(result.bridge_errors),
+    ]
 
 
 def _bridge(args: argparse.Namespace, run_dir: Path, game_dir: Path) -> BridgeProcess:
@@ -86,6 +154,9 @@ def main(argv: list[str] | None = None) -> None:
     if args.scenario and args.decider != "scripted":
         print("Use either --scenario or --decider commander, not both.", file=sys.stderr)
         raise SystemExit(2)
+    if args.scenario and args.full_battle:
+        print("Use either --scenario or --full-battle, not both.", file=sys.stderr)
+        raise SystemExit(2)
     if args.scenario:
         scenarios = ScenarioRepository(_REPO_ROOT / "eval" / "scenarios")
         if not scenarios.path(args.scenario).is_file():
@@ -101,6 +172,10 @@ def main(argv: list[str] | None = None) -> None:
     run_dir = Path(args.runs_dir) / f"{time.strftime('%Y%m%d-%H%M%S')}-{label}"
     run_dir.mkdir(parents=True, exist_ok=True)
     print(f"Run folder: {run_dir}")
+    if args.decider == "commander":
+        folder = Path(args.commander_dir) if args.commander_dir else default_commander_dir()
+        print(f"Commander folder: {folder}")
+        print("The general runs: python -m tw_general.controllers.commander wait")
 
     for path in deploy_battle(args.battle, game_dir):
         print(f"Deployed {path}")
@@ -119,14 +194,20 @@ def main(argv: list[str] | None = None) -> None:
         read_scenario = None
     bridge = _bridge(args, run_dir, game_dir)
     metrics = MetricsRepository(run_dir / "metrics.json")
+    timeouts = Timeouts(total_s=args.total_seconds)
+    if args.full_battle:
+        timeouts.max_battle_s = args.max_minutes * 60
+        # Loading and deployment come on top of the battle itself.
+        timeouts.total_s = max(args.total_seconds, timeouts.max_battle_s + 360)
     service = RunService(
         game,
         bridge,
         LogTail(game_dir / "twllm_bridge_log.txt"),
         StateFileRepository(state_path).read,
         metrics.read,
-        Timeouts(total_s=args.total_seconds),
+        timeouts,
         read_scenario=read_scenario,
+        full_battle=args.full_battle,
     )
     try:
         result = service.run()
@@ -142,6 +223,12 @@ def main(argv: list[str] | None = None) -> None:
     result.started_at = started_at
     result.run_dir = str(run_dir)
     result.scenario = args.scenario
+    if args.full_battle:
+        if args.decider == "commander":
+            _add_commander_stats(result, RunLogs(run_dir))
+        FullBattleTable(_REPO_ROOT / "eval" / "metrics.md").append(
+            _metrics_row(result, args.battle, args.decider)
+        )
     (run_dir / "result.json").write_text(result.model_dump_json(indent=2), encoding="utf-8")
     summary = _summary(result)
     (run_dir / "summary.txt").write_text(summary + "\n", encoding="utf-8")

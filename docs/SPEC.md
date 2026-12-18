@@ -183,6 +183,18 @@ Commands (run from the repo with the venv's Python):
 
 It fails fast when Napoleon.exe or the bridge exits, a Lua line contains `tick ERR`, `baseline ERR` or the order's `FAILED`, the Lua log is silent for 60 s once the script is loaded, or 420 s pass. Whatever happens, it stops the bridge, kills the Napoleon process it started, and removes the `game_startup_mode` line. Before launching it moves any leftover `twllm_state.txt` aside, so the bridge never acts on an old battle.
 
+### Full battles (#70)
+
+`test_run --full-battle [--decider scripted|commander] [--max-minutes 25]` plays the battle to the end instead of stopping when one order has moved a unit. Steps are the same up to `state_written`; then it reads the state file every second and stops when:
+
+- **one side is beaten**: every unit of one alliance is routing, shattered or has 0 men (the same check the commander decider uses), step `battle_over`; or
+- **the game ends the battle**: the Lua log shows `phase: VictoryCountdown` or `phase: Complete` (CA's names for the phases after the fighting, logged by our phase handler; not yet seen in Napoleon), step `battle_over`; or
+- **time runs out**: `--max-minutes` of battle after the first state, winner `none`.
+
+All three are a pass. It still fails on the smoke test's rules (game or bridge exits, a `tick ERR` line, 60 s of Lua silence), but a single order that `FAILED` in game does not fail a full battle, and bridge tick errors are counted (`bridge_errors`), not fatal. The overall limit becomes the battle limit plus 6 minutes for loading. With `--decider commander`, it prints the commander folder so a session can start `commander wait`.
+
+`result.json` and `summary.txt` add: `winner` (`ours`, `theirs`, `none`), `end_reason`, `minutes_played`, men alive on each side at the first and last state, the battle phases seen, orders rejected by reason, bridge tick errors, and for the commander: decisions handled, request-to-decision seconds (p50, max) from `decisions.jsonl`, and how often the silence fallback fired (`general silent` lines in the bridge log). Each full battle appends one row to the "Full battles" table in `eval/metrics.md`.
+
 ### Run folder
 
 `runs/<YYYYMMDD-HHMMSS>-<battle>/` (git-ignored): `summary.txt`, `result.json` (pass, step reached, error, seconds per step, decision time p50/p95/max, orders sent, invalid orders and rate, unit moved, API cost), `lua_log.txt` (this run's lines only), `bridge_log.txt`, `metrics.json`, `snapshots/state_tickNNNNN.txt`, `last_state.txt`. With the commander decider, also `decisions.jsonl` and `decisions/`.

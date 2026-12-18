@@ -63,3 +63,71 @@ class ProgressRepository:
             return ScenarioProgress.model_validate_json(self._path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
+
+
+class RunLogs:
+    """Read-only view of a run folder's logs: decisions.jsonl and bridge_log.txt."""
+
+    def __init__(self, run_dir: Path) -> None:
+        self._run_dir = Path(run_dir)
+
+    def decision_records(self) -> list[dict[str, object]]:
+        path = self._run_dir / "decisions.jsonl"
+        if not path.is_file():
+            return []
+        records: list[dict[str, object]] = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(record, dict):
+                records.append(record)
+        return records
+
+    def bridge_lines(self) -> list[str]:
+        path = self._run_dir / "bridge_log.txt"
+        if not path.is_file():
+            return []
+        return path.read_text(encoding="utf-8", errors="replace").splitlines()
+
+
+_FULL_BATTLES_COLUMNS = [
+    "Date",
+    "Battle",
+    "Decider",
+    "Result",
+    "Winner",
+    "Minutes",
+    "Men ours (start -> end)",
+    "Men theirs (start -> end)",
+    "Decisions",
+    "Decision s p50 / max",
+    "Orders sent",
+    "Rejected",
+    "Silence fallbacks",
+    "Bridge errors",
+]
+_FULL_BATTLES_HEADER = (
+    "\n## Full battles\n\nOne row per `test_run --full-battle`, added by the run itself.\n\n"
+    + "| "
+    + " | ".join(_FULL_BATTLES_COLUMNS)
+    + " |\n"
+    + "|"
+    + " --- |" * len(_FULL_BATTLES_COLUMNS)
+    + "\n"
+)
+
+
+class FullBattleTable:
+    """The full-battle table at the end of eval/metrics.md."""
+
+    def __init__(self, path: Path) -> None:
+        self._path = Path(path)
+
+    def append(self, cells: list[str]) -> None:
+        text = self._path.read_text(encoding="utf-8") if self._path.is_file() else "# Metrics\n"
+        if "## Full battles" not in text:
+            text = text.rstrip("\n") + "\n" + _FULL_BATTLES_HEADER
+        row = "| " + " | ".join(cell.replace("|", "/") for cell in cells) + " |\n"
+        self._path.write_text(text.rstrip("\n") + "\n" + row, encoding="utf-8")

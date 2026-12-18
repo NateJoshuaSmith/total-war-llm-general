@@ -310,3 +310,95 @@ def test_a_relaunched_game_is_followed_not_treated_as_a_crash() -> None:
     result = service.run()
     assert result.passed, result.error
     assert service.pid == 43
+
+
+# -- full battle -------------------------------------------------------------
+
+_FIGHTING = (
+    "tick=1\nlast_seq=\nu=1,1,1,0,300,100,100,180,inf,0,,0\nu=2,1,1,0,-300,80,80,0,inf,0,,0\nend\n"
+)
+_THEY_ROUT = (
+    "tick=9\nlast_seq=\nu=1,1,1,0,300,40,100,180,inf,1,,0\nu=2,1,1,0,-300,70,80,0,inf,0,,0\nend\n"
+)
+
+
+class _States:
+    """State texts handed out in turn; the last one stays."""
+
+    def __init__(self, texts: list[str]) -> None:
+        self._texts = list(texts)
+
+    def __call__(self) -> str:
+        return self._texts.pop(0) if len(self._texts) > 1 else self._texts[0]
+
+
+def _full_service(lines, states, clock, metrics=None, **timeouts) -> RunService:
+    return RunService(
+        _Game(),
+        _Bridge(),
+        _Lines(lines),
+        states,
+        lambda: metrics,
+        Timeouts(**timeouts),
+        clock=clock,
+        sleep=clock.sleep,
+        say=lambda _: None,
+        full_battle=True,
+    )
+
+
+def test_full_battle_ends_when_one_side_routs() -> None:
+    clock = _Clock()
+    metrics = BridgeMetrics(orders_sent=3, invalid_orders=1, rejections={"dead": 1}, errors=2)
+    service = _full_service(
+        [*_STARTED, "tick 2 state written"],
+        _States([_FIGHTING, _FIGHTING, _THEY_ROUT]),
+        clock,
+        metrics,
+    )
+    result = service.run()
+    assert result.passed
+    assert result.step == "battle_over"
+    assert result.winner == "ours"
+    assert result.end_reason == "one side beaten"
+    assert result.men_start == {"ours": 80, "theirs": 100}
+    assert result.men_end == {"ours": 70, "theirs": 40}
+    assert result.rejections == {"dead": 1}
+    assert result.bridge_errors == 2
+    assert result.phases == ["Deployment", "Deployed"]
+    assert result.minutes_played is not None
+
+
+def test_full_battle_ends_when_the_game_says_so() -> None:
+    clock = _Clock()
+    lines = [*_STARTED, "phase: VictoryCountdown"]
+    result = _full_service(lines, _States([_FIGHTING]), clock).run()
+    assert result.passed
+    assert result.end_reason == "game phase VictoryCountdown"
+    assert result.winner == "none"  # nobody is beaten in the state file
+
+
+def test_full_battle_time_limit_is_a_result_with_no_winner() -> None:
+    clock = _Clock()
+    lines = [*_STARTED] + [f"tick {n} state written" for n in range(2, 200)]
+    result = _full_service(lines, _States([_FIGHTING]), clock, max_battle_s=120).run()
+    assert result.passed
+    assert result.winner == "none"
+    assert result.end_reason == "time limit (2 min)"
+    assert result.step == "state_written"
+
+
+def test_full_battle_does_not_fail_on_a_failed_order() -> None:
+    clock = _Clock()
+    lines = [*_STARTED, "order seq=5 FAILED: no such unit", "tick 2 state written"]
+    result = _full_service(lines, _States([_FIGHTING, _THEY_ROUT]), clock).run()
+    assert result.passed
+    assert result.winner == "ours"
+
+
+def test_full_battle_still_fails_on_a_lua_tick_error() -> None:
+    clock = _Clock()
+    lines = [*_STARTED, "tick ERR attempt to index nil"]
+    result = _full_service(lines, _States([_FIGHTING]), clock).run()
+    assert not result.passed
+    assert "tick ERR" in (result.error or "")

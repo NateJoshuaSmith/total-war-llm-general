@@ -13,6 +13,7 @@ STEPS = [
     "order_applied",
     "unit_moved",
     "scenario_passed",
+    "battle_over",
 ]
 
 
@@ -34,3 +35,17 @@ class RunResult(BaseModel):
     api_cost_usd: float = 0.0
     run_dir: str = ""
     scenario: str | None = None
+    # Full battles only (test_run --full-battle).
+    full_battle: bool = False
+    winner: str | None = None  # ours, theirs, or none (time limit)
+    end_reason: str | None = None
+    minutes_played: float | None = None
+    men_start: dict[str, int] = Field(default_factory=dict)  # ours / theirs
+    men_end: dict[str, int] = Field(default_factory=dict)
+    phases: list[str] = Field(default_factory=list)
+    rejections: dict[str, int] = Field(default_factory=dict)
+    bridge_errors: int = 0
+    decisions_handled: int | None = None
+    decision_seconds_p50: float | None = None
+    decision_seconds_max: float | None = None
+    silence_fallbacks: int | None = None
