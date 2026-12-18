@@ -28,12 +28,17 @@ from tw_general.services.order_service import OrderService
 from tw_general.services.order_validator import OrderValidator, RejectedOrder
 from tw_general.services.report import build_report
 from tw_general.services.state_parser import parse_state
+from tw_general.services.unit_abilities import AbilityBook
 
 SLOW_DECISION_MS = 5000.0
 
 
 class Decider(Protocol):
     def decide(self, state: BattleState, report: str) -> Decision: ...
+
+
+class AbilityLog(Protocol):
+    def read_new(self) -> list[str]: ...
 
 
 class BridgeService:
@@ -50,6 +55,8 @@ class BridgeService:
         our_alliance: int = 2,
         clock: Callable[[], float] = time.perf_counter,
         display: Literal["plan", "off"] = "plan",
+        abilities: AbilityBook | None = None,
+        lua_log: AbilityLog | None = None,
     ) -> None:
         self._states = states
         self._orders = orders
@@ -60,7 +67,9 @@ class BridgeService:
         self._our_alliance = our_alliance
         self._clock = clock
         self._display = display
-        self._validator = OrderValidator()
+        self._abilities = abilities
+        self._lua_log = lua_log
+        self._validator = OrderValidator(abilities=abilities)
         self._last_text: str | None = None
         self._waiting_logged = False
         self.metrics = BridgeMetrics()
@@ -74,6 +83,7 @@ class BridgeService:
             self._save_metrics()
 
     def _tick(self) -> None:
+        self._learn_abilities()
         text = self._states.read()
         if text is None:
             if not self._waiting_logged:
@@ -104,7 +114,11 @@ class BridgeService:
         if self._snapshots is not None:
             self._snapshots.save(state.tick, text)
 
-        report = build_report(state, our_alliance=self._our_alliance)
+        report = build_report(
+            state,
+            our_alliance=self._our_alliance,
+            abilities=self._abilities,
+        )
         self._log.info("decision requested (report %d chars)", len(report))
         started = self._clock()
         decision = self._decider.decide(state, report)
@@ -128,6 +142,14 @@ class BridgeService:
             decision.reflex_release_m,
         )
         self._save_metrics()
+
+    def _learn_abilities(self) -> None:
+        """Refusals in the Lua log apply for the rest of the battle. The table stays put."""
+        if self._lua_log is None or self._abilities is None:
+            return
+        for line in self._lua_log.read_new():
+            if self._abilities.note_log_line(line):
+                self._log.info("ability unavailable: %s", line.strip())
 
     def _plan_for(self, plan: str) -> str | None:
         """The plan line to write, or nothing in off mode and for an empty plan."""

@@ -23,6 +23,11 @@ def _order_line(line: str, seq: str, marker: str) -> bool:
     return re.search(rf"order seq={re.escape(seq)}(?:/\d+)? {re.escape(marker)}", line) is not None
 
 
+def _unsupported_failure(line: str) -> bool:
+    """The game refused an ability. Other FAILED lines still fail the run."""
+    return " FAILED" in line and "does not support" in line
+
+
 class Game(Protocol):
     def launch(self) -> None: ...
     def pids(self) -> list[int]: ...
@@ -81,9 +86,12 @@ class RunService:
         say: Callable[[str], None] = print,
         read_scenario: Callable[[], ScenarioProgress | None] | None = None,
         full_battle: bool = False,
+        record_unsupported: bool = False,
     ) -> None:
         self._full = full_battle
         self._read_scenario = read_scenario
+        self._record_unsupported = record_unsupported
+        self._unsupported = 0
         self._game = game
         self._bridge = bridge
         self._lua_log = lua_log
@@ -228,7 +236,10 @@ class RunService:
         elif self._read_scenario is not None and (
             " FAILED" in line or _ORDER_REJECTED.search(line)
         ):
-            raise SmokeTestFailed(f"order failed in game: {line}")
+            if self._record_unsupported and _unsupported_failure(line):
+                self._unsupported += 1
+            else:
+                raise SmokeTestFailed(f"order failed in game: {line}")
         elif self._order_seq and (
             _order_line(line, self._order_seq, "FAILED")
             or _order_line(line, self._order_seq, "rejected:")
@@ -255,7 +266,8 @@ class RunService:
         metrics = self._read_metrics()
         sent = metrics.orders_sent if metrics else 0
         applied = sum(1 for line in self.lua_lines if "order seq=" in line and " applied" in line)
-        if applied < sent:
+        # A refused ability logs FAILED, not applied. The probe counts that as handled.
+        if applied + self._unsupported < sent:
             return False
         self._reach("scenario_passed")
         return True

@@ -126,13 +126,28 @@ The bridge checks every order against the live state before writing the orders f
 
 - `unit` must be an index in our first army (our alliance, army 1). Example: `unit 7: no such unit (we have 6)`.
 - The unit must be alive (`men` > 0) and not shattered.
-- A routing unit may only get `release`, `camera`, or `ability` `rally`.
+- A routing unit may get `release` or `camera`. It may also get `rally` when that unit's type has rally, or when the type is not in the ability table and this battle has not already refused rally for that unit. The reason names only what that unit may still do: `unit 1: routing (only release, camera, or rally)` or `unit 1: routing (only release or camera)`.
+- An ability the unit's type does not list is rejected: `unit 3: no rally ability`. A type with no table entry is allowed, and so is a unit whose type the battle file does not map. See Unit abilities.
 - `attack`: `target` must be an index in the enemy's first army (army 1 of the other alliance, the same indexes Lua uses), alive, and not shattered.
 - `move`: `x` and `z` each within `max_coord` metres of the map centre (`max_coord` defaults to 1500). `width`, when set, from 10 to 400 m.
 - At most one movement order per unit in a batch. Movement orders are `move`, `halt`, `attack` and `release`. The first that passes the checks above is kept; a later one is rejected. Toggles, abilities and `camera` may be combined with a movement order. A move that was itself rejected does not use up that one slot.
 - At most 30 orders in a batch, the same limit as Lua. Orders after the 30th are rejected. The first 30 are still checked against the rules above.
 
-Reason kinds: `no_such_unit`, `dead`, `shattered`, `routing`, `no_such_target`, `target_dead`, `target_shattered`, `off_map`, `bad_width`, `second_movement`, `too_many`.
+Reason kinds: `no_such_unit`, `dead`, `shattered`, `routing`, `no_such_target`, `target_dead`, `target_shattered`, `off_map`, `bad_width`, `second_movement`, `too_many`, `no_ability`.
+
+## Unit abilities
+
+Not every unit has every ability. The table is `src/tw_general/data/unit_abilities.json`, keyed by the unit type in the battle file (for example `Inf_Line_Austrian_German_Fusiliers`). Each value is the ability names that type can be offered, in menu order. The file starts as `{}`. No entry means every ability is still allowed. An empty list means the type was probed and has none of the five.
+
+`bridge --battle test1` (the default) reads `eval/battles/test1.json`. Alliance numbers are the ones in the state file: 1 is the first side, 2 is the side we command. Unit 1 is that side's first unit. The commander checks abilities before it writes an order. The scenario decider does not, so a probe can order every ability even after the table is filled.
+
+On a commander report, each of our living units gains the list after its status and before the nearest enemy: `a2.1.3 inf 100% (20,0) ok abilities: square_formation, fire_and_advance near ...`. `abilities: unknown` means no table entry. `abilities: none` means the entry is an empty list. That same report is what the next request shows. `commander menu` says abilities depend on the unit and points at the report.
+
+When the Lua log says a unit does not support an ability, the bridge remembers that for the rest of the battle and does not change the table. The line is `unit 3 ability=rally unsupported: does not support this special ability`. The next report adds `unavailable: rally`, and a later order for that ability is rejected with `unit 3: no rally ability`.
+
+`eval/scenarios/ability_probe.json` orders `square_formation`, `fire_and_advance`, `wedge_formation`, `unlimber` and `rally` on each of our units in test1. Square, wedge and unlimber are ordered twice, so a unit that has the ability ends as it started. The other two are ordered once. Each order waits for the next battle state, which is when Lua has logged the result. The scenario sets `record_unsupported`: a `FAILED` line that says `does not support` does not fail the run, and it counts as handled so the scenario can finish. Any other failure still fails the run.
+
+Fill the table from that run's Lua log. Write an entry for a unit type only when all five abilities were ordered for it. List the ones the log did not refuse. If it refused all five, the entry is `[]`. Leave a type out when the probe did not finish it.
 
 ### `twllm_state.txt`
 
@@ -246,7 +261,7 @@ Each `u=` line gains, in this order after `men_alive`: `initial_men`, `bearing` 
 ### Python: report builder
 
 A service turns `BattleState` into a short text report for Claude (and people). It must include:
-- each of our units: index, type, strength as a % of starting men, position, and status (routing / shattered / ammo low)
+- each of our units: index, type, strength as a % of starting men, position, and status (routing / shattered / ammo low). When the commander is running, the line also lists that unit's abilities (see Unit abilities)
 - each enemy unit, the same way
 - the **nearest enemy** to each of our units, with distance in meters and rough direction (N/NE/E/... using +z as north)
 - simple flags: a unit with enemies within 150 m, enemy cavalry within 300 m of our infantry, our units below 50% strength
@@ -266,7 +281,7 @@ The report stays small, aiming for under 2,000 tokens for a 40-unit battle, beca
 Commands (run from the repo with the venv's Python):
 
 - `python -m tw_general.controllers.deploy --battle test1`: writes the battle XML and `game/napoleon/lodi_battle.battle_script` into `<game>\data\twllm_battles\test1\`. Before overwriting a file the first time, it copies it to `<game>\twllm_backups\<same path>`.
-- `python -m tw_general.controllers.bridge --run-dir <folder>`: the bridge loop. Every 0.5 s it reads `twllm_state.txt`; on a new state it saves a snapshot, builds the report, asks the decider, checks each order against the live battle (see Order validation), and writes every order that passes in one file. One order keeps the single-order format; several are `o=` lines under one `seq`. `--display plan` (the default) writes the decision's plan into that file; `--display off` leaves it out. It stops when `<folder>\stop` exists. Deciders: `scripted` (the default; moves our unit 1 halfway to the map centre once), `scenario` (with `--scenario`), or `commander` (a live session through files; see Commander). No decider calls an API.
+- `python -m tw_general.controllers.bridge --run-dir <folder>`: the bridge loop. Every 0.5 s it reads `twllm_state.txt`; on a new state it saves a snapshot, builds the report, asks the decider, checks each order against the live battle (see Order validation), and writes every order that passes in one file. One order keeps the single-order format; several are `o=` lines under one `seq`. `--display plan` (the default) writes the decision's plan into that file; `--display off` leaves it out. It stops when `<folder>\stop` exists. Deciders: `scripted` (the default; moves our unit 1 halfway to the map centre once), `scenario` (with `--scenario`), or `commander` (a live session through files; see Commander). `--battle test1` (the default) is the battle file the commander uses to map units to types (see Unit abilities). The scenario decider does not apply that table. No decider calls an API.
 - `python -m tw_general.controllers.test_run --battle test1`: the smoke test. It refuses to start if Napoleon is already running. `--decider commander` uses the commander decider instead of `scripted`.
 - `python -m tw_general.controllers.commander`: the live session's tool (`wait`, `send`, `menu`, `playbook`, `status`). See Commander.
 
@@ -295,11 +310,11 @@ All three are a pass. It still fails on the smoke test's rules (game or bridge e
 ### Log formats
 
 - Lua: `YYYY-MM-DD HH:MM:SS message` (whole seconds; `os.date` is all the game's Lua has).
-- Bridge: `YYYY-MM-DD HH:MM:SS.mmm LEVEL message`. Events: `state read`, `decision requested`, `decision received in N ms`, `order written`, `order rejected`, `order dropped`, `tick error`, and `general silent: N units handed to the game AI` when the commander has been quiet.
+- Bridge: `YYYY-MM-DD HH:MM:SS.mmm LEVEL message`. Events: `state read`, `decision requested`, `decision received in N ms`, `order written`, `order rejected`, `order dropped`, `tick error`, `ability unavailable` when the Lua log refuses an ability, and `general silent: N units handed to the game AI` when the commander has been quiet.
 
 ### Scenarios (#46)
 
-`test_run --scenario NAME` runs `eval/scenarios/NAME.json` instead of the one-order smoke test. The bridge plays the scenario's steps with a `scenario` decider, writes progress to `scenario.json` in the run folder after every state, and the run passes when every step has passed **and** Lua has logged `applied` for every order the bridge sent. Any `FAILED` order line, or an `order seq=... rejected:` line, fails the run. A batch order's id is `seq/n` (the `o=` line number); a single order's id is still `seq`.
+`test_run --scenario NAME` runs `eval/scenarios/NAME.json` instead of the one-order smoke test. The bridge plays the scenario's steps with a `scenario` decider, writes progress to `scenario.json` in the run folder after every state, and the run passes when every step has passed **and** Lua has logged `applied` for every order the bridge sent. Any `FAILED` order line, or an `order seq=... rejected:` line, fails the run. A scenario with `record_unsupported` set counts a `FAILED` line that says `does not support` as handled instead: it does not fail the run, and it counts toward that applied total. Any other failure still fails the run. A batch order's id is `seq/n` (the `o=` line number); a single order's id is still `seq`.
 
 ```json
 {
@@ -355,7 +370,7 @@ The folder is `runs/commander/` (git-ignored), or `--commander-dir`. The bridge 
 - `request_id`: the state tick.
 - `written_at`: an ISO time.
 - `battle_over`: true when every unit on one alliance is routing, shattered, or has no men left. A unit with men still up and unknown flags is still fighting. Once this becomes true it stays true, and the decider sends no further orders. Requests keep being written so the session can see that the battle is over.
-- `report`: the report text.
+- `report`: the report text. With the commander, each of our units' lines lists that unit's abilities (see Unit abilities).
 - `our_units` and `enemy_units`: indexes in each side's first army (army 1), the same indexes an order's `unit` and `target` use.
 - `plan`: the last plan from a decision that was accepted, or `""`.
 - `last_result`: the previous result (below), or `null` before the first decision.
@@ -366,7 +381,7 @@ A person starts a session as the general by running `python -m tw_general.contro
 
 - `wait [--timeout 120]` polls every 0.5 s until `request.json` has a `request_id` newer than `last_seen`, then prints the request id, tick, report, plan, and last result (each rejected order with its reason) and exits 0. It stores that id in `last_seen`. Exit 3 also prints `battle over` when `battle_over` is true. Exit 4 on timeout says the bridge may not be running.
 - `send '<json>'` or `send --file <path>` writes `decision.json` by a temp file and a rename. The JSON is `request_id`, `plan` (one line, at most 120 characters) and `orders` (a list, which may be empty: that is a hold). With no `request_id` and no `--request`, it uses `last_seen`. `--request` overrides the JSON. A bad decision prints each problem and exits 2, and the file is left untouched. A `camera` order is refused, because the camera is for tests only. A valid decision prints `sent: N orders for request R`.
-- `menu` prints every order the general can give, with fields, ranges and an example taken from the order models. Line width shows the order checker's limits (10 to 400 m). The camera is left out.
+- `menu` prints every order the general can give, with fields, ranges and an example taken from the order models. Line width shows the order checker's limits (10 to 400 m). The camera is left out. The ability order says abilities depend on the unit and are listed on that unit's line in the report.
 - `playbook` prints `src/tw_general/prompts/playbook.md`.
 - `status` prints the age of `request.json`, the last decision handled, and how many of its orders were accepted and rejected.
 

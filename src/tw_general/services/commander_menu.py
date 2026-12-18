@@ -56,6 +56,8 @@ def menu_text() -> str:
             lines.append(f"  {name}: {_describe(name, field)}")
         for note in notes:
             lines.append(f"  note: {note}")
+        if action == "ability":
+            lines.append("  note: abilities depend on the unit; see that unit's line in the report")
         lines.append(f"  example: {json.dumps(example, ensure_ascii=False)}")
     return "\n".join(lines) + "\n"
 

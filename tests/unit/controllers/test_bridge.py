@@ -126,6 +126,7 @@ def test_test_run_commander_settings_reach_the_bridge(
     assert command[command.index("--commander-dir") + 1] == str(tmp_path / "cmd")
     assert command[command.index("--silence-s") + 1] == "30.0"
     assert command[command.index("--max-decision-age-s") + 1] == "10.0"
+    assert command[command.index("--battle") + 1] == "test1"
     assert "--scenario" not in command
     process.stop()
 
@@ -160,5 +161,6 @@ def test_scripted_bridge_process_does_not_pass_commander_flags(
 def test_parser_default_decider_is_scripted() -> None:
     args = bridge._parser().parse_args(["--run-dir", "runs/example"])
     assert args.decider == "scripted"
+    assert args.battle == "test1"
     assert args.max_decision_age_s == 45
     assert args.silence_s == 60

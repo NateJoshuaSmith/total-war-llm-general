@@ -188,7 +188,14 @@ class _Lines:
         return [self._lines.pop(0)] if self._lines else []
 
 
-def _scenario_service(lines, progress, metrics, clock, game=None) -> RunService:
+def _scenario_service(
+    lines,
+    progress,
+    metrics,
+    clock,
+    game=None,
+    record_unsupported: bool = False,
+) -> RunService:
     return RunService(
         game or _Game(),
         _Bridge(),
@@ -200,6 +207,7 @@ def _scenario_service(lines, progress, metrics, clock, game=None) -> RunService:
         sleep=clock.sleep,
         say=lambda _: None,
         read_scenario=lambda: progress,
+        record_unsupported=record_unsupported,
     )
 
 
@@ -232,6 +240,41 @@ def test_any_failed_order_fails_a_scenario_run() -> None:
     lines = [*_STARTED, "order seq=9 FAILED: attempt to call nil"]
     result = _scenario_service(lines, progress, BridgeMetrics(), clock).run()
     assert "FAILED" in (result.error or "")
+
+
+def test_an_unsupported_ability_fails_unless_the_scenario_records_it() -> None:
+    clock = _Clock()
+    progress = ScenarioProgress(name="ability_probe", status="passed")
+    line = "order seq=9 FAILED: does not support this special ability"
+    failed = _scenario_service(
+        [*_STARTED, line], progress, BridgeMetrics(orders_sent=1), clock
+    ).run()
+    assert "does not support" in (failed.error or "")
+
+    metrics = BridgeMetrics(orders_sent=2)
+    lines = [
+        *_STARTED,
+        "order seq=1 unit 3 ability=rally unsupported: does not support this special ability",
+        "order seq=1 FAILED: perform_special_ability does not support this special ability",
+        "order seq=2 applied",
+    ]
+    recorded = _scenario_service(
+        lines,
+        progress,
+        metrics,
+        clock,
+        record_unsupported=True,
+    ).run()
+    assert recorded.passed
+
+    other = _scenario_service(
+        [*_STARTED, "order seq=9 FAILED: attempt to call nil"],
+        progress,
+        BridgeMetrics(orders_sent=1),
+        clock,
+        record_unsupported=True,
+    ).run()
+    assert "attempt to call nil" in (other.error or "")
 
 
 def test_a_rejected_batch_line_fails_a_scenario_run() -> None:

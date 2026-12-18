@@ -1159,6 +1159,26 @@ describe("order dispatch", function()
     assert.are.equal("order seq=4 applied", lines[#lines])
   end)
 
+  it("an unsupported ability names the unit and still logs FAILED", function()
+    twllm_test_clear_lines()
+    local controller = {
+      perform_special_ability = function(_, name)
+        error("perform_special_ability " .. name .. " does not support this special ability")
+      end,
+    }
+    local ability_order = order("ability", 9)
+    ability_order.unit = 3
+    ability_order.name = "rally"
+    assert.is_false(twllm_perform_order(ability_order, {}, controller))
+    local text = table.concat(twllm_test_lines(), "\n")
+    assert.is_truthy(text:find(
+      "order seq=9 unit 3 ability=rally unsupported: does not support this special ability",
+      1, true))
+    assert.is_truthy(text:find("order seq=9 FAILED:", 1, true))
+    assert.is_truthy(text:find("does not support this special ability", 1, true))
+    assert.is_nil(text:find("applied", 1, true))
+  end)
+
   it("release still calls release_control and logs the release line", function()
     twllm_test_clear_lines()
     local calls = {}

@@ -1,0 +1,600 @@
+{
+  "name": "ability_probe",
+  "battle": "test1",
+  "record_unsupported": true,
+  "description": "Orders every ability on each of our seven units and waits for the next battle state, which is when the Lua log records the result. square_formation, wedge_formation and unlimber are ordered twice so a unit that has the ability ends as it started. fire_and_advance and rally are ordered once. A refusal that says the unit does not support the ability is recorded and does not fail the run. The ability table starts empty. Fill it from this log: for a unit type that was given all five abilities, list the ones the log did not refuse. All five refused is an empty list. Leave a type out if the probe did not finish it.",
+  "steps": [
+    {
+      "order": {
+        "action": "ability",
+        "unit": 1,
+        "name": "square_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 1,
+        "name": "square_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 1,
+        "name": "fire_and_advance"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 1,
+        "name": "wedge_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 1,
+        "name": "wedge_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 1,
+        "name": "unlimber"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 1,
+        "name": "unlimber"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 1,
+        "name": "rally"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 2,
+        "name": "square_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 2,
+        "name": "square_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 2,
+        "name": "fire_and_advance"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 2,
+        "name": "wedge_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 2,
+        "name": "wedge_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 2,
+        "name": "unlimber"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 2,
+        "name": "unlimber"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 2,
+        "name": "rally"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 3,
+        "name": "square_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 3,
+        "name": "square_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 3,
+        "name": "fire_and_advance"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 3,
+        "name": "wedge_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 3,
+        "name": "wedge_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 3,
+        "name": "unlimber"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 3,
+        "name": "unlimber"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 3,
+        "name": "rally"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 4,
+        "name": "square_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 4,
+        "name": "square_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 4,
+        "name": "fire_and_advance"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 4,
+        "name": "wedge_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 4,
+        "name": "wedge_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 4,
+        "name": "unlimber"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 4,
+        "name": "unlimber"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 4,
+        "name": "rally"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 5,
+        "name": "square_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 5,
+        "name": "square_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 5,
+        "name": "fire_and_advance"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 5,
+        "name": "wedge_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 5,
+        "name": "wedge_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 5,
+        "name": "unlimber"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 5,
+        "name": "unlimber"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 5,
+        "name": "rally"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 6,
+        "name": "square_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 6,
+        "name": "square_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 6,
+        "name": "fire_and_advance"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 6,
+        "name": "wedge_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 6,
+        "name": "wedge_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 6,
+        "name": "unlimber"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 6,
+        "name": "unlimber"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 6,
+        "name": "rally"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 7,
+        "name": "square_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 7,
+        "name": "square_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 7,
+        "name": "fire_and_advance"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 7,
+        "name": "wedge_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 7,
+        "name": "wedge_formation"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 7,
+        "name": "unlimber"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 7,
+        "name": "unlimber"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "order": {
+        "action": "ability",
+        "unit": 7,
+        "name": "rally"
+      }
+    },
+    {
+      "wait": 1
+    },
+    {
+      "orders": [
+        {
+          "action": "release",
+          "unit": 1
+        },
+        {
+          "action": "release",
+          "unit": 2
+        },
+        {
+          "action": "release",
+          "unit": 3
+        },
+        {
+          "action": "release",
+          "unit": 4
+        },
+        {
+          "action": "release",
+          "unit": 5
+        },
+        {
+          "action": "release",
+          "unit": 6
+        },
+        {
+          "action": "release",
+          "unit": 7
+        }
+      ]
+    }
+  ]
+}

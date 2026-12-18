@@ -12,6 +12,7 @@ from tw_general.models.decision import (
     OrderIntent,
     ReleaseIntent,
 )
+from tw_general.services.unit_abilities import AbilityBook
 
 # Same cap as Lua's MAX_ORDERS. Orders past this are not written.
 MAX_ORDERS = 30
@@ -31,6 +32,7 @@ ReasonKind = Literal[
     "bad_width",
     "second_movement",
     "too_many",
+    "no_ability",
 ]
 
 # One of these per unit per batch. Toggles, abilities and camera are not movement.
@@ -55,8 +57,13 @@ class OrderValidation:
 class OrderValidator:
     """Decide which orders make sense in this battle, and why the rest do not."""
 
-    def __init__(self, max_coord: float = DEFAULT_MAX_COORD_M) -> None:
+    def __init__(
+        self,
+        max_coord: float = DEFAULT_MAX_COORD_M,
+        abilities: AbilityBook | None = None,
+    ) -> None:
         self._max_coord = max_coord
+        self._abilities = abilities
 
     def validate(
         self,
@@ -104,9 +111,12 @@ class OrderValidator:
             return RejectedOrder(intent, f"unit {intent.unit}: dead", "dead")
         if unit.shattered:
             return RejectedOrder(intent, f"unit {intent.unit}: shattered", "shattered")
-        if unit.routing and not _allowed_while_routing(intent):
-            reason = f"unit {intent.unit}: routing (only release, camera, or rally)"
-            return RejectedOrder(intent, reason, "routing")
+        if unit.routing and not self._allowed_while_routing(intent):
+            return RejectedOrder(intent, self._routing_reason(intent.unit), "routing")
+        if isinstance(intent, AbilityIntent):
+            refused = self._ability_problem(intent)
+            if refused is not None:
+                return refused
         if isinstance(intent, AttackIntent):
             target_problem = _target_problem(intent, enemies)
             if target_problem is not None:
@@ -126,6 +136,27 @@ class OrderValidator:
             reason = f"unit {intent.unit}: width {_num(intent.width)} is outside 10 to 400 m"
             return RejectedOrder(intent, reason, "bad_width")
         return None
+
+    def _allowed_while_routing(self, intent: OrderIntent) -> bool:
+        if isinstance(intent, (ReleaseIntent, CameraIntent)):
+            return True
+        if not isinstance(intent, AbilityIntent) or intent.name != "rally":
+            return False
+        return self._abilities is None or self._abilities.allows(intent.unit, "rally")
+
+    def _routing_reason(self, unit_index: int) -> str:
+        if self._abilities is None or self._abilities.allows(unit_index, "rally"):
+            return f"unit {unit_index}: routing (only release, camera, or rally)"
+        return f"unit {unit_index}: routing (only release or camera)"
+
+    def _ability_problem(self, intent: AbilityIntent) -> RejectedOrder | None:
+        if self._abilities is None or self._abilities.allows(intent.unit, intent.name):
+            return None
+        return RejectedOrder(
+            intent,
+            f"unit {intent.unit}: no {intent.name} ability",
+            "no_ability",
+        )
 
 
 def _our_first_army(state: BattleState, our_alliance: int) -> dict[int, Unit]:
@@ -151,12 +182,6 @@ def _by_index(units: Iterable[Unit]) -> dict[int, Unit]:
 
 def _is_movement(intent: OrderIntent) -> bool:
     return isinstance(intent, _MOVEMENT)
-
-
-def _allowed_while_routing(intent: OrderIntent) -> bool:
-    if isinstance(intent, (ReleaseIntent, CameraIntent)):
-        return True
-    return isinstance(intent, AbilityIntent) and intent.name == "rally"
 
 
 def _target_problem(intent: AttackIntent, enemies: dict[int, Unit]) -> RejectedOrder | None:

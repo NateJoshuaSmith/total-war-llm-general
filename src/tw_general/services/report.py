@@ -1,6 +1,7 @@
 import math
 
 from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit, UnitType
+from tw_general.services.unit_abilities import AbilityBook
 
 # Shots still left. Line infantry usually start near 10, so 3 means nearly empty.
 AMMO_LOW_AT = 3
@@ -28,7 +29,11 @@ def direction(dx: float, dz: float) -> str:
     return _COMPASS[sector % 8]
 
 
-def build_report(state: BattleState, our_alliance: int = 2) -> str:
+def build_report(
+    state: BattleState,
+    our_alliance: int = 2,
+    abilities: AbilityBook | None = None,
+) -> str:
     ours = [unit for unit in state.units if unit.alliance == our_alliance]
     enemies = [unit for unit in state.units if unit.alliance != our_alliance]
     ours_alive = [unit for unit in ours if unit.men > 0]
@@ -36,7 +41,7 @@ def build_report(state: BattleState, our_alliance: int = 2) -> str:
 
     lines = [_tick_line(state)]
     lines.append(_header(_ours_title(our_alliance), ours, ours_alive))
-    lines.extend(_our_unit_line(unit, enemies_alive) for unit in ours_alive)
+    lines.extend(_our_unit_line(unit, enemies_alive, abilities) for unit in ours_alive)
     lines.append(_header(_enemy_title(enemies), enemies, enemies_alive))
     lines.extend(_enemy_unit_line(unit) for unit in enemies_alive)
     lines.append("within150: " + _ids(_within(ours_alive, enemies_alive, WITHIN_METERS)))
@@ -134,8 +139,30 @@ def _meters(value: float) -> int:
     return -math.floor(-value + 0.5)
 
 
-def _our_unit_line(unit: Unit, enemies: list[Unit]) -> str:
-    return f"{_body(unit)} {_near(unit, enemies)}"
+def _our_unit_line(
+    unit: Unit,
+    enemies: list[Unit],
+    abilities: AbilityBook | None,
+) -> str:
+    parts = [_body(unit)]
+    if abilities is not None:
+        parts.append(_ability_text(unit, abilities))
+    parts.append(_near(unit, enemies))
+    return " ".join(parts)
+
+
+def _ability_text(unit: Unit, abilities: AbilityBook) -> str:
+    offered = abilities.offered(unit.index)
+    if offered is None:
+        text = "abilities: unknown"
+    elif not offered:
+        text = "abilities: none"
+    else:
+        text = "abilities: " + ", ".join(offered)
+    unavailable = abilities.unavailable(unit.index)
+    if unavailable:
+        text += " unavailable: " + ", ".join(unavailable)
+    return text
 
 
 def _enemy_unit_line(unit: Unit) -> str:

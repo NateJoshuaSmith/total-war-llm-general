@@ -658,7 +658,20 @@ local order_handlers = {
   ability = function(order, unit, controller) -- luacheck: ignore 212
     log("order seq=" .. order_label(order) .. " unit " .. order.unit
       .. " ability=" .. order.name)
-    controller:perform_special_ability(order.name)
+    local ok, err = pcall(function()
+      controller:perform_special_ability(order.name)
+    end)
+    if ok then
+      return
+    end
+    local message = tostring(err)
+    -- Name the unit on its own line. The FAILED line below may not.
+    if message:find("does not support", 1, true) ~= nil then
+      log("order seq=" .. order_label(order) .. " unit " .. order.unit
+        .. " ability=" .. order.name
+        .. " unsupported: does not support this special ability")
+    end
+    error(message, 0)
   end,
   -- Looks at the unit. Never takes control; the caller skips that step.
   camera = function(order, unit, controller) -- luacheck: ignore 212
