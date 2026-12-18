@@ -1,0 +1,133 @@
+import re
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, field_validator
+
+from tw_general.models.decision import OrderIntent
+
+_UNIT_ID = re.compile(r"^a(\d+)\.(\d+)\.(\d+)$")
+
+
+def parse_unit_id(text: str) -> tuple[int, int, int]:
+    """'a2.1.3' (the report's unit ID) -> (alliance, army, index)."""
+    match = _UNIT_ID.match(text)
+    if match is None:
+        raise ValueError(f"unit id must look like a2.1.3, got {text!r}")
+    return int(match.group(1)), int(match.group(2)), int(match.group(3))
+
+
+class _Step(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class OrderStep(_Step):
+    """Send one order. Units are our army's indexes, as in send_order."""
+
+    order: OrderIntent
+
+
+class WaitStep(_Step):
+    wait: float = Field(gt=0, description="seconds")
+
+
+class MarkStep(_Step):
+    """Remember the battle state now, under a name later checks can compare against."""
+
+    mark: str = Field(min_length=1)
+
+
+class ScreenshotStep(_Step):
+    screenshot: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class _Check(_Step):
+    unit: str
+    since: str = "start"
+    within_s: float = Field(default=0.0, ge=0, description="keep trying this long")
+
+    @field_validator("unit")
+    @classmethod
+    def _unit_id(cls, value: str) -> str:
+        parse_unit_id(value)
+        return value
+
+
+class MovedCheck(_Check):
+    """The unit is at least min_m and at most max_m from where it was at `since`."""
+
+    check: Literal["moved"]
+    min_m: float | None = Field(default=None, ge=0)
+    max_m: float | None = Field(default=None, ge=0)
+
+
+class CloserCheck(_Check):
+    """The unit got at least min_m closer to `to` than it was at `since`."""
+
+    check: Literal["closer"]
+    to: str
+    min_m: float = Field(gt=0)
+
+    @field_validator("to")
+    @classmethod
+    def _to_id(cls, value: str) -> str:
+        parse_unit_id(value)
+        return value
+
+
+class CountCheck(_Check):
+    """Men alive or ammo, compared with `since`: dropped or unchanged."""
+
+    check: Literal["men", "ammo"]
+    expect: Literal["dropped", "unchanged"]
+
+
+def _step_kind(value: Any) -> str:
+    keys = value if isinstance(value, dict) else value.__dict__
+    for kind in ("order", "wait", "mark", "screenshot"):
+        if kind in keys:
+            return kind
+    check = keys.get("check")
+    if check in ("men", "ammo"):
+        return "count"
+    return str(check)
+
+
+Step = Annotated[
+    Annotated[OrderStep, Tag("order")]
+    | Annotated[WaitStep, Tag("wait")]
+    | Annotated[MarkStep, Tag("mark")]
+    | Annotated[ScreenshotStep, Tag("screenshot")]
+    | Annotated[MovedCheck, Tag("moved")]
+    | Annotated[CloserCheck, Tag("closer")]
+    | Annotated[CountCheck, Tag("count")],
+    Discriminator(_step_kind),
+]
+
+Check = MovedCheck | CloserCheck | CountCheck
+
+
+class Scenario(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    battle: str = "test1"
+    description: str = ""
+    steps: list[Step] = Field(min_length=1)
+
+
+class StepResult(BaseModel):
+    step: int
+    kind: str
+    ok: bool
+    detail: str
+
+
+class ScenarioProgress(BaseModel):
+    """What the scenario decider writes to scenario.json after every state."""
+
+    name: str
+    status: Literal["running", "passed", "failed"] = "running"
+    step: int = 0
+    total: int = 0
+    message: str = ""
+    results: list[StepResult] = Field(default_factory=list)

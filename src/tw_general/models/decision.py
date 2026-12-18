@@ -1,4 +1,6 @@
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag
 
 
 class MoveIntent(BaseModel):
@@ -6,16 +8,40 @@ class MoveIntent(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
+    action: Literal["move"] = "move"
     unit: int = Field(ge=1)
     x: float = Field(allow_inf_nan=False)
     z: float = Field(allow_inf_nan=False)
     run: bool = True
 
 
+class ReleaseIntent(BaseModel):
+    """Hand a unit back to the game's AI."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: Literal["release"] = "release"
+    unit: int = Field(ge=1)
+
+
+def _action_of(value: Any) -> str:
+    if isinstance(value, dict):
+        return str(value.get("action", "move"))
+    return str(getattr(value, "action", "move"))
+
+
+# Every order a decider can give. A new order type (#41-#45) adds a model here
+# and one entry in BridgeService's dispatch table.
+OrderIntent = Annotated[
+    Annotated[MoveIntent, Tag("move")] | Annotated[ReleaseIntent, Tag("release")],
+    Discriminator(_action_of),
+]
+
+
 class Decision(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    orders: list[MoveIntent] = Field(default_factory=list)
+    orders: list[OrderIntent] = Field(default_factory=list)
     note: str = ""
 
 

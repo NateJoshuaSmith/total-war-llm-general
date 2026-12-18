@@ -12,6 +12,7 @@ STEPS = [
     "order_sent",
     "order_applied",
     "unit_moved",
+    "scenario_passed",
 ]
 
 
@@ -32,3 +33,4 @@ class RunResult(BaseModel):
     unit_moved_m: float | None = None
     api_cost_usd: float = 0.0
     run_dir: str = ""
+    scenario: str | None = None

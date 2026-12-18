@@ -7,6 +7,7 @@ from typing import Protocol
 
 from tw_general.models.decision import BridgeMetrics
 from tw_general.models.run_result import STEPS, RunResult
+from tw_general.models.scenario import ScenarioProgress
 from tw_general.services.state_parser import parse_state
 
 _APPLIED_AT = re.compile(r"order seq=(\d+) unit (\d+) at \((-?[\d.]+), (-?[\d.]+)\)")
@@ -38,6 +39,7 @@ class Timeouts:
     silence_s: float = 60.0  # no new Lua log line once the script is running
     click_every_s: float = 10.0  # retry Start Battle while still in deployment
     total_s: float = 420.0
+    relaunch_s: float = 10.0  # a vanished game process may come back under a new ID
     min_move_m: float = 10.0
 
 
@@ -68,7 +70,9 @@ class RunService:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         say: Callable[[str], None] = print,
+        read_scenario: Callable[[], ScenarioProgress | None] | None = None,
     ) -> None:
+        self._read_scenario = read_scenario
         self._game = game
         self._bridge = bridge
         self._lua_log = lua_log
@@ -134,16 +138,21 @@ class RunService:
         last_click = None
         while True:
             now = self._clock()
-            if self._order_seq is None and self._at_least("state_written"):
+            scenario = self._read_scenario is not None
+            if not scenario and self._order_seq is None and self._at_least("state_written"):
                 self._check_metrics()
             for line in self._lua_log.read_new():
                 self._last_line_at = now
                 self.lua_lines.append(line)
                 self._on_lua_line(line)
-            if self.result.step == "order_applied":
-                self._check_moved()
-            if self.result.step == "unit_moved":
-                return
+            if scenario:
+                if self._at_least("state_written") and self._scenario_done():
+                    return
+            else:
+                if self.result.step == "order_applied":
+                    self._check_moved()
+                if self.result.step == "unit_moved":
+                    return
 
             if self.result.step == "deployment" and (
                 last_click is None or now - last_click >= self._t.click_every_s
@@ -153,7 +162,7 @@ class RunService:
                 self._say(f"clicked Start Battle: {clicked}")
 
             if self.pid is not None and self.pid not in self._game.pids():
-                raise SmokeTestFailed("Napoleon.exe exited (crash or closed)")
+                self._follow_relaunch()
             if not self._bridge.is_running():
                 raise SmokeTestFailed("bridge process exited")
             if STEPS.index(self.result.step) < STEPS.index("script_loaded"):
@@ -169,6 +178,18 @@ class RunService:
                 raise SmokeTestFailed(f"smoke test not done after {self._t.total_s:.0f} s")
             self._sleep(1.0)
 
+    def _follow_relaunch(self) -> None:
+        """Steam sometimes starts Napoleon, closes it and starts it again under a new ID."""
+        deadline = self._clock() + self._t.relaunch_s
+        while self._clock() < deadline:
+            pids = self._game.pids()
+            if pids:
+                self._say(f"Napoleon restarted: process {self.pid} -> {pids[0]}")
+                self.pid = pids[0]
+                return
+            self._sleep(1.0)
+        raise SmokeTestFailed("Napoleon.exe exited (crash or closed)")
+
     def _on_lua_line(self, line: str) -> None:
         if any(marker in line for marker in _FATAL):
             raise SmokeTestFailed(f"Lua error: {line}")
@@ -181,6 +202,8 @@ class RunService:
         elif "state written" in line:
             self._reach("battle_started")
             self._reach("state_written")
+        elif self._read_scenario is not None and " FAILED" in line:
+            raise SmokeTestFailed(f"order failed in game: {line}")
         elif self._order_seq and f"order seq={self._order_seq} FAILED" in line:
             raise SmokeTestFailed(f"order failed in game: {line}")
         else:
@@ -190,6 +213,24 @@ class RunService:
                 self._start_pos = (unit, x, z)
             if self._order_seq and f"order seq={self._order_seq} applied" in line:
                 self._reach("order_applied")
+
+    def _scenario_done(self) -> bool:
+        assert self._read_scenario is not None
+        progress = self._read_scenario()
+        if progress is None:
+            return False
+        if progress.status == "failed":
+            raise SmokeTestFailed(f"scenario {progress.name}: {progress.message}")
+        if progress.status != "passed":
+            return False
+        # Pass only once Lua has applied every order the bridge sent.
+        metrics = self._read_metrics()
+        sent = metrics.orders_sent if metrics else 0
+        applied = sum(1 for line in self.lua_lines if "order seq=" in line and " applied" in line)
+        if applied < sent:
+            return False
+        self._reach("scenario_passed")
+        return True
 
     def _check_metrics(self) -> None:
         metrics = self._read_metrics()

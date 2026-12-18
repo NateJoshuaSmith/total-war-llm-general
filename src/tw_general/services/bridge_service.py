@@ -6,7 +6,14 @@ from typing import Protocol
 from pydantic import ValidationError
 
 from tw_general.models.battle_state import BattleState
-from tw_general.models.decision import BridgeMetrics, Decision, MoveIntent
+from tw_general.models.decision import (
+    BridgeMetrics,
+    Decision,
+    MoveIntent,
+    OrderIntent,
+    ReleaseIntent,
+)
+from tw_general.models.order import MoveOrder, ReleaseOrder
 from tw_general.repositories.run_files import MetricsRepository, SnapshotRepository
 from tw_general.repositories.state_file import StateFileRepository
 from tw_general.services.order_service import OrderService
@@ -103,7 +110,7 @@ class BridgeService:
         self._send(decision.orders, len(ours))
         self._save_metrics()
 
-    def _send(self, intents: list[MoveIntent], our_unit_count: int) -> None:
+    def _send(self, intents: list[OrderIntent], our_unit_count: int) -> None:
         valid = []
         for intent in intents:
             if intent.unit > our_unit_count:
@@ -120,9 +127,8 @@ class BridgeService:
         if len(valid) > 1:
             self.metrics.dropped_orders += len(valid) - 1
             self._log.warning("%d extra order(s) dropped: one order per tick", len(valid) - 1)
-        intent = valid[0]
         try:
-            order = self._orders.send_move(intent.unit, intent.x, intent.z, run=intent.run)
+            order = self._write(valid[0])
         except ValidationError as exc:
             self.metrics.invalid_orders += 1
             self._log.warning("order dropped: %s", exc)
@@ -130,15 +136,21 @@ class BridgeService:
         self.metrics.orders_sent += 1
         if self.metrics.first_order_seq is None:
             self.metrics.first_order_seq = str(order.seq)
-        self._log.info(
-            "order written: seq=%d unit %d -> (%.1f, %.1f) run=%s",
-            order.seq,
-            order.unit,
-            order.x,
-            order.z,
-            order.run,
-        )
+        self._log.info("order written: seq=%d %s", order.seq, _describe(order))
+
+    def _write(self, intent: OrderIntent) -> MoveOrder | ReleaseOrder:
+        if isinstance(intent, ReleaseIntent):
+            return self._orders.send_release(intent.unit)
+        if isinstance(intent, MoveIntent):
+            return self._orders.send_move(intent.unit, intent.x, intent.z, run=intent.run)
+        raise TypeError(f"no writer for order {intent!r}")
 
     def _save_metrics(self) -> None:
         if self._metrics_file is not None:
             self._metrics_file.write(self.metrics)
+
+
+def _describe(order: MoveOrder | ReleaseOrder) -> str:
+    if isinstance(order, ReleaseOrder):
+        return f"release unit {order.unit}"
+    return f"unit {order.unit} -> ({order.x:.1f}, {order.z:.1f}) run={order.run}"

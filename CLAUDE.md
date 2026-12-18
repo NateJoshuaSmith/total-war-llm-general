@@ -80,6 +80,7 @@ The docs are Shogun 2 era, so every function must be confirmed in Napoleon durin
 - **Start Battle needs a real click.** No script call ends deployment, and background UI clicks are refused (the game window only takes real mouse input). `clients/game_client.py` taps Alt, brings the `Napoleon`-class window to the front (not `D3DProxyWindow`), and clicks at (0.5, 0.178) of the client area. That position was measured at 1920x1080. The game takes the screen during a run.
 - **No packs in the loop.** RPFM on this PC has no `rpfm_cli`. Test battles are loose files, so `controllers/deploy.py` just copies them, backing up anything it replaces to `<game>\twllm_backups\`.
 - **Before each run,** an old `twllm_state.txt` is moved into the run folder. Otherwise the bridge would act on the last battle and write an order that Lua then treats as the deploy baseline and ignores.
+- **Scenarios (#46):** `test_run --scenario NAME` plays `eval/scenarios/NAME.json`: orders, waits, marks, screenshots and checks against the state file. Format in `docs/SPEC.md`, "Scenarios". Each Phase 2 order gets a scenario; Phase 2's gate is all of them passing in game.
 - **Replay tests:** copy a run's `snapshots/*.txt` into `tests/fixtures/replay/<name>/` and `tests/integration/test_replay.py` picks them up.
 - Follow-ups and known problems: `docs/issues-log.md`. Metrics per batch of runs: `eval/metrics.md`.
 

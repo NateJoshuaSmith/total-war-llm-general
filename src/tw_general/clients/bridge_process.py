@@ -9,27 +9,37 @@ STOP_FILE = "stop"
 class BridgeProcess:
     """Runs the bridge controller as a child process for one test run."""
 
-    def __init__(self, run_dir: Path, game_dir: Path, decider: str = "scripted") -> None:
+    def __init__(
+        self,
+        run_dir: Path,
+        game_dir: Path,
+        decider: str = "scripted",
+        scenario: str | None = None,
+    ) -> None:
         self._run_dir = Path(run_dir)
         self._game_dir = Path(game_dir)
         self._decider = decider
+        self._scenario = scenario
         self._process: subprocess.Popen[bytes] | None = None
 
     def start(self) -> None:
         self._run_dir.mkdir(parents=True, exist_ok=True)
         output = (self._run_dir / "bridge_stdout.txt").open("wb")
+        command = [
+            sys.executable,
+            "-m",
+            "tw_general.controllers.bridge",
+            "--run-dir",
+            str(self._run_dir),
+            "--game-dir",
+            str(self._game_dir),
+            "--decider",
+            self._decider,
+        ]
+        if self._scenario:
+            command += ["--scenario", self._scenario]
         self._process = subprocess.Popen(
-            [
-                sys.executable,
-                "-m",
-                "tw_general.controllers.bridge",
-                "--run-dir",
-                str(self._run_dir),
-                "--game-dir",
-                str(self._game_dir),
-                "--decider",
-                self._decider,
-            ],
+            command,
             stdout=output,
             stderr=subprocess.STDOUT,
         )
