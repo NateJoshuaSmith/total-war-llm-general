@@ -2,15 +2,28 @@ import argparse
 import sys
 from typing import get_args
 
+from pydantic import ValidationError
+
 from tw_general.controllers.game_dir import resolve_game_dir
-from tw_general.models.order import AbilityName, ToggleAction
-from tw_general.repositories.orders_file import OrdersFileRepository
+from tw_general.models.order import AbilityName, BattleSpeed, ToggleAction
+from tw_general.repositories.orders_file import OrdersFileRepository, format_speed
 from tw_general.services.order_service import OrderService
+
+
+def _speed_arg(value: str) -> float:
+    try:
+        number = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("speed must be a number from 0 to 1") from exc
+    try:
+        return BattleSpeed(speed=number).speed
+    except ValidationError as exc:
+        raise argparse.ArgumentTypeError("speed must be a number from 0 to 1") from exc
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Write one order for the Lodi battle script.")
-    parser.add_argument("--unit", type=int, required=True)
+    parser.add_argument("--unit", type=int, default=None)
     parser.add_argument("--x", type=float)
     parser.add_argument("--z", type=float)
     parser.add_argument("--walk", action="store_true", help="Walk. The default is to run.")
@@ -70,6 +83,12 @@ def _parser() -> argparse.ArgumentParser:
         help="Use a special ability. Only --unit is needed.",
     )
     parser.add_argument(
+        "--speed",
+        type=_speed_arg,
+        default=None,
+        help="Battle speed from 0 (pause) to 1 (normal). On its own, writes a speed-only file.",
+    )
+    parser.add_argument(
         "--game-dir",
         default=None,
         help="Napoleon install folder. Defaults to TWLLM_GAME_DIR, else the Steam path.",
@@ -89,10 +108,42 @@ def _toggle(args: argparse.Namespace) -> tuple[ToggleAction, bool] | None:
     return None
 
 
+def _wants_an_order(args: argparse.Namespace, toggle: tuple[ToggleAction, bool] | None) -> bool:
+    return (
+        args.unit is not None
+        or args.x is not None
+        or args.z is not None
+        or args.walk
+        or args.angle is not None
+        or args.width is not None
+        or args.halt
+        or args.release
+        or args.attack is not None
+        or toggle is not None
+        or args.camera
+        or args.ability is not None
+    )
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = _parser()
     args = parser.parse_args(argv)
     toggle = _toggle(args)
+    if args.speed is not None and not _wants_an_order(args, toggle):
+        game_dir = resolve_game_dir(args.game_dir)
+        if not game_dir.is_dir():
+            print(f"Game directory does not exist: {game_dir}", file=sys.stderr)
+            raise SystemExit(2)
+        seq = OrderService(OrdersFileRepository(game_dir / "twllm_orders.txt")).send_speed(
+            args.speed
+        )
+        print(
+            f"Sent speed {seq}: battle speed {format_speed(args.speed)}. "
+            "Lua picks it up within 3 s."
+        )
+        return
+    if args.unit is None:
+        parser.error("--unit is required")
     if args.halt and (args.x is not None or args.z is not None):
         parser.error("--halt cannot be combined with --x or --z")
     if args.attack is not None and (args.x is not None or args.z is not None):
@@ -123,13 +174,14 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(2)
 
     service = OrderService(OrdersFileRepository(game_dir / "twllm_orders.txt"))
+    speed = args.speed
     if args.halt:
-        order = service.send_halt(args.unit)
+        order = service.send_halt(args.unit, speed=speed)
         print(f"Sent order {order.seq}: halted unit {order.unit}. Lua picks it up within 3 s.")
         return
 
     if args.attack is not None:
-        order = service.send_attack(args.unit, args.attack, run=not args.walk)
+        order = service.send_attack(args.unit, args.attack, run=not args.walk, speed=speed)
         pace = "running" if order.run else "walking"
         print(
             f"Sent order {order.seq}: unit {order.unit} attacks enemy unit {order.target}, "
@@ -138,13 +190,13 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     if args.release:
-        order = service.send_release(args.unit)
+        order = service.send_release(args.unit, speed=speed)
         print(f"Sent order {order.seq}: released unit {order.unit}. Lua picks it up within 3 s.")
         return
 
     if toggle is not None:
         action, enabled = toggle
-        order = service.send_toggle(args.unit, action, enabled)
+        order = service.send_toggle(args.unit, action, enabled, speed=speed)
         state = "on" if order.on else "off"
         print(
             f"Sent order {order.seq}: unit {order.unit} {order.action} {state}. "
@@ -153,12 +205,12 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     if args.camera:
-        order = service.send_camera(args.unit)
+        order = service.send_camera(args.unit, speed=speed)
         print(f"Sent order {order.seq}: camera on unit {order.unit}. Lua picks it up within 3 s.")
         return
 
     if args.ability is not None:
-        order = service.send_ability(args.unit, args.ability)
+        order = service.send_ability(args.unit, args.ability, speed=speed)
         print(
             f"Sent order {order.seq}: unit {order.unit} ability={order.name}. "
             "Lua picks it up within 3 s."
@@ -178,6 +230,7 @@ def main(argv: list[str] | None = None) -> None:
         run=not args.walk,
         angle=args.angle,
         width=args.width,
+        speed=speed,
     )
     pace = "running" if order.run else "walking"
     facing = ""

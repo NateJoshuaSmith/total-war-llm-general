@@ -398,6 +398,33 @@ def test_ability_with_another_mode_is_an_error(
     assert not (tmp_path / "twllm_orders.txt").exists()
 
 
+def test_speed_only_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    main(["--speed", "0.5", "--game-dir", str(tmp_path)])
+    fields = _fields(tmp_path / "twllm_orders.txt")
+    assert fields == {"seq": fields["seq"], "speed": "0.5"}
+    assert int(fields["seq"]) > 0
+    assert f"Sent speed {fields['seq']}: battle speed 0.5." in capsys.readouterr().out
+
+
+def test_speed_can_ride_with_an_order(tmp_path: Path) -> None:
+    main(["--unit", "1", "--halt", "--speed", "0", "--game-dir", str(tmp_path)])
+    fields = _fields(tmp_path / "twllm_orders.txt")
+    assert fields["speed"] == "0"
+    assert fields["action"] == "halt"
+    assert fields["unit"] == "1"
+
+
+@pytest.mark.parametrize("speed", ["-0.1", "1.1", "nan", "inf", "nope"])
+def test_bad_speed_is_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], speed: str
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["--speed", speed, "--game-dir", str(tmp_path)])
+    assert caught.value.code == 2
+    assert "speed" in capsys.readouterr().err
+    assert not (tmp_path / "twllm_orders.txt").exists()
+
+
 def test_missing_x_without_release_errors(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

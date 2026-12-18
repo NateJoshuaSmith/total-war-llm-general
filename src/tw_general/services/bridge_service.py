@@ -16,6 +16,7 @@ from tw_general.models.order import (
     ReleaseOrder,
     ToggleOrder,
 )
+from tw_general.repositories.orders_file import format_speed
 from tw_general.repositories.run_files import MetricsRepository, SnapshotRepository
 from tw_general.repositories.state_file import StateFileRepository
 from tw_general.services.order_service import OrderService
@@ -111,17 +112,19 @@ class BridgeService:
             len(decision.orders),
             decision.note,
         )
-        self._send(decision.orders, state)
+        self._send(decision.orders, state, decision.speed)
         self._save_metrics()
 
-    def _send(self, intents: list[OrderIntent], state: BattleState) -> None:
+    def _send(self, intents: list[OrderIntent], state: BattleState, speed: float | None) -> None:
         result = self._validator.validate(state, self._our_alliance, intents)
         for rejection in result.rejected:
             self._count_rejection(rejection)
         if not result.accepted:
+            if speed is not None:
+                self._write_speed(speed)
             return
         try:
-            written = self._orders.send_batch(result.accepted)
+            written = self._orders.send_batch(result.accepted, speed=speed)
         except ValidationError as exc:
             self.metrics.invalid_orders += len(result.accepted)
             self._log.warning("order dropped: %s", exc)
@@ -132,6 +135,18 @@ class BridgeService:
         for index, order in enumerate(written, start=1):
             label = str(order.seq) if len(written) == 1 else f"{order.seq}/{index}"
             self._log.info("order written: seq=%s %s", label, _describe(order))
+        if speed is not None and written:
+            self._log.info(
+                "battle speed written: seq=%s speed=%s", written[0].seq, format_speed(speed)
+            )
+
+    def _write_speed(self, speed: float) -> None:
+        try:
+            seq = self._orders.send_speed(speed)
+        except ValidationError as exc:
+            self._log.warning("speed dropped: %s", exc)
+            return
+        self._log.info("battle speed written: seq=%s speed=%s", seq, format_speed(speed))
 
     def _count_rejection(self, rejection: RejectedOrder) -> None:
         self.metrics.invalid_orders += 1

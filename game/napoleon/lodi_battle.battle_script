@@ -4,6 +4,8 @@
 -- to attack, switches fire at will, skirmish or melee, uses a special
 -- ability, points the camera at it, or hands it back to the game's AI.
 -- A file can carry several of those as o= lines under the one seq.
+-- An optional speed= line (0 to 1) slows or pauses the battle. It may be
+-- the only line besides seq and end.
 -- Every tick rewrites twllm_state.txt.
 -- TWLLM_TEST loads the parser and returns before the game, the log, or any
 -- other file is touched.
@@ -217,12 +219,14 @@ end
 
 -- The old callers read unit, x, run and the rest on the return value.
 -- Those fields sit on the batch as well as on orders[1].
-local function single_batch(order)
+local function single_batch(order, speed, speed_text)
   return {
     seq = order.seq,
     seq_text = order.seq_text,
     orders = { order },
     skipped = {},
+    speed = speed,
+    speed_text = speed_text,
     unit = order.unit,
     action = order.action,
     x = order.x,
@@ -236,7 +240,30 @@ local function single_batch(order)
   }
 end
 
-local function parse_batch(values, payloads)
+-- Absent speed is fine. Empty, NaN, infinity, or outside 0..1 rejects the file.
+local function parse_speed_value(raw)
+  if raw == nil then return nil, nil end
+  if trim(raw) == "" then return nil, "missing speed" end
+  local n = finite_number(trim(raw))
+  if n == nil or n < 0 or n > 1 then return nil, "bad speed" end
+  return n, nil
+end
+
+local function speed_only_batch(values, speed, speed_text)
+  if values.seq == nil then return nil, "missing seq" end
+  local seq = finite_number(values.seq)
+  if seq == nil or seq % 1 ~= 0 or seq < 1 then return nil, "bad seq" end
+  return {
+    seq = seq,
+    seq_text = trim(values.seq),
+    orders = {},
+    skipped = {},
+    speed = speed,
+    speed_text = speed_text,
+  }
+end
+
+local function parse_batch(values, payloads, speed, speed_text)
   if values.seq == nil then return nil, "missing seq" end
   local seq = finite_number(values.seq)
   if seq == nil or seq % 1 ~= 0 or seq < 1 then return nil, "bad seq" end
@@ -264,6 +291,8 @@ local function parse_batch(values, payloads)
     seq_text = trim(values.seq),
     orders = orders,
     skipped = skipped,
+    speed = speed,
+    speed_text = speed_text,
   }
 end
 
@@ -288,15 +317,25 @@ function twllm_parse_orders(text)
     end
   end
 
+  local speed, speed_reason = parse_speed_value(values.speed)
+  if speed_reason ~= nil then return nil, speed_reason end
+  local speed_text = nil
+  if values.speed ~= nil then speed_text = trim(values.speed) end
+
   if #payloads > 0 then
     if saw_order_key then return nil, "mixed formats" end
     if #payloads > MAX_ORDERS then return nil, "too many orders" end
-    return parse_batch(values, payloads)
+    return parse_batch(values, payloads, speed, speed_text)
+  end
+
+  -- seq, speed and end, with no order keys: change the speed and nothing else.
+  if not saw_order_key and speed ~= nil then
+    return speed_only_batch(values, speed, speed_text)
   end
 
   local order, reason = parse_order_values(values)
   if order == nil then return nil, reason end
-  return single_batch(order)
+  return single_batch(order, speed, speed_text)
 end
 
 local function call_failed(value)
@@ -588,6 +627,22 @@ local function apply_one(order)
   finish_unless_skipped(order, ok, err)
 end
 
+-- Once per new seq, before the orders. A missing or throwing call is logged
+-- and does not stop the orders in the same file.
+local function apply_speed(batch)
+  if batch.speed == nil then return end
+  local ok, err = pcall(function()
+    local change = battle.modify_battle_speed
+    if change == nil then error("modify_battle_speed is missing", 0) end
+    change(battle, batch.speed)
+  end)
+  if ok then
+    log("battle speed=" .. batch.speed_text .. " applied")
+  else
+    log("battle speed=" .. batch.speed_text .. " FAILED: " .. tostring(err))
+  end
+end
+
 local function apply_order()
   local text = read_orders()
   if text == nil then return end
@@ -602,6 +657,7 @@ local function apply_order()
   if batch.seq_text == last_seq_text then return end
   -- Set first so a bad order, including an out-of-range unit, is not retried.
   last_seq_text = batch.seq_text
+  apply_speed(batch)
   for _, skipped in ipairs(batch.skipped) do
     log("order seq=" .. batch.seq_text .. "/" .. skipped.n
       .. " rejected: " .. tostring(skipped.reason))

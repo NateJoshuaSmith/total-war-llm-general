@@ -39,13 +39,19 @@ class _States:
 class _Orders:
     def __init__(self) -> None:
         self.orders: list[MoveOrder | HaltOrder] = []
+        self.order_speeds: list[float | None] = []
         self.batches: list[tuple[int, list]] = []
+        self.speeds: list[tuple[int, float]] = []
 
-    def write(self, order: MoveOrder | HaltOrder) -> None:
+    def write(self, order: MoveOrder | HaltOrder, speed: float | None = None) -> None:
         self.orders.append(order)
+        self.order_speeds.append(speed)
 
-    def write_batch(self, seq: int, orders: list) -> None:
+    def write_batch(self, seq: int, orders: list, speed: float | None = None) -> None:
         self.batches.append((seq, list(orders)))
+
+    def write_speed(self, seq: int, speed: float) -> None:
+        self.speeds.append((seq, speed))
 
 
 class _FixedDecider:
@@ -107,6 +113,26 @@ def test_valid_order_is_written(tmp_path: Path) -> None:
     assert service.metrics.first_order_seq == "1000"
     assert MetricsRepository(tmp_path / "metrics.json").read() == service.metrics
     assert len(list((tmp_path / "snapshots").iterdir())) == 1
+
+
+def test_speed_only_is_written_and_is_not_an_order() -> None:
+    decider = _FixedDecider(Decision(speed=0.5))
+    service, orders = _service(_States(STATE), decider)
+    service.tick()
+    assert orders.orders == []
+    assert orders.speeds == [(1000, 0.5)]
+    assert service.metrics.orders_sent == 0
+    assert service.metrics.first_order_seq is None
+
+
+def test_speed_is_written_with_the_order() -> None:
+    # The fixture's first army is units 1, 3 and 7. Unit 2 is not one of ours.
+    decider = _FixedDecider(Decision(orders=[HaltIntent(unit=7)], speed=0))
+    service, orders = _service(_States(STATE), decider)
+    service.tick()
+    assert orders.orders == [HaltOrder(seq=1000, unit=7)]
+    assert orders.order_speeds == [0]
+    assert service.metrics.orders_sent == 1
 
 
 def test_halt_order_is_written() -> None:

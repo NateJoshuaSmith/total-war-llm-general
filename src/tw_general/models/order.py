@@ -89,3 +89,11 @@ class AbilityOrder(BaseModel):
 Order = (
     MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder | CameraOrder | AbilityOrder
 )
+
+
+class BattleSpeed(BaseModel):
+    """Battle clock. 1 is normal, 0 is a pause if the game allows it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    speed: float = Field(ge=0, le=1, allow_inf_nan=False)
