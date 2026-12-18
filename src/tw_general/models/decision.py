@@ -33,6 +33,17 @@ class HaltIntent(BaseModel):
     unit: int = Field(ge=1)
 
 
+class AttackIntent(BaseModel):
+    """Attack one enemy unit. target is the enemy army's unit index (a1.1.N in the report)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: Literal["attack"] = "attack"
+    unit: int = Field(ge=1)
+    target: int = Field(ge=1)
+    run: bool = True
+
+
 def _action_of(value: Any) -> str:
     if isinstance(value, dict):
         return str(value.get("action", "move"))
@@ -44,7 +55,8 @@ def _action_of(value: Any) -> str:
 OrderIntent = Annotated[
     Annotated[MoveIntent, Tag("move")]
     | Annotated[ReleaseIntent, Tag("release")]
-    | Annotated[HaltIntent, Tag("halt")],
+    | Annotated[HaltIntent, Tag("halt")]
+    | Annotated[AttackIntent, Tag("attack")],
     Discriminator(_action_of),
 ]
 

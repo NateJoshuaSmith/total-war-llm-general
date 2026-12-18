@@ -146,7 +146,7 @@ Steps run in order, at most one order per bridge tick (about 3 s):
 
 | Step | Does |
 | --- | --- |
-| `{"order": {...}}` | Sends one order. `unit` is our army's index, as in `send_order`. `action` is `move` (the default), `release` or `halt`; each new Phase 2 order adds its own. |
+| `{"order": {...}}` | Sends one order. `unit` is our army's index, as in `send_order`. `action` is `move` (the default), `release`, `halt` or `attack` (`target`, `run`); each new Phase 2 order adds its own. |
 | `{"wait": seconds}` | Waits, measured in bridge ticks, so to within about 3 s. |
 | `{"mark": "name"}` | Remembers the current state. `start` is set automatically to the first state. |
 | `{"screenshot": "label"}` | Saves `screenshots/label.png` (the whole screen, using Windows' own screen copy). A failed screenshot doesn't fail the run. The game camera looks at the player's army, so our units are small in the picture. |

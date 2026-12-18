@@ -1,0 +1,12 @@
+{
+  "name": "attack_unit",
+  "battle": "test1",
+  "description": "Our infantry unit 3 attacks French line infantry unit 4, about 750 m away: the gap shrinks by 100 m within 60 s, and the French unit later loses men.",
+  "steps": [
+    {"order": {"action": "attack", "unit": 3, "target": 4, "run": true}},
+    {"check": "closer", "unit": "a2.1.3", "to": "a1.1.4", "since": "start", "min_m": 100, "within_s": 60},
+    {"check": "men", "unit": "a1.1.4", "since": "start", "expect": "dropped", "within_s": 240},
+    {"screenshot": "fighting"},
+    {"order": {"action": "release", "unit": 3}}
+  ]
+}

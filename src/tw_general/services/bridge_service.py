@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from tw_general.models.battle_state import BattleState
 from tw_general.models.decision import (
+    AttackIntent,
     BridgeMetrics,
     Decision,
     HaltIntent,
@@ -14,7 +15,7 @@ from tw_general.models.decision import (
     OrderIntent,
     ReleaseIntent,
 )
-from tw_general.models.order import HaltOrder, MoveOrder, ReleaseOrder
+from tw_general.models.order import AttackOrder, HaltOrder, MoveOrder, ReleaseOrder
 from tw_general.repositories.run_files import MetricsRepository, SnapshotRepository
 from tw_general.repositories.state_file import StateFileRepository
 from tw_general.services.order_service import OrderService
@@ -82,6 +83,8 @@ class BridgeService:
             return
         self.metrics.states_read += 1
         ours = [u for u in state.units if u.alliance == self._our_alliance]
+        # Attack targets index the enemy's first army, as Lua does.
+        theirs = [u for u in state.units if u.alliance != self._our_alliance and u.army == 1]
         self._log.info(
             "state read: tick=%d units=%d ours=%d skipped_lines=%d last_seq=%s",
             state.tick,
@@ -108,16 +111,24 @@ class BridgeService:
             len(decision.orders),
             decision.note,
         )
-        self._send(decision.orders, len(ours))
+        self._send(decision.orders, len(ours), len(theirs))
         self._save_metrics()
 
-    def _send(self, intents: list[OrderIntent], our_unit_count: int) -> None:
+    def _send(self, intents: list[OrderIntent], our_unit_count: int, their_unit_count: int) -> None:
         valid = []
         for intent in intents:
             if intent.unit > our_unit_count:
                 self.metrics.invalid_orders += 1
                 self._log.warning(
                     "order dropped: unit %d out of range (%d units)", intent.unit, our_unit_count
+                )
+                continue
+            if isinstance(intent, AttackIntent) and intent.target > their_unit_count:
+                self.metrics.invalid_orders += 1
+                self._log.warning(
+                    "order dropped: target %d out of range (%d enemy units)",
+                    intent.target,
+                    their_unit_count,
                 )
                 continue
             valid.append(intent)
@@ -139,11 +150,13 @@ class BridgeService:
             self.metrics.first_order_seq = str(order.seq)
         self._log.info("order written: seq=%d %s", order.seq, _describe(order))
 
-    def _write(self, intent: OrderIntent) -> MoveOrder | ReleaseOrder | HaltOrder:
+    def _write(self, intent: OrderIntent) -> MoveOrder | ReleaseOrder | HaltOrder | AttackOrder:
         if isinstance(intent, ReleaseIntent):
             return self._orders.send_release(intent.unit)
         if isinstance(intent, HaltIntent):
             return self._orders.send_halt(intent.unit)
+        if isinstance(intent, AttackIntent):
+            return self._orders.send_attack(intent.unit, intent.target, run=intent.run)
         if isinstance(intent, MoveIntent):
             return self._orders.send_move(intent.unit, intent.x, intent.z, run=intent.run)
         raise TypeError(f"no writer for order {intent!r}")
@@ -153,9 +166,11 @@ class BridgeService:
             self._metrics_file.write(self.metrics)
 
 
-def _describe(order: MoveOrder | ReleaseOrder | HaltOrder) -> str:
+def _describe(order: MoveOrder | ReleaseOrder | HaltOrder | AttackOrder) -> str:
     if isinstance(order, ReleaseOrder):
         return f"release unit {order.unit}"
     if isinstance(order, HaltOrder):
         return f"halt unit {order.unit}"
+    if isinstance(order, AttackOrder):
+        return f"unit {order.unit} attacks enemy {order.target} run={order.run}"
     return f"unit {order.unit} -> ({order.x:.1f}, {order.z:.1f}) run={order.run}"
