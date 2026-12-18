@@ -46,6 +46,28 @@ A `move` with both `angle` and `width` calls `controller:goto_location_angle_wid
 
 `ability` needs `seq`, `unit` and `name`. Lua calls `controller:perform_special_ability(name)` and logs `order seq=... unit N ability=square_formation`. Python only writes the five names above. Lua does not keep that list: it accepts any name made of letters and underscores, and rejects a space or a missing name.
 
+### Several orders in one file
+
+A file with no `o=` lines is one order, in the format above. `send_order` and a scenario `order` step still write that.
+
+A file with `o=` lines is one batch. One `seq` for the whole file, then up to 30 `o=` lines, then `end`. Each `o=` line is one order: the same keys as above, joined with `;`. `seq` is not repeated on the line. `action` may be left out and means `move`. Numbers are written the same way as in a single order (`60.0`, not `60`).
+
+```
+seq=1793507896188
+o=action=move;unit=3;x=60.0;z=0.0;run=1
+o=action=fire_at_will;unit=2;on=0
+o=action=attack;unit=5;target=4;run=1
+end
+```
+
+A bad `o=` line does not reject the file. Lua skips it, logs `order seq=<seq>/<n> rejected: <reason>` once (`n` is that line's place in the file, starting at 1), and runs the others. Each order is applied in its own pcall, so one failure does not stop the rest. Batch log lines name the order `order seq=<seq>/<n> ...`. A single-order file keeps `order seq=<seq> ...`.
+
+`last_seq` in the state file is the batch `seq`. The deploy baseline uses that same `seq` and does not act on the file.
+
+A file with `o=` lines and also a single-order key at the top (`unit`, `action`, `x`, `z`, `run`, `target`, `on`, `name`, `angle`, `width`) is rejected: `orders rejected: mixed formats`. More than 30 `o=` lines is rejected: `orders rejected: too many orders`. Unknown top-level keys are ignored (`plan=` and `speed=` come later). The file must still fit in 4096 bytes.
+
+Python writes a batch with the same temp-file rename as one order. One valid order is still written in the single-order format. Two or more go out as `o=` lines under one `seq`.
+
 ### `twllm_state.txt`
 
 ```
@@ -116,7 +138,7 @@ The report stays small, aiming for under 2,000 tokens for a 40-unit battle, beca
 Commands (run from the repo with the venv's Python):
 
 - `python -m tw_general.controllers.deploy --battle test1`: writes the battle XML and `game/napoleon/lodi_battle.battle_script` into `<game>\data\twllm_battles\test1\`. Before overwriting a file the first time, it copies it to `<game>\twllm_backups\<same path>`.
-- `python -m tw_general.controllers.bridge --run-dir <folder>`: the bridge loop. Every 0.5 s it reads `twllm_state.txt`; on a new state it saves a snapshot, builds the report, asks the decider, drops orders for units we don't have, and writes one order. It stops when `<folder>\stop` exists. Decider today: `scripted` (moves our unit 1 halfway to the map centre once; no API call).
+- `python -m tw_general.controllers.bridge --run-dir <folder>`: the bridge loop. Every 0.5 s it reads `twllm_state.txt`; on a new state it saves a snapshot, builds the report, asks the decider, drops orders for units we don't have, and writes every valid order in one file. One order keeps the single-order format; several are `o=` lines under one `seq`. It stops when `<folder>\stop` exists. Decider today: `scripted` (moves our unit 1 halfway to the map centre once; no API call).
 - `python -m tw_general.controllers.test_run --battle test1`: the smoke test. It refuses to start if Napoleon is already running.
 
 ### Smoke test steps
@@ -136,7 +158,7 @@ It fails fast when Napoleon.exe or the bridge exits, a Lua line contains `tick E
 
 ### Scenarios (#46)
 
-`test_run --scenario NAME` runs `eval/scenarios/NAME.json` instead of the one-order smoke test. The bridge plays the scenario's steps with a `scenario` decider, writes progress to `scenario.json` in the run folder after every state, and the run passes when every step has passed **and** Lua has logged `applied` for every order the bridge sent. Any `FAILED` order line fails the run.
+`test_run --scenario NAME` runs `eval/scenarios/NAME.json` instead of the one-order smoke test. The bridge plays the scenario's steps with a `scenario` decider, writes progress to `scenario.json` in the run folder after every state, and the run passes when every step has passed **and** Lua has logged `applied` for every order the bridge sent. Any `FAILED` order line, or an `order seq=... rejected:` line, fails the run. A batch order's id is `seq/n` (the `o=` line number); a single order's id is still `seq`.
 
 ```json
 {
@@ -152,11 +174,12 @@ It fails fast when Napoleon.exe or the bridge exits, a Lua line contains `tick E
 }
 ```
 
-Steps run in order, at most one order per bridge tick (about 3 s):
+Steps run in order. An `order` step is one order per bridge tick (about 3 s), still written as a single-order file. An `orders` step sends its whole list in that tick, as one batch.
 
 | Step | Does |
 | --- | --- |
 | `{"order": {...}}` | Sends one order. `unit` is our army's index, as in `send_order`. `action` is `move` (the default; optional `angle` in degrees and `width` in metres, both or neither), `release`, `halt`, `attack` (`target`, `run`), `fire_at_will`, `skirmish` or `melee` (`on` true or false), `camera`, or `ability` (`name` one of `square_formation`, `fire_and_advance`, `wedge_formation`, `unlimber`, `rally`); each new Phase 2 order adds its own. |
+| `{"orders": [ {...}, {...} ]}` | Sends every order in the list as one batch, in one tick. Each item is the same as an `order` step. |
 | `{"wait": seconds}` | Waits, measured in bridge ticks, so to within about 3 s. |
 | `{"mark": "name"}` | Remembers the current state. `start` is set automatically to the first state. |
 | `{"screenshot": "label"}` | Saves `screenshots/label.png` (the whole screen, using Windows' own screen copy). A failed screenshot doesn't fail the run. Send a `camera` order first to look at one of our units up close. Otherwise the game camera stays on the player's army and our units are small in the picture. |

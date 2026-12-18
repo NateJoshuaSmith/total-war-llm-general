@@ -18,6 +18,7 @@ from tw_general.models.scenario import (
     CountCheck,
     FacingCheck,
     MovedCheck,
+    OrdersStep,
     Scenario,
     ScenarioProgress,
     parse_unit_id,
@@ -182,6 +183,44 @@ def test_one_order_per_tick_then_check_passes_later() -> None:
     clock.now = 6
     decider.decide(_state(3, (0, -330)), "")
     assert saved[-1].status == "passed"
+
+
+def test_orders_step_sends_the_whole_batch_in_one_tick() -> None:
+    clock = _Clock()
+    decider, saved = _decider(
+        [
+            {
+                "orders": [
+                    {"action": "move", "unit": 3, "x": -120, "z": -280, "run": True},
+                    {"action": "move", "unit": 6, "x": 120, "z": -280, "run": True},
+                    {"action": "fire_at_will", "unit": 5, "on": False},
+                ]
+            },
+            {"check": "moved", "unit": "a2.1.3", "min_m": 10, "within_s": 45},
+        ],
+        clock,
+    )
+    decision = decider.decide(_state(1, (0, -360)), "")
+    assert decision.orders == [
+        MoveIntent(unit=3, x=-120, z=-280, run=True),
+        MoveIntent(unit=6, x=120, z=-280, run=True),
+        ToggleIntent(action="fire_at_will", unit=5, on=False),
+    ]
+    assert saved[-1].status == "running"
+    assert saved[-1].step == 1
+
+
+def test_multi_order_scenario_moves_two_units_and_holds_fire() -> None:
+    scenario = ScenarioRepository(SCENARIOS).read("multi_order")
+    assert scenario.battle == "test1"
+    step = scenario.steps[0]
+    assert isinstance(step, OrdersStep)
+    assert step.orders == [
+        MoveIntent(unit=3, x=-120.0, z=-280.0, run=True),
+        MoveIntent(unit=6, x=120.0, z=-280.0, run=True),
+        ToggleIntent(action="fire_at_will", unit=5, on=False),
+    ]
+    assert [s.unit for s in scenario.steps[1:]] == ["a2.1.3", "a2.1.6"]
 
 
 def test_halt_step_sends_a_halt() -> None:

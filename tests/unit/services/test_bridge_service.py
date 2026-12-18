@@ -38,10 +38,14 @@ class _States:
 
 class _Orders:
     def __init__(self) -> None:
-        self.orders: list[MoveOrder] = []
+        self.orders: list[MoveOrder | HaltOrder] = []
+        self.batches: list[tuple[int, list]] = []
 
-    def write(self, order: MoveOrder) -> None:
+    def write(self, order: MoveOrder | HaltOrder) -> None:
         self.orders.append(order)
+
+    def write_batch(self, seq: int, orders: list) -> None:
+        self.batches.append((seq, list(orders)))
 
 
 class _FixedDecider:
@@ -171,12 +175,38 @@ def test_attack_on_a_missing_enemy_unit_is_dropped_and_counted() -> None:
     assert service.metrics.invalid_orders == 1
 
 
-def test_only_the_first_of_several_orders_is_sent() -> None:
-    intents = [MoveIntent(unit=1, x=1.0, z=1.0), MoveIntent(unit=1, x=2.0, z=2.0)]
+def test_every_valid_order_goes_out_in_one_batch() -> None:
+    intents = [
+        MoveIntent(unit=1, x=1.0, z=1.0),
+        MoveIntent(unit=99, x=0.0, z=0.0),
+        HaltIntent(unit=2),
+    ]
     service, orders = _service(_States(STATE), _FixedDecider(Decision(orders=intents)))
     service.tick()
-    assert [o.x for o in orders.orders] == [1.0]
-    assert service.metrics.dropped_orders == 1
+    assert orders.orders == []
+    assert orders.batches == [
+        (
+            1000,
+            [
+                MoveOrder(seq=1000, unit=1, x=1.0, z=1.0, run=True),
+                HaltOrder(seq=1000, unit=2),
+            ],
+        )
+    ]
+    assert service.metrics.orders_sent == 2
+    assert service.metrics.invalid_orders == 1
+    assert service.metrics.dropped_orders == 0
+    assert service.metrics.first_order_seq == "1000"
+
+
+def test_one_valid_order_stays_a_single_write() -> None:
+    intents = [MoveIntent(unit=99, x=0.0, z=0.0), MoveIntent(unit=1, x=5.0, z=-7.0)]
+    service, orders = _service(_States(STATE), _FixedDecider(Decision(orders=intents)))
+    service.tick()
+    assert orders.batches == []
+    assert orders.orders == [MoveOrder(seq=1000, unit=1, x=5.0, z=-7.0, run=True)]
+    assert service.metrics.orders_sent == 1
+    assert service.metrics.invalid_orders == 1
 
 
 def test_decider_crash_is_logged_not_raised(tmp_path: Path) -> None:

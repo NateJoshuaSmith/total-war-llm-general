@@ -10,6 +10,7 @@ from tw_general.models.scenario import (
     FacingCheck,
     MarkStep,
     MovedCheck,
+    OrdersStep,
     OrderStep,
     Scenario,
     ScenarioProgress,
@@ -25,7 +26,8 @@ class ScenarioDecider:
 
     Called once per new state (every ~3 s). It runs steps in order until one has to
     wait for a later state: a wait, a check that isn't true yet, or a second order
-    (the orders file holds one order per tick). Progress goes to `save` every call.
+    step. An orders step sends its whole list in this tick. Progress goes to `save`
+    every call.
     """
 
     def __init__(
@@ -75,9 +77,14 @@ class ScenarioDecider:
                 path = self._screenshot(step.screenshot)
                 detail = str(path) if path else "screenshot failed (not a scenario failure)"
                 self._done("screenshot", True, detail)
+            elif isinstance(step, OrdersStep):
+                if orders:
+                    return orders  # one batch per tick
+                orders.extend(step.orders)
+                self._done("orders", True, f"sent {len(step.orders)} orders")
             elif isinstance(step, OrderStep):
                 if orders:
-                    return orders  # one order per tick
+                    return orders  # one order step per tick, so Phase 2 files stay one order
                 orders.append(step.order)
                 self._done("order", True, f"sent {step.order!r}")
             else:

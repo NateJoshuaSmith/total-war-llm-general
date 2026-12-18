@@ -234,6 +234,58 @@ def test_any_failed_order_fails_a_scenario_run() -> None:
     assert "FAILED" in (result.error or "")
 
 
+def test_a_rejected_batch_line_fails_a_scenario_run() -> None:
+    clock = _Clock()
+    progress = ScenarioProgress(name="s")
+    lines = [*_STARTED, "order seq=9/2 rejected: bad x"]
+    result = _scenario_service(lines, progress, BridgeMetrics(), clock).run()
+    assert "rejected" in (result.error or "")
+
+
+def test_scenario_counts_batch_applied_lines() -> None:
+    clock = _Clock()
+    progress = ScenarioProgress(name="s", status="passed")
+    metrics = BridgeMetrics(orders_sent=2)
+    lines = [*_STARTED, "order seq=9/1 applied", "order seq=9/2 applied"]
+    result = _scenario_service(lines, progress, metrics, clock).run()
+    assert result.passed
+    assert result.step == "scenario_passed"
+
+
+def test_batch_ids_still_count_as_the_order_applied() -> None:
+    clock = _Clock()
+    game = _Game()
+    world = _ScriptedWorld(clock, game)
+    world.timeline = [
+        (5, "lodi battle script loaded"),
+        (6, "phase: Deployment"),
+        (None, "phase: Deployed"),
+        (None, "tick 1 state written (13 units)"),
+        (None, "order seq=55/1 read: move unit 1"),
+        (None, "order seq=55/1 unit 1 at (0.0, -366.0) -> (0.0, -183.0) run=true"),
+        (None, "order seq=55/1 applied"),
+    ]
+    result = _service(game, world, clock).run()
+    assert result.passed, result.error
+    assert result.step == "unit_moved"
+
+
+def test_a_failed_batch_line_fails_the_smoke_test() -> None:
+    clock = _Clock()
+    game = _Game()
+    world = _ScriptedWorld(clock, game)
+    world.timeline = [
+        (5, "lodi battle script loaded"),
+        (6, "phase: Deployment"),
+        (None, "phase: Deployed"),
+        (None, "tick 1 state written (13 units)"),
+        (None, "order seq=55/2 FAILED: boom"),
+    ]
+    result = _service(game, world, clock).run()
+    assert not result.passed
+    assert "FAILED" in (result.error or "")
+
+
 class _RelaunchingGame(_Game):
     """Napoleon.exe vanishes once at t=3 s and comes back under a new ID at t=5 s."""
 

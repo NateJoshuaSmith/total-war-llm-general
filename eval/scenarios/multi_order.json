@@ -1,0 +1,16 @@
+{
+  "name": "multi_order",
+  "battle": "test1",
+  "description": "One batch tells two units to run 80 m north (unit 3 from z=-360 to z=-280, unit 6 the same) and turns fire at will off on unit 5. Both movers must cover at least 10 m within 45 s.",
+  "steps": [
+    {
+      "orders": [
+        {"action": "move", "unit": 3, "x": -120, "z": -280, "run": true},
+        {"action": "move", "unit": 6, "x": 120, "z": -280, "run": true},
+        {"action": "fire_at_will", "unit": 5, "on": false}
+      ]
+    },
+    {"check": "moved", "unit": "a2.1.3", "since": "start", "min_m": 10, "within_s": 45},
+    {"check": "moved", "unit": "a2.1.6", "since": "start", "min_m": 10, "within_s": 45}
+  ]
+}

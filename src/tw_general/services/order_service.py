@@ -1,6 +1,16 @@
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
+from tw_general.models.decision import (
+    AbilityIntent,
+    AttackIntent,
+    CameraIntent,
+    HaltIntent,
+    MoveIntent,
+    OrderIntent,
+    ReleaseIntent,
+    ToggleIntent,
+)
 from tw_general.models.order import (
     AbilityName,
     AbilityOrder,
@@ -8,6 +18,7 @@ from tw_general.models.order import (
     CameraOrder,
     HaltOrder,
     MoveOrder,
+    Order,
     ReleaseOrder,
     ToggleAction,
     ToggleOrder,
@@ -17,6 +28,32 @@ from tw_general.repositories.orders_file import OrdersFileRepository
 
 def _now_ms() -> int:
     return time.time_ns() // 1_000_000
+
+
+def _order_for(intent: OrderIntent, seq: int) -> Order:
+    if isinstance(intent, ReleaseIntent):
+        return ReleaseOrder(seq=seq, unit=intent.unit)
+    if isinstance(intent, HaltIntent):
+        return HaltOrder(seq=seq, unit=intent.unit)
+    if isinstance(intent, AttackIntent):
+        return AttackOrder(seq=seq, unit=intent.unit, target=intent.target, run=intent.run)
+    if isinstance(intent, ToggleIntent):
+        return ToggleOrder(seq=seq, unit=intent.unit, action=intent.action, on=intent.on)
+    if isinstance(intent, CameraIntent):
+        return CameraOrder(seq=seq, unit=intent.unit)
+    if isinstance(intent, AbilityIntent):
+        return AbilityOrder(seq=seq, unit=intent.unit, name=intent.name)
+    if isinstance(intent, MoveIntent):
+        return MoveOrder(
+            seq=seq,
+            unit=intent.unit,
+            x=intent.x,
+            z=intent.z,
+            run=intent.run,
+            angle=intent.angle,
+            width=intent.width,
+        )
+    raise TypeError(f"no writer for order {intent!r}")
 
 
 class OrderService:
@@ -85,3 +122,16 @@ class OrderService:
         self._repository.write(order)
         self._last_seq = seq
         return order
+
+    def send_batch(self, intents: Sequence[OrderIntent]) -> list[Order]:
+        """One seq for the whole list. One order keeps today's file; several are o= lines."""
+        if not intents:
+            return []
+        seq = max(self._clock(), self._last_seq + 1)
+        orders = [_order_for(intent, seq) for intent in intents]
+        if len(orders) == 1:
+            self._repository.write(orders[0])
+        else:
+            self._repository.write_batch(seq, orders)
+        self._last_seq = seq
+        return orders

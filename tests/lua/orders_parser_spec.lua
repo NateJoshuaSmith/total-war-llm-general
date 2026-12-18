@@ -437,6 +437,125 @@ describe("twllm_parse_orders", function()
       "missing name",
       assert_rejected("seq=8\nunit=3\naction=ability\nend\n"))
   end)
+
+  it("a single-order file is a batch of one", function()
+    local batch, reason = twllm_parse_orders(fixture)
+    assert.is_nil(reason)
+    assert.are.equal(1, #batch.orders)
+    assert.are.equal(0, #batch.skipped)
+    assert.are.equal(batch.unit, batch.orders[1].unit)
+    assert.are.equal(batch.action, batch.orders[1].action)
+    assert.are.equal(batch.seq_text, batch.orders[1].seq_text)
+    assert.is_nil(batch.orders[1].line_id)
+  end)
+
+  it("parses a batch of 3", function()
+    local text = table.concat({
+      "seq=1793507896188",
+      "o=action=move;unit=3;x=60;z=0;run=1",
+      "o=action=fire_at_will;unit=2;on=0",
+      "o=action=attack;unit=5;target=4;run=1",
+      "end",
+    }, "\n") .. "\n"
+    local batch, reason = twllm_parse_orders(text)
+    assert.is_nil(reason)
+    assert.are.equal("1793507896188", batch.seq_text)
+    assert.are.equal(0, #batch.skipped)
+    assert.are.equal(3, #batch.orders)
+    assert.is_nil(batch.unit)
+
+    local move = batch.orders[1]
+    assert.are.equal("move", move.action)
+    assert.are.equal("1793507896188/1", move.line_id)
+    assert.are.equal(3, move.unit)
+    assert.are.equal(60, move.x)
+    assert.are.equal(0, move.z)
+    assert.is_true(move.run)
+
+    local hold = batch.orders[2]
+    assert.are.equal("fire_at_will", hold.action)
+    assert.are.equal("1793507896188/2", hold.line_id)
+    assert.are.equal(2, hold.unit)
+    assert.is_false(hold.on)
+    assert.are.equal("boolean", type(hold.on))
+
+    local attack = batch.orders[3]
+    assert.are.equal("attack", attack.action)
+    assert.are.equal("1793507896188/3", attack.line_id)
+    assert.are.equal(5, attack.unit)
+    assert.are.equal(4, attack.target)
+    assert.is_true(attack.run)
+  end)
+
+  it("treats a missing action on an o= line as a move", function()
+    local batch, reason = twllm_parse_orders(
+      "seq=4\no=unit=4;x=10;z=-5;run=0\nend\n")
+    assert.is_nil(reason)
+    assert.are.equal("move", batch.orders[1].action)
+    assert.are.equal(4, batch.orders[1].unit)
+    assert.are.equal(10, batch.orders[1].x)
+    assert.are.equal(-5, batch.orders[1].z)
+    assert.is_false(batch.orders[1].run)
+  end)
+
+  it("ignores an unknown top-level key on a batch", function()
+    local batch, reason = twllm_parse_orders(
+      "seq=4\nplan=advance\no=action=halt;unit=2\nend\n")
+    assert.is_nil(reason)
+    assert.are.equal(1, #batch.orders)
+    assert.are.equal("halt", batch.orders[1].action)
+    assert.are.equal(2, batch.orders[1].unit)
+    assert.are.equal("4/1", batch.orders[1].line_id)
+  end)
+
+  it("skips a bad middle line and parses the others", function()
+    local text = table.concat({
+      "seq=9",
+      "o=action=move;unit=1;x=1;z=2;run=1",
+      "o=action=move;unit=2;x=abc;z=1;run=1",
+      "o=action=halt;unit=3",
+      "end",
+    }, "\n") .. "\n"
+    local batch, reason = twllm_parse_orders(text)
+    assert.is_nil(reason)
+    assert.are.equal(1, #batch.skipped)
+    assert.are.equal(2, batch.skipped[1].n)
+    assert.are.equal("bad x", batch.skipped[1].reason)
+    assert.are.equal(2, #batch.orders)
+    assert.are.equal("move", batch.orders[1].action)
+    assert.are.equal(1, batch.orders[1].unit)
+    assert.are.equal("9/1", batch.orders[1].line_id)
+    assert.are.equal("halt", batch.orders[2].action)
+    assert.are.equal(3, batch.orders[2].unit)
+    assert.are.equal("9/3", batch.orders[2].line_id)
+  end)
+
+  it("rejects a file that mixes both formats", function()
+    assert.are.equal(
+      "mixed formats",
+      assert_rejected("seq=1\nunit=3\no=action=halt;unit=1\nend\n"))
+    assert.are.equal(
+      "mixed formats",
+      assert_rejected("seq=1\naction=move\no=unit=1;x=0;z=0;run=1\nend\n"))
+  end)
+
+  it("rejects 31 o= lines and accepts 30", function()
+    local function batch_text(count)
+      local lines = { "seq=1" }
+      for _ = 1, count do
+        lines[#lines + 1] = "o=action=halt;unit=1"
+      end
+      lines[#lines + 1] = "end"
+      return table.concat(lines, "\n") .. "\n"
+    end
+    local ok_batch, ok_reason = twllm_parse_orders(batch_text(30))
+    assert.is_nil(ok_reason)
+    assert.are.equal(30, #ok_batch.orders)
+    assert.are.equal(0, #ok_batch.skipped)
+    assert.are.equal("1/1", ok_batch.orders[1].line_id)
+    assert.are.equal("1/30", ok_batch.orders[30].line_id)
+    assert.are.equal("too many orders", assert_rejected(batch_text(31)))
+  end)
 end)
 
 describe("order dispatch", function()
@@ -1149,6 +1268,61 @@ describe("order tick", function()
       assert.is_nil(text:find("FAILED", 1, true))
       assert.are.equal(1, state_writes)
     end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("a bad o= line is logged once and the next order still runs", function()
+    orders_text = table.concat({
+      "seq=21",
+      "o=action=move;unit=1;x=abc;z=0;run=1",
+      "o=action=fire_at_will;unit=1;on=1",
+      "end",
+    }, "\n") .. "\n"
+    install()
+    local ok, err = pcall(function()
+      twllm_tick()
+      assert.are.same({ "add_units", "take_control", "fire_at_will" }, calls)
+      assert.is_true(seen.on)
+      local text = lines_text()
+      assert.is_truthy(text:find("order seq=21/1 rejected: bad x", 1, true))
+      assert.is_truthy(text:find("order seq=21/2 applied", 1, true))
+      assert.is_nil(text:find("orders rejected", 1, true))
+      assert.is_nil(text:find("tick ERR", 1, true))
+      twllm_test_clear_lines()
+      twllm_tick()
+      local again = lines_text()
+      assert.is_nil(again:find("rejected", 1, true))
+      assert.is_nil(again:find("applied", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("one throwing order does not stop the next order in the batch", function()
+    orders_text = table.concat({
+      "seq=20",
+      "o=action=halt;unit=1",
+      "o=action=fire_at_will;unit=1;on=0",
+      "end",
+    }, "\n") .. "\n"
+    install()
+    local handlers = twllm_order_handlers()
+    local saved_halt = handlers.halt
+    handlers.halt = function() error("boom") end
+    local ok, err = pcall(function()
+      twllm_tick()
+      assert.are.same({ "add_units", "take_control", "fire_at_will" }, calls)
+      assert.is_false(seen.on)
+      local text = lines_text()
+      assert.is_truthy(text:find("order seq=20/1 FAILED:", 1, true))
+      assert.is_truthy(text:find("boom", 1, true))
+      assert.is_truthy(text:find("order seq=20/2 read: fire_at_will unit 1", 1, true))
+      assert.is_truthy(text:find("order seq=20/2 applied", 1, true))
+      assert.is_nil(text:find("tick ERR", 1, true))
+      assert.are.equal(1, state_writes)
+    end)
+    handlers.halt = saved_halt
     restore()
     if not ok then error(err, 0) end
   end)

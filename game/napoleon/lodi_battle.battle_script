@@ -3,6 +3,7 @@
 -- A new seq in twllm_orders.txt moves one Austrian unit, halts it, sends it
 -- to attack, switches fire at will, skirmish or melee, uses a special
 -- ability, points the camera at it, or hands it back to the game's AI.
+-- A file can carry several of those as o= lines under the one seq.
 -- Every tick rewrites twllm_state.txt.
 -- TWLLM_TEST loads the parser and returns before the game, the log, or any
 -- other file is touched.
@@ -12,7 +13,9 @@
 local ORDERS_PATH = "twllm_orders.txt"
 local STATE_PATH = "twllm_state.txt"
 local LOG_PATH = "twllm_bridge_log.txt"
+-- 4 KB. Thirty long o= lines fit; anything longer is "too long".
 local MAX_ORDER_BYTES = 4096
+local MAX_ORDERS = 30
 local last_seq_text, tick_count, last_reason, last_tick_error = nil, 0, nil, nil
 local shattered_logged = false
 local controllers = {}
@@ -90,27 +93,45 @@ local TOGGLE_ACTIONS = {
   melee = true,
 }
 
-function twllm_parse_orders(text)
-  if type(text) ~= "string" then return nil, "not a string" end
-  if #text > MAX_ORDER_BYTES then return nil, "too long" end
+-- A batch (o= lines) must not also carry these at the top of the file.
+local SINGLE_ORDER_KEYS = {
+  unit = true,
+  x = true,
+  z = true,
+  run = true,
+  action = true,
+  target = true,
+  on = true,
+  name = true,
+  angle = true,
+  width = true,
+}
 
+local function trim(text)
+  return (text:match("^%s*(.-)%s*$"))
+end
+
+-- Batch orders log as seq/n. A single order keeps seq, which is what the old lines use.
+local function order_label(order)
+  if order.line_id ~= nil then return order.line_id end
+  return order.seq_text
+end
+
+local function split_lines(text)
   local lines = {}
   local normalized = text:gsub("\r\n", "\n"):gsub("\r", "\n")
   for line in (normalized .. "\n"):gmatch("(.-)\n") do
-    line = line:gsub("\r", ""):gsub("^%s+", ""):gsub("%s+$", "")
+    line = trim(line)
     if line ~= "" then lines[#lines + 1] = line end
   end
-  if #lines == 0 or lines[#lines] ~= "end" then return nil, "no end line" end
+  return lines
+end
 
-  local values = {}
-  for i = 1, #lines - 1 do
-    local key, value = lines[i]:match("^([%w_]+)=(.*)$")
-    if not key then return nil, "bad line" end
-    values[key] = value
-  end
+-- One order's keys. values includes seq. Same rules as a single-order file.
+local function parse_order_values(values)
   local action = "move"
   if values.action ~= nil then
-    action = values.action:match("^%s*(.-)%s*$")
+    action = trim(values.action)
   end
   local keys = ACTION_KEYS[action]
   if keys == nil then return nil, "bad action" end
@@ -150,10 +171,9 @@ function twllm_parse_orders(text)
     parsed.width = finite_number(values.width)
     if parsed.width == nil or parsed.width <= 0 then return nil, "bad width" end
   end
-  local seq_text = values.seq:match("^%s*(.-)%s*$")
   local order = {
     seq = parsed.seq,
-    seq_text = seq_text,
+    seq_text = trim(values.seq),
     unit = parsed.unit,
     action = action,
   }
@@ -174,6 +194,109 @@ function twllm_parse_orders(text)
     order.name = parsed.name
   end
   return order
+end
+
+-- key=value pairs separated by ";". A trailing ";" is allowed.
+local function parse_pairs(payload)
+  payload = trim(payload)
+  if payload == "" then return nil, "bad line" end
+  if payload:sub(-1) == ";" then
+    payload = trim(payload:sub(1, -2))
+  end
+  if payload == "" then return nil, "bad line" end
+  local values = {}
+  for segment in (payload .. ";"):gmatch("(.-);") do
+    segment = trim(segment)
+    if segment == "" then return nil, "bad line" end
+    local key, value = segment:match("^([%w_]+)=(.*)$")
+    if not key then return nil, "bad line" end
+    values[key] = value
+  end
+  return values
+end
+
+-- The old callers read unit, x, run and the rest on the return value.
+-- Those fields sit on the batch as well as on orders[1].
+local function single_batch(order)
+  return {
+    seq = order.seq,
+    seq_text = order.seq_text,
+    orders = { order },
+    skipped = {},
+    unit = order.unit,
+    action = order.action,
+    x = order.x,
+    z = order.z,
+    run = order.run,
+    target = order.target,
+    on = order.on,
+    name = order.name,
+    angle = order.angle,
+    width = order.width,
+  }
+end
+
+local function parse_batch(values, payloads)
+  if values.seq == nil then return nil, "missing seq" end
+  local seq = finite_number(values.seq)
+  if seq == nil or seq % 1 ~= 0 or seq < 1 then return nil, "bad seq" end
+  local orders = {}
+  local skipped = {}
+  for n, payload in ipairs(payloads) do
+    local pairs, pair_reason = parse_pairs(payload)
+    local order, reason
+    if pairs == nil then
+      reason = pair_reason
+    else
+      pairs.seq = values.seq
+      order, reason = parse_order_values(pairs)
+    end
+    if order == nil then
+      skipped[#skipped + 1] = { n = n, reason = reason or "bad line" }
+    else
+      order.n = n
+      order.line_id = order.seq_text .. "/" .. n
+      orders[#orders + 1] = order
+    end
+  end
+  return {
+    seq = seq,
+    seq_text = trim(values.seq),
+    orders = orders,
+    skipped = skipped,
+  }
+end
+
+function twllm_parse_orders(text)
+  if type(text) ~= "string" then return nil, "not a string" end
+  if #text > MAX_ORDER_BYTES then return nil, "too long" end
+
+  local lines = split_lines(text)
+  if #lines == 0 or lines[#lines] ~= "end" then return nil, "no end line" end
+
+  local values = {}
+  local payloads = {}
+  local saw_order_key = false
+  for i = 1, #lines - 1 do
+    local key, value = lines[i]:match("^([%w_]+)=(.*)$")
+    if not key then return nil, "bad line" end
+    if key == "o" then
+      payloads[#payloads + 1] = value
+    else
+      if SINGLE_ORDER_KEYS[key] then saw_order_key = true end
+      values[key] = value
+    end
+  end
+
+  if #payloads > 0 then
+    if saw_order_key then return nil, "mixed formats" end
+    if #payloads > MAX_ORDERS then return nil, "too many orders" end
+    return parse_batch(values, payloads)
+  end
+
+  local order, reason = parse_order_values(values)
+  if order == nil then return nil, reason end
+  return single_batch(order)
 end
 
 local function call_failed(value)
@@ -299,7 +422,7 @@ local function attack_target_unit(order)
   local targets = player_army():units()
   local count = targets:count()
   if order.target > count then
-    log("order seq=" .. order.seq_text .. " target " .. order.target
+    log("order seq=" .. order_label(order) .. " target " .. order.target
       .. " is out of range (" .. tostring(count) .. " units)")
     return nil
   end
@@ -310,7 +433,7 @@ end
 -- Return false after logging when the order was not applied.
 local function make_toggle(action)
   return function(order, unit, controller) -- luacheck: ignore 212
-    log("order seq=" .. order.seq_text .. " unit " .. order.unit
+    log("order seq=" .. order_label(order) .. " unit " .. order.unit
       .. " " .. action .. "=" .. tostring(order.on))
     controller[action](controller, order.on)
   end
@@ -325,7 +448,7 @@ local order_handlers = {
     if order.angle ~= nil then
       facing = string.format(" angle=%s width=%s", tostring(order.angle), tostring(order.width))
     end
-    log("order seq=" .. order.seq_text .. " unit " .. order.unit
+    log("order seq=" .. order_label(order) .. " unit " .. order.unit
       .. string.format(" at (%.1f, %.1f) -> (%.1f, %.1f) run=%s",
         position:get_x(), position:get_z(), order.x, order.z, tostring(order.run))
       .. facing)
@@ -343,7 +466,7 @@ local order_handlers = {
     -- already is replaces that move, so it stays put.
     controller:halt()
     local position = unit:position()
-    log("order seq=" .. order.seq_text .. " unit " .. order.unit
+    log("order seq=" .. order_label(order) .. " unit " .. order.unit
       .. string.format(" halted at (%.1f, %.1f)",
         position:get_x(), position:get_z()))
     controller:goto_location(position, false)
@@ -353,7 +476,7 @@ local order_handlers = {
     if target_unit == nil then return false end
     local position = unit:position()
     local target_position = target_unit:position()
-    log("order seq=" .. order.seq_text .. " unit " .. order.unit
+    log("order seq=" .. order_label(order) .. " unit " .. order.unit
       .. string.format(" at (%.1f, %.1f) -> target %d at (%.1f, %.1f) run=%s",
         position:get_x(), position:get_z(), order.target,
         target_position:get_x(), target_position:get_z(), tostring(order.run)))
@@ -363,7 +486,7 @@ local order_handlers = {
   skirmish = make_toggle("skirmish"),
   melee = make_toggle("melee"),
   ability = function(order, unit, controller) -- luacheck: ignore 212
-    log("order seq=" .. order.seq_text .. " unit " .. order.unit
+    log("order seq=" .. order_label(order) .. " unit " .. order.unit
       .. " ability=" .. order.name)
     controller:perform_special_ability(order.name)
   end,
@@ -374,7 +497,7 @@ local order_handlers = {
     local z = target:get_z()
     local camera_position = battle_vector:new()
     camera_position:set(x, 40, z - 80)
-    log("order seq=" .. order.seq_text .. " camera on unit " .. order.unit
+    log("order seq=" .. order_label(order) .. " camera on unit " .. order.unit
       .. string.format(" at (%.1f, %.1f)", x, z))
     local cam = battle:camera()
     if cam == nil then
@@ -391,12 +514,12 @@ end
 local function finish_order(order, ok, err)
   if ok then
     if order.action == "release" then
-      log("order seq=" .. order.seq_text .. " applied: released unit " .. order.unit)
+      log("order seq=" .. order_label(order) .. " applied: released unit " .. order.unit)
     else
-      log("order seq=" .. order.seq_text .. " applied")
+      log("order seq=" .. order_label(order) .. " applied")
     end
   else
-    log("order seq=" .. order.seq_text .. " FAILED: " .. tostring(err))
+    log("order seq=" .. order_label(order) .. " FAILED: " .. tostring(err))
   end
 end
 
@@ -419,26 +542,15 @@ function twllm_perform_order(order, unit, controller)
   return finish_unless_skipped(order, ok, err)
 end
 
-local function apply_order()
-  local text = read_orders()
-  if text == nil then return end
-  local order, reason = twllm_parse_orders(text)
-  if order == nil then
-    if reason ~= last_reason then
-      last_reason = reason
-      log("orders rejected: " .. tostring(reason))
-    end
-    return
-  end
-  if order.seq_text == last_seq_text then return end
-  log("order seq=" .. order.seq_text .. " read: " .. order.action .. " unit " .. order.unit)
+-- Range check, take control, handler, then the applied or FAILED line.
+-- Its own pcall, so one order failing does not stop the next.
+local function apply_one(order)
+  log("order seq=" .. order_label(order) .. " read: " .. order.action .. " unit " .. order.unit)
 
-  -- Set first so a bad order, including an out-of-range unit, is not retried.
-  last_seq_text = order.seq_text
   local units = enemy_army():units()
   local count = units:count()
   if order.unit > count then
-    log("order seq=" .. order.seq_text .. " unit " .. order.unit
+    log("order seq=" .. order_label(order) .. " unit " .. order.unit
       .. " is out of range (" .. tostring(count) .. " units)")
     return
   end
@@ -476,6 +588,32 @@ local function apply_order()
   finish_unless_skipped(order, ok, err)
 end
 
+local function apply_order()
+  local text = read_orders()
+  if text == nil then return end
+  local batch, reason = twllm_parse_orders(text)
+  if batch == nil then
+    if reason ~= last_reason then
+      last_reason = reason
+      log("orders rejected: " .. tostring(reason))
+    end
+    return
+  end
+  if batch.seq_text == last_seq_text then return end
+  -- Set first so a bad order, including an out-of-range unit, is not retried.
+  last_seq_text = batch.seq_text
+  for _, skipped in ipairs(batch.skipped) do
+    log("order seq=" .. batch.seq_text .. "/" .. skipped.n
+      .. " rejected: " .. tostring(skipped.reason))
+  end
+  for _, order in ipairs(batch.orders) do
+    local ok, err = pcall(apply_one, order)
+    if not ok then
+      log("order seq=" .. order_label(order) .. " FAILED: " .. tostring(err))
+    end
+  end
+end
+
 local function log_tick_error(err)
   local text = tostring(err)
   if text == last_tick_error then return end
@@ -511,13 +649,13 @@ local function note_baseline()
     log("no orders file at deploy")
     return
   end
-  local order, reason = twllm_parse_orders(text)
-  if order == nil then
+  local batch, reason = twllm_parse_orders(text)
+  if batch == nil then
     log("orders file at deploy did not parse: " .. tostring(reason))
     return
   end
-  last_seq_text = order.seq_text
-  log("baseline seq=" .. order.seq_text .. " (not acted on)")
+  last_seq_text = batch.seq_text
+  log("baseline seq=" .. batch.seq_text .. " (not acted on)")
 end
 
 function BattlePhaseChange(event)
