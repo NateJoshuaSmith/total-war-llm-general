@@ -56,6 +56,17 @@ def format_speed(speed: float) -> str:
     return text
 
 
+def format_closing(metres: float) -> str:
+    """Text for reflex_closing_m. 0 stays 0, 15 stays 15. Refuses anything outside 0 to 50."""
+    number = float(metres)
+    if number != number or number in {float("inf"), float("-inf")} or not 0 <= number <= 50:
+        raise ValueError("reflex_closing_m must be from 0 to 50")
+    text = f"{number:.6f}".rstrip("0").rstrip(".")
+    if text in {"", "-0"}:
+        return "0"
+    return text
+
+
 _PLAN_MAX = 120
 
 
@@ -75,6 +86,7 @@ def _finish(
     speed: float | None,
     plan: str | None = None,
     reflex_square: bool | None = None,
+    reflex_closing_m: float | None = None,
 ) -> bytes:
     lines = [f"seq={seq}"]
     if speed is not None:
@@ -84,6 +96,8 @@ def _finish(
         lines.append(f"plan={safe}")
     if reflex_square is not None:
         lines.append(f"reflex_square={1 if reflex_square else 0}")
+    if reflex_closing_m is not None:
+        lines.append(f"reflex_closing_m={format_closing(reflex_closing_m)}")
     lines.extend(body)
     lines.append("end")
     return ("\n".join(lines) + "\n").encode("ascii")
@@ -95,8 +109,16 @@ def _render_batch(
     speed: float | None = None,
     plan: str | None = None,
     reflex_square: bool | None = None,
+    reflex_closing_m: float | None = None,
 ) -> bytes:
-    return _finish(seq, [f"o={_pairs(order)}" for order in orders], speed, plan, reflex_square)
+    return _finish(
+        seq,
+        [f"o={_pairs(order)}" for order in orders],
+        speed,
+        plan,
+        reflex_square,
+        reflex_closing_m,
+    )
 
 
 def _body(order: Order) -> list[str]:
@@ -138,8 +160,9 @@ def _render(
     speed: float | None = None,
     plan: str | None = None,
     reflex_square: bool | None = None,
+    reflex_closing_m: float | None = None,
 ) -> bytes:
-    return _finish(order.seq, _body(order), speed, plan, reflex_square)
+    return _finish(order.seq, _body(order), speed, plan, reflex_square, reflex_closing_m)
 
 
 class OrdersFileRepository:
@@ -152,8 +175,9 @@ class OrdersFileRepository:
         speed: float | None = None,
         plan: str | None = None,
         reflex_square: bool | None = None,
+        reflex_closing_m: float | None = None,
     ) -> None:
-        self._commit(_render(order, speed, plan, reflex_square))
+        self._commit(_render(order, speed, plan, reflex_square, reflex_closing_m))
 
     def write_batch(
         self,
@@ -162,8 +186,9 @@ class OrdersFileRepository:
         speed: float | None = None,
         plan: str | None = None,
         reflex_square: bool | None = None,
+        reflex_closing_m: float | None = None,
     ) -> None:
-        self._commit(_render_batch(seq, orders, speed, plan, reflex_square))
+        self._commit(_render_batch(seq, orders, speed, plan, reflex_square, reflex_closing_m))
 
     def write_speed(self, seq: int, speed: float, plan: str | None = None) -> None:
         """A file with seq, speed and end, and no orders. plan= is included when set."""
@@ -178,6 +203,10 @@ class OrdersFileRepository:
     def write_reflex(self, seq: int, enabled: bool) -> None:
         """A file with seq, reflex_square and end, and no orders. 1 is on, 0 is off."""
         self._commit(_finish(seq, [], None, None, enabled))
+
+    def write_reflex_closing(self, seq: int, metres: float) -> None:
+        """A file with seq, reflex_closing_m and end, and no orders. 0 to 50 metres."""
+        self._commit(_finish(seq, [], None, None, None, metres))
 
     def _commit(self, payload: bytes) -> None:
         temporary = Path(str(self._path) + ".tmp")

@@ -13,6 +13,7 @@
 -- Every tick rewrites twllm_state.txt.
 -- After orders, infantry forms square on its own when enemy cavalry closes,
 -- and leaves square once that cavalry has gone. reflex_square=0 turns it off.
+-- reflex_closing_m (0 to 50) is a test setting for how much closing counts.
 -- TWLLM_TEST loads the parser and returns before the game, the log, or any
 -- other file is touched.
 -- Log lines start "YYYY-MM-DD HH:MM:SS"; the test runner lines them up with
@@ -41,7 +42,8 @@ local square_cooldown_ticks = 3
 local reflex_enabled = true
 local in_reflex_square = {}
 local general_square = {}
-local reflex_cancelled = {}
+-- Tick before which a unit whose reflex square was cancelled may form again.
+local reflex_ready_tick = {}
 local square_failed = {}
 local quiet_ticks = {}
 local leave_not_before = {}
@@ -89,7 +91,7 @@ function twllm_test_reset()
   reflex_enabled = true
   in_reflex_square = {}
   general_square = {}
-  reflex_cancelled = {}
+  reflex_ready_tick = {}
   square_failed = {}
   quiet_ticks = {}
   leave_not_before = {}
@@ -318,6 +320,16 @@ local function parse_reflex_value(raw)
   return nil, "bad reflex_square"
 end
 
+-- Absent leaves charge_closing_m as it is. A test setting: 0 to 50 metres.
+local function parse_closing_value(raw)
+  if raw == nil then return nil, nil end
+  local text = trim(raw)
+  if text == "" then return nil, "missing reflex_closing_m" end
+  local n = finite_number(text)
+  if n == nil or n < 0 or n > 50 then return nil, "bad reflex_closing_m" end
+  return n, nil
+end
+
 local function empty_batch(values, speed, speed_text, plan, reflex_square)
   if values.seq == nil then return nil, "missing seq" end
   local seq = finite_number(values.seq)
@@ -405,31 +417,35 @@ function twllm_parse_orders(text)
   local plan = plan_text(values.plan)
   local reflex_square, reflex_reason = parse_reflex_value(values.reflex_square)
   if reflex_reason ~= nil then return nil, reflex_reason end
+  local closing, closing_reason = parse_closing_value(values.reflex_closing_m)
+  if closing_reason ~= nil then return nil, closing_reason end
+  local closing_text = nil
+  if values.reflex_closing_m ~= nil then closing_text = trim(values.reflex_closing_m) end
 
+  local batch, reason
   if #payloads > 0 then
     if saw_order_key then return nil, "mixed formats" end
     if #payloads > MAX_ORDERS then return nil, "too many orders" end
-    return parse_batch(values, payloads, speed, speed_text, plan, reflex_square)
+    batch, reason = parse_batch(values, payloads, speed, speed_text, plan, reflex_square)
+  elseif not saw_order_key and speed ~= nil then
+    -- seq and speed, with no order keys. A plan on the same file is kept.
+    batch, reason = speed_only_batch(values, speed, speed_text, plan, reflex_square)
+  elseif not saw_order_key and plan ~= nil then
+    -- seq and plan, with no orders: log the plan and nothing else.
+    batch, reason = plan_only_batch(values, plan, reflex_square)
+  elseif not saw_order_key and (reflex_square ~= nil or closing ~= nil) then
+    -- seq and a reflex setting, with no orders.
+    batch, reason = empty_batch(values, nil, nil, nil, reflex_square)
+  else
+    local order
+    order, reason = parse_order_values(values)
+    if order == nil then return nil, reason end
+    batch = single_batch(order, speed, speed_text, plan, reflex_square)
   end
-
-  -- seq and speed, with no order keys. A plan on the same file is kept.
-  if not saw_order_key and speed ~= nil then
-    return speed_only_batch(values, speed, speed_text, plan, reflex_square)
-  end
-
-  -- seq and plan, with no orders: log the plan and nothing else.
-  if not saw_order_key and plan ~= nil then
-    return plan_only_batch(values, plan, reflex_square)
-  end
-
-  -- seq and reflex_square, with no orders: turn the reflex on or off.
-  if not saw_order_key and reflex_square ~= nil then
-    return empty_batch(values, nil, nil, nil, reflex_square)
-  end
-
-  local order, reason = parse_order_values(values)
-  if order == nil then return nil, reason end
-  return single_batch(order, speed, speed_text, plan, reflex_square)
+  if batch == nil then return nil, reason end
+  batch.reflex_closing_m = closing
+  batch.reflex_closing_text = closing_text
+  return batch
 end
 
 local function call_failed(value)
@@ -717,15 +733,24 @@ local function apply_one(order)
     return
   end
 
-  -- The general's own square is his for the rest of the battle. A move, attack
-  -- or halt while we have them in a reflex square drops our tracking: the order wins.
+  -- The general's own square is his until he orders square again (that toggle
+  -- takes them out) or sends a move, attack or halt. Those three are taken to
+  -- leave square. The same three, while we put them in square, stop our tracking
+  -- until the cooldown. The order is still applied either way.
+  local movement = order.action == "move" or order.action == "attack"
+    or order.action == "halt"
   if order.action == "ability" and order.name == "square_formation" then
-    general_square[order.unit] = true
+    if general_square[order.unit] then
+      general_square[order.unit] = nil
+    else
+      general_square[order.unit] = true
+      in_reflex_square[order.unit] = nil
+    end
+  elseif movement and in_reflex_square[order.unit] then
     in_reflex_square[order.unit] = nil
-  elseif in_reflex_square[order.unit]
-      and (order.action == "move" or order.action == "attack" or order.action == "halt") then
-    in_reflex_square[order.unit] = nil
-    reflex_cancelled[order.unit] = true
+    reflex_ready_tick[order.unit] = tick_count + square_cooldown_ticks
+  elseif movement and general_square[order.unit] then
+    general_square[order.unit] = nil
   end
 
   local ok, err = pcall(function()
@@ -777,6 +802,12 @@ local function apply_reflex_flag(batch)
   log("reflex square=" .. flag)
 end
 
+local function apply_reflex_closing(batch)
+  if batch.reflex_closing_m == nil then return end
+  charge_closing_m = batch.reflex_closing_m
+  log("reflex closing=" .. batch.reflex_closing_text)
+end
+
 local function apply_order()
   local text = read_orders()
   if text == nil then return end
@@ -794,6 +825,7 @@ local function apply_order()
   apply_speed(batch)
   apply_plan(batch)
   apply_reflex_flag(batch)
+  apply_reflex_closing(batch)
   for _, skipped in ipairs(batch.skipped) do
     log("order seq=" .. batch.seq_text .. "/" .. skipped.n
       .. " rejected: " .. tostring(skipped.reason))
@@ -853,8 +885,10 @@ local function read_side(army_obj)
         z = z,
         men = finite_number(try(unit, "number_of_men_alive")),
         kind = unit_kind(unit),
-        routing_no = answered_no(try(unit, "is_routing")),
-        shattered_no = answered_no(try(unit, "is_shattered")),
+        -- A missing call is not a yes. Napoleon has no is_shattered, and
+        -- answered_no would treat that error as shattered and skip every unit.
+        routing_no = not answered_yes(try(unit, "is_routing")),
+        shattered_no = not answered_yes(try(unit, "is_shattered")),
       }
     end
   end
@@ -965,8 +999,9 @@ local function apply_square_reflex()
   local enemies = read_side(player_army())
   if reflex_enabled then
     for _, row in ipairs(ours) do
-      local hands_off = square_failed[row.index] or general_square[row.index]
-        or reflex_cancelled[row.index]
+      local ready = reflex_ready_tick[row.index]
+      local cooling = ready ~= nil and tick_count < ready
+      local hands_off = square_failed[row.index] or general_square[row.index] or cooling
       if our_infantry(row) and not hands_off then
         if in_reflex_square[row.index] then
           leave_square(row, enemies)

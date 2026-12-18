@@ -225,6 +225,26 @@ def test_order_can_carry_reflex_square(tmp_path: Path) -> None:
     assert destination.read_bytes() == b"seq=5\nreflex_square=1\nunit=1\naction=halt\nend\n"
 
 
+def test_reflex_closing_only_file(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write_reflex_closing(7, 0)
+    assert destination.read_bytes() == b"seq=7\nreflex_closing_m=0\nend\n"
+
+
+def test_order_can_carry_reflex_closing(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write(HaltOrder(seq=5, unit=1), reflex_closing_m=0)
+    assert destination.read_bytes() == b"seq=5\nreflex_closing_m=0\nunit=1\naction=halt\nend\n"
+
+
+def test_batch_can_carry_reflex_closing(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write_batch(
+        9, [HaltOrder(seq=9, unit=2)], reflex_closing_m=12
+    )
+    assert destination.read_bytes() == b"seq=9\nreflex_closing_m=12\no=action=halt;unit=2\nend\n"
+
+
 def test_batch_can_carry_reflex_square(tmp_path: Path) -> None:
     destination = tmp_path / "twllm_orders.txt"
     OrdersFileRepository(destination).write_batch(

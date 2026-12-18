@@ -308,7 +308,7 @@ describe("cavalry square reflex", function()
     if not ok then error(err, 0) end
   end)
 
-  it("a general move cancels the reflex and later orders reuse the controller", function()
+  it("a move cancels the reflex square until the cooldown, then it can form again", function()
     install()
     local ok, err = pcall(function()
       tick()
@@ -318,16 +318,74 @@ describe("cavalry square reflex", function()
       orders_text = "seq=4\nunit=1\nx=10\nz=0\nrun=0\nend\n"
       cavalry.state.x = 300
       tick()
-      tick()
-      tick()
       assert.are.equal(0, count_text("leaves square"))
-      cavalry.state.x = 80
+      cavalry.state.x = 50
+      tick()
       tick()
       assert.are.equal(1, count_text("reflex: unit 1 square"))
       assert.are.equal(1, ability_calls())
+      cavalry.state.x = 400
+      tick()
+      cavalry.state.x = 80
+      tick()
+      assert.are.equal(2, count_text("reflex: unit 1 square"))
+      assert.are.equal(2, ability_calls())
       assert.are.equal(1, seen.created)
       assert.is_truthy(lines_text():find("order seq=4 applied", 1, true))
       assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("a square the general ordered is eligible again after he orders square again", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      orders_text = "seq=1\nunit=1\naction=ability\nname=square_formation\nend\n"
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(0, count_text("reflex: unit 1 square"))
+      orders_text = "seq=2\nunit=1\naction=ability\nname=square_formation\nend\n"
+      cavalry.state.x = 80
+      tick()
+      assert.are.equal(1, count_text("reflex: unit 1 square"))
+      assert.are.equal(3, ability_calls())
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("a move, attack or halt hands a general's square back to the reflex", function()
+    install()
+    local ok, err = pcall(function()
+      local samples = {
+        "seq=2\nunit=1\nx=10\nz=0\nrun=0\nend\n",
+        "seq=2\nunit=1\naction=attack\ntarget=1\nrun=1\nend\n",
+        "seq=2\nunit=1\naction=halt\nend\n",
+      }
+      for n = 1, #samples do
+        local sample = samples[n]
+        twllm_test_reset()
+        calls = {}
+        seen = {}
+        infantry.state.x = 0
+        cavalry.state.x = 200
+        orders_text = nil
+        tick()
+        orders_text = "seq=1\nunit=1\naction=ability\nname=square_formation\nend\n"
+        tick()
+        orders_text = sample
+        cavalry.state.x = 300
+        tick()
+        assert.are.equal(0, count_text("reflex: unit 1 square"))
+        cavalry.state.x = 70
+        tick()
+        assert.are.equal(1, count_text("reflex: unit 1 square"))
+        assert.are.equal(1, seen.created)
+        assert.is_nil(lines_text():find("tick ERR", 1, true))
+      end
     end)
     restore()
     if not ok then error(err, 0) end
@@ -349,6 +407,57 @@ describe("cavalry square reflex", function()
       assert.are.equal(1, count_text("reflex square=1"))
       assert.are.equal(1, count_text("reflex: unit 1 square"))
       assert.is_truthy(state_text:find("reflex=1,square", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("forms square when is_shattered is missing and is_routing errors", function()
+    install()
+    local ok, err = pcall(function()
+      infantry.is_shattered = nil
+      cavalry.is_shattered = nil
+      infantry.is_routing = function() error("missing") end
+      cavalry.is_routing = function() error("missing") end
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(1, count_text("reflex: unit 1 square"))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("does not form square for infantry that is shattered", function()
+    install()
+    local ok, err = pcall(function()
+      infantry.state.shattered = true
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(0, ability_calls())
+      assert.are.equal(0, count_text("reflex: unit 1 square"))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("reflex_closing_m=0 forms square when the gap shrinks by less than 15 m", function()
+    install()
+    local ok, err = pcall(function()
+      cavalry.state.x = 110
+      orders_text = "seq=1\nreflex_closing_m=0\nend\n"
+      tick()
+      assert.are.equal(1, count_text("reflex closing=0"))
+      assert.are.equal(0, ability_calls())
+      cavalry.state.x = 109
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(1, count_text(
+        "reflex: unit 1 square (cav a1.1.1 at 109 m, closing 1 m)"))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
     end)
     restore()
     if not ok then error(err, 0) end

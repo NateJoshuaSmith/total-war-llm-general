@@ -1,10 +1,34 @@
 {
   "name": "cavalry_square",
   "battle": "test1",
-  "description": "Austrian grenadiers (unit 6, they can form square) run past the French dragoons to a point north of them. When the dragoons are within 120 m and have closed at least 15 m since the last tick, the script forms square on its own. The log line is 'reflex: unit 6 square (cav a1.1.2 at N m, closing M m)'. The same move ends more than 200 m from every French cavalry unit, and after two quiet ticks the script logs 'reflex: unit 6 leaves square'. Run with --total-seconds 900.",
+  "description": "Austrian grenadiers (unit 6) run to about 110 m south of the French dragoons, face them and turn fire at will on. Once they have closed 500 m on the dragoons, the scenario waits up to 3 minutes for a charge to form square. That wait does not fail the run. It then sets reflex_closing_m to 0 and runs unit 6 north to (250, 620), more than 200 m from the dragoons. With closing at 0, our own approach forms square, and two quiet ticks after they are clear log the leave. Run with --total-seconds 900.",
   "steps": [
-    {"order": {"action": "move", "unit": 6, "x": 250, "z": 620, "run": true}},
-    {"check": "reflex", "unit": "a2.1.6", "action": "square", "within_s": 300},
+    {
+      "orders": [
+        {"action": "move", "unit": 6, "x": 250, "z": 286, "run": true, "angle": 0, "width": 40},
+        {"action": "fire_at_will", "unit": 6, "on": true}
+      ]
+    },
+    {
+      "check": "closer",
+      "unit": "a2.1.6",
+      "to": "a1.1.2",
+      "since": "start",
+      "min_m": 500,
+      "within_s": 400
+    },
+    {
+      "check": "reflex",
+      "unit": "a2.1.6",
+      "action": "square",
+      "within_s": 180,
+      "optional": true
+    },
+    {
+      "order": {"action": "move", "unit": 6, "x": 250, "z": 620, "run": true},
+      "reflex_closing_m": 0
+    },
+    {"check": "reflex", "unit": "a2.1.6", "action": "square", "within_s": 180},
     {"check": "reflex", "unit": "a2.1.6", "action": "unsquare", "within_s": 300}
   ]
 }

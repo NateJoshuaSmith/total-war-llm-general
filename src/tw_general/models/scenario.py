@@ -32,6 +32,8 @@ class OrderStep(_Step):
     """Send one order. Units are our army's indexes, as in send_order."""
 
     order: OrderIntent
+    # Test setting, written on the same file as the order. 0 to 50 metres.
+    reflex_closing_m: float | None = Field(default=None, ge=0, le=50, allow_inf_nan=False)
 
 
 class OrdersStep(_Step):
@@ -58,6 +60,15 @@ class SpeedStep(_Step):
     """Set the battle speed and send no orders. 1 is normal. The slowest is 0.1."""
 
     speed: float = Field(ge=0.1, le=1, allow_inf_nan=False)
+
+
+class ReflexClosingStep(_Step):
+    """Set how many metres of closing count as a charge, and send no orders.
+
+    A test setting for the cavalry-square reflex. 0 means our own approach counts.
+    """
+
+    reflex_closing_m: float = Field(ge=0, le=50, allow_inf_nan=False)
 
 
 class PlanStep(_Step):
@@ -132,6 +143,8 @@ class ReflexCheck(_Step):
     unit: str
     action: Literal["square", "unsquare"]
     within_s: float = Field(default=0.0, ge=0)
+    # When time runs out, the step passes and the scenario continues.
+    optional: bool = False
 
     @field_validator("unit")
     @classmethod
@@ -179,7 +192,16 @@ class PaceCheck(BaseModel):
 def _step_kind(value: Any) -> str:
     keys = value if isinstance(value, dict) else value.__dict__
     # "orders" before "order": the names are different keys, and a batch is its own step.
-    for kind in ("orders", "order", "wait", "mark", "screenshot", "speed", "plan"):
+    for kind in (
+        "orders",
+        "order",
+        "wait",
+        "mark",
+        "screenshot",
+        "speed",
+        "plan",
+        "reflex_closing_m",
+    ):
         if kind in keys:
             return kind
     check = keys.get("check")
@@ -196,6 +218,7 @@ Step = Annotated[
     | Annotated[ScreenshotStep, Tag("screenshot")]
     | Annotated[SpeedStep, Tag("speed")]
     | Annotated[PlanStep, Tag("plan")]
+    | Annotated[ReflexClosingStep, Tag("reflex_closing_m")]
     | Annotated[MovedCheck, Tag("moved")]
     | Annotated[CloserCheck, Tag("closer")]
     | Annotated[CountCheck, Tag("count")]

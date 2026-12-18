@@ -410,35 +410,122 @@ def test_battle_speed_scenario_compares_half_speed_then_restores_it() -> None:
     assert paces[1].from_mark == "restored_start"
 
 
-def test_cavalry_square_scenario_waits_until_square_and_then_leaves() -> None:
+def _field(
+    tick: int,
+    ours: tuple[float, float],
+    dragoon: tuple[float, float] = (250.0, 396.0),
+    reflexes: list[Reflex] | None = None,
+) -> BattleState:
+    return BattleState(
+        tick=tick,
+        units=[
+            Unit(alliance=2, army=1, index=6, x=ours[0], z=ours[1], men=160),
+            Unit(alliance=1, army=1, index=2, x=dragoon[0], z=dragoon[1], men=120),
+        ],
+        reflexes=reflexes or [],
+    )
+
+
+def test_optional_reflex_check_continues_when_the_time_is_up() -> None:
+    clock = _Clock()
+    decider, saved = _decider(
+        [
+            {
+                "check": "reflex",
+                "unit": "a2.1.6",
+                "action": "square",
+                "within_s": 10,
+                "optional": True,
+            },
+            {"order": {"action": "halt", "unit": 6}, "reflex_closing_m": 0},
+        ],
+        clock,
+    )
+    state = _field(1, (0.0, 0.0))
+    assert decider.decide(state, "").orders == []
+    assert saved[-1].status == "running"
+    clock.now = 10
+    decision = decider.decide(state, "")
+    assert decision.reflex_closing_m == 0
+    assert decision.orders == [HaltIntent(unit=6)]
+    assert saved[-1].status == "passed"
+    assert saved[-1].results[0].ok
+    assert "optional" in saved[-1].results[0].detail
+
+
+def test_reflex_closing_step_sends_the_setting_and_no_orders() -> None:
+    decider, saved = _decider([{"reflex_closing_m": 0}], _Clock())
+    decision = decider.decide(_state(1, (0.0, 0.0)), "")
+    assert decision.orders == []
+    assert decision.reflex_closing_m == 0
+    assert saved[-1].status == "passed"
+
+
+def test_reflex_closing_outside_0_to_50_is_rejected() -> None:
+    for metres in (-1, 51):
+        with pytest.raises(ValidationError):
+            Scenario.model_validate({"name": "x", "steps": [{"reflex_closing_m": metres}]})
+    accepted = Scenario.model_validate(
+        {"name": "x", "steps": [{"reflex_closing_m": 0}, {"reflex_closing_m": 50}]}
+    )
+    assert accepted.steps[0].reflex_closing_m == 0
+    assert accepted.steps[1].reflex_closing_m == 50
+
+
+def test_cavalry_square_scenario_provokes_then_approaches_with_closing_zero() -> None:
     clock = _Clock()
     steps = json.loads((SCENARIOS / "cavalry_square.json").read_text(encoding="utf-8"))["steps"]
     decider, saved = _decider(steps, clock)
-    first = decider.decide(_state(1, (120.0, -360.0)), "")
-    assert first.orders == [MoveIntent(unit=6, x=250.0, z=620.0, run=True)]
+    start = (120.0, -360.0)
+    near = (250.0, 286.0)
+    first = decider.decide(_field(1, start), "")
+    assert first.orders == [
+        MoveIntent(unit=6, x=250.0, z=286.0, run=True, angle=0.0, width=40.0),
+        ToggleIntent(action="fire_at_will", unit=6, on=True),
+    ]
+    assert first.reflex_closing_m is None
     clock.now = 30
-    decider.decide(_state(2, (200.0, 0.0)), "")
+    still = decider.decide(_field(2, start), "")
+    assert still.orders == []
     assert saved[-1].status == "running"
-    clock.now = 60
+    clock.now = 200
+    arrived = decider.decide(_field(3, near), "")
+    assert arrived.orders == []
+    assert saved[-1].status == "running"
+    clock.now = 380
+    fallback = decider.decide(_field(4, near), "")
+    assert fallback.reflex_closing_m == 0
+    assert fallback.orders == [MoveIntent(unit=6, x=250.0, z=620.0, run=True)]
+    assert saved[-1].results[-2].ok
+    assert "optional" in saved[-1].results[-2].detail
+    clock.now = 400
     decider.decide(
-        BattleState(
-            tick=3,
-            units=[Unit(alliance=2, army=1, index=6, x=220.0, z=300.0, men=160)],
-            reflexes=[Reflex(unit=6, action=ReflexKind.square)],
-        ),
+        _field(5, (250.0, 400.0), reflexes=[Reflex(unit=6, action=ReflexKind.square)]),
         "",
     )
     assert saved[-1].status == "running"
-    clock.now = 90
+    clock.now = 500
     decider.decide(
-        BattleState(
-            tick=4,
-            units=[Unit(alliance=2, army=1, index=6, x=250.0, z=620.0, men=160)],
-            reflexes=[Reflex(unit=6, action=ReflexKind.unsquare)],
-        ),
+        _field(6, (250.0, 620.0), reflexes=[Reflex(unit=6, action=ReflexKind.unsquare)]),
         "",
     )
     assert saved[-1].status == "passed"
+
+
+def test_cavalry_square_scenario_sends_the_fallback_when_a_charge_forms_square() -> None:
+    clock = _Clock()
+    steps = json.loads((SCENARIOS / "cavalry_square.json").read_text(encoding="utf-8"))["steps"]
+    decider, _saved = _decider(steps, clock)
+    decider.decide(_field(1, (120.0, -360.0)), "")
+    clock.now = 200
+    decider.decide(_field(2, (250.0, 286.0)), "")
+    clock.now = 210
+    charged = decider.decide(
+        _field(3, (250.0, 286.0), reflexes=[Reflex(unit=6, action=ReflexKind.square)]),
+        "",
+    )
+    assert charged.reflex_closing_m == 0
+    assert charged.orders == [MoveIntent(unit=6, x=250.0, z=620.0, run=True)]
 
 
 def test_progress_round_trips_through_json() -> None:

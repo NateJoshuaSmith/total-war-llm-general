@@ -168,11 +168,19 @@ class OrderService:
         self._last_seq = seq
         return order
 
+    def send_reflex_closing(self, metres: float) -> int:
+        """A file with seq, reflex_closing_m and end, and no orders."""
+        seq = self._take_seq()
+        self._repository.write_reflex_closing(seq, metres)
+        self._last_seq = seq
+        return seq
+
     def send_batch(
         self,
         intents: Sequence[OrderIntent],
         speed: float | None = None,
         plan: str | None = None,
+        reflex_closing_m: float | None = None,
     ) -> list[Order]:
         """One seq for the whole list. One order keeps today's file; several are o= lines."""
         if not intents:
@@ -180,8 +188,12 @@ class OrderService:
         seq = self._take_seq()
         orders = [_order_for(intent, seq) for intent in intents]
         if len(orders) == 1:
-            self._repository.write(orders[0], speed=speed, plan=plan)
+            self._repository.write(
+                orders[0], speed=speed, plan=plan, reflex_closing_m=reflex_closing_m
+            )
         else:
-            self._repository.write_batch(seq, orders, speed=speed, plan=plan)
+            self._repository.write_batch(
+                seq, orders, speed=speed, plan=plan, reflex_closing_m=reflex_closing_m
+            )
         self._last_seq = seq
         return orders
