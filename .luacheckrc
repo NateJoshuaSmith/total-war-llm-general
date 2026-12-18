@@ -23,6 +23,7 @@ stds.napoleon = {
     "twllm_test_lines",
     "twllm_test_clear_lines",
     "twllm_test_reset",
+    "twllm_test_square_settings",
     "TWLLM_TEST",
   },
   read_globals = {

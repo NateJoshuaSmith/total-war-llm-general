@@ -10,6 +10,20 @@ class UnitType(StrEnum):
     other = "other"
 
 
+class ReflexKind(StrEnum):
+    square = "square"
+    unsquare = "unsquare"
+
+
+class Reflex(BaseModel):
+    """One cavalry-square reflex action, on the tick it happened."""
+
+    model_config = ConfigDict(frozen=True)
+
+    unit: int = Field(ge=1)
+    action: ReflexKind
+
+
 class Unit(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -33,6 +47,7 @@ class BattleState(BaseModel):
     tick: int
     last_seq: str | None = None
     units: list[Unit]
+    reflexes: list[Reflex] = Field(default_factory=list)
     skipped_lines: int = Field(default=0, ge=0)
 
     @field_validator("last_seq", mode="before")

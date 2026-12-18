@@ -2,7 +2,7 @@ import math
 
 from pydantic import ValidationError
 
-from tw_general.models.battle_state import BattleState, Unit, UnitType
+from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit, UnitType
 
 _OLD_FIELD_COUNT = 6
 _NEW_FIELD_COUNT = 12
@@ -16,6 +16,7 @@ def parse_state(text: str) -> BattleState:
     tick: int | None = None
     last_seq: str | None = None
     units: list[Unit] = []
+    reflexes: list[Reflex] = []
     skipped_lines = 0
 
     for raw_line in text.splitlines():
@@ -37,6 +38,12 @@ def parse_state(text: str) -> BattleState:
                 skipped_lines += 1
             else:
                 units.append(unit)
+        elif key == "reflex":
+            reflex = _parse_reflex(value)
+            if reflex is None:
+                skipped_lines += 1
+            else:
+                reflexes.append(reflex)
 
     if tick is None:
         raise ValueError("state file has no tick")
@@ -44,6 +51,7 @@ def parse_state(text: str) -> BattleState:
         tick=tick,
         last_seq=last_seq,
         units=units,
+        reflexes=reflexes,
         skipped_lines=skipped_lines,
     )
 
@@ -53,6 +61,19 @@ def _parse_tick(value: str) -> int:
         return _require_int(value)
     except _BadLine:
         raise ValueError("state file tick is not a whole number") from None
+
+
+def _parse_reflex(value: str) -> Reflex | None:
+    unit_text, sep, action = value.partition(",")
+    if sep != ",":
+        return None
+    try:
+        unit = _require_int(unit_text.strip())
+        if unit < 1:
+            return None
+        return Reflex(unit=unit, action=ReflexKind(action.strip()))
+    except (_BadLine, ValueError):
+        return None
 
 
 def _parse_unit(value: str) -> Unit | None:

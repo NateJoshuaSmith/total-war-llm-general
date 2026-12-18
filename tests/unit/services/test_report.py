@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tw_general.models.battle_state import BattleState, Unit, UnitType
+from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit, UnitType
 from tw_general.services.report import AMMO_LOW_AT, build_report, direction, distance
 from tw_general.services.state_parser import parse_state
 
@@ -298,3 +298,20 @@ def test_unknown_starting_strength_is_called_out() -> None:
 def test_unreadable_lines_are_noted() -> None:
     state = BattleState(tick=4, units=[_unit(2, 1, 0, 0)], skipped_lines=2)
     assert build_report(state).startswith("tick 4 unreadable 2\n")
+
+
+def test_reflex_lines_tell_the_general_what_the_script_did() -> None:
+    state = BattleState(
+        tick=4,
+        units=[_unit(2, 3, 0, 0)],
+        reflexes=[
+            Reflex(unit=3, action=ReflexKind.square),
+            Reflex(unit=3, action=ReflexKind.unsquare),
+        ],
+    )
+    report = build_report(state)
+    assert "unit 3 formed square (reflex)" in report
+    assert "unit 3 left square (reflex)" in report
+    assert report.index("unit 3 formed square (reflex)") < report.index(
+        "unit 3 left square (reflex)"
+    )

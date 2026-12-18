@@ -1,6 +1,6 @@
 import math
 
-from tw_general.models.battle_state import BattleState, Unit, UnitType
+from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit, UnitType
 
 # Shots still left. Line infantry usually start near 10, so 3 means nearly empty.
 AMMO_LOW_AT = 3
@@ -42,7 +42,14 @@ def build_report(state: BattleState, our_alliance: int = 2) -> str:
     lines.append("within150: " + _ids(_within(ours_alive, enemies_alive, WITHIN_METERS)))
     lines.append("cav300: " + _ids(_cavalry_threats(ours_alive, enemies_alive)))
     lines.append("below50: " + _ids(_weak(ours_alive)))
+    lines.extend(_reflex_line(reflex) for reflex in state.reflexes)
     return "\n".join(lines) + "\n"
+
+
+def _reflex_line(reflex: Reflex) -> str:
+    if reflex.action is ReflexKind.square:
+        return f"unit {reflex.unit} formed square (reflex)"
+    return f"unit {reflex.unit} left square (reflex)"
 
 
 def _tick_line(state: BattleState) -> str:

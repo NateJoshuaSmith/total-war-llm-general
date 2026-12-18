@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from tw_general.models.battle_state import BattleState, Unit, UnitType
+from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit, UnitType
 from tw_general.services.state_parser import parse_state
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
@@ -192,4 +192,27 @@ def test_unknown_keys_are_ignored() -> None:
 def test_empty_last_seq_is_none() -> None:
     state = parse_state("tick=1\nlast_seq=\nu=1,1,1,0.0,1.0,10\nend\n")
     assert state.last_seq is None
+    assert len(state.units) == 1
+    assert state.reflexes == []
+
+
+def test_reflex_lines_on_the_tick_they_happen() -> None:
+    text = "\n".join(
+        [
+            "tick=4",
+            "last_seq=9",
+            "u=2,1,3,0.0,0.0,160,160,0.0,inf,0,0,10",
+            "reflex=3,square",
+            "reflex=nope",
+            "reflex=0,square",
+            "reflex=3,unsquare",
+            "end",
+        ]
+    )
+    state = parse_state(text)
+    assert state.reflexes == [
+        Reflex(unit=3, action=ReflexKind.square),
+        Reflex(unit=3, action=ReflexKind.unsquare),
+    ]
+    assert state.skipped_lines == 2
     assert len(state.units) == 1

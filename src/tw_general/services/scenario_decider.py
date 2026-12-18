@@ -14,6 +14,9 @@ from tw_general.models.scenario import (
     OrderStep,
     PaceCheck,
     PlanStep,
+    ReflexCheck,
+    ReflexClosingStep,
+    ReflexReleaseStep,
     Scenario,
     ScenarioProgress,
     ScreenshotStep,
@@ -21,7 +24,7 @@ from tw_general.models.scenario import (
     StepResult,
     WaitStep,
 )
-from tw_general.services.scenario_checks import MarkBook, evaluate, evaluate_pace
+from tw_general.services.scenario_checks import MarkBook, evaluate, evaluate_pace, evaluate_reflex
 
 
 class ScenarioDecider:
@@ -57,26 +60,43 @@ class ScenarioDecider:
         orders: list[OrderIntent] = []
         speed: float | None = None
         plan = ""
+        closing: float | None = None
+        release: float | None = None
         if self.progress.status == "running":
-            orders, speed, plan = self._advance(state)
+            orders, speed, plan, closing, release = self._advance(state)
         self.progress.step = self._index
         self._save(self.progress)
         note = f"scenario {self.progress.status}, step {self._index}/{len(self._scenario.steps)}"
-        return Decision(orders=orders, speed=speed, plan=plan, note=note)
+        return Decision(
+            orders=orders,
+            speed=speed,
+            plan=plan,
+            reflex_closing_m=closing,
+            reflex_release_m=release,
+            note=note,
+        )
 
-    def _advance(self, state: BattleState) -> tuple[list[OrderIntent], float | None, str]:
+    def _advance(
+        self, state: BattleState
+    ) -> tuple[list[OrderIntent], float | None, str, float | None, float | None]:
         now = self._clock()
         orders: list[OrderIntent] = []
         speed: float | None = None
         plan = ""
+        closing: float | None = None
+        release: float | None = None
         steps = self._scenario.steps
+
+        def pending() -> tuple[list[OrderIntent], float | None, str, float | None, float | None]:
+            return orders, speed, plan, closing, release
+
         while self._index < len(steps):
             step = steps[self._index]
             if isinstance(step, WaitStep):
                 if self._wait_until is None:
                     self._wait_until = now + step.wait
                 if now < self._wait_until:
-                    return orders, speed, plan
+                    return pending()
                 self._wait_until = None
                 self._done("wait", True, f"waited {step.wait:g} s")
             elif isinstance(step, MarkStep):
@@ -87,44 +107,85 @@ class ScenarioDecider:
                 detail = str(path) if path else "screenshot failed (not a scenario failure)"
                 self._done("screenshot", True, detail)
             elif isinstance(step, SpeedStep):
-                if orders or speed is not None or plan:
-                    return orders, speed, plan  # a speed step is its own file
+                if self._busy(orders, speed, plan, closing, release):
+                    return pending()  # a speed step is its own file
                 speed = step.speed
                 self._done("speed", True, f"sent speed {step.speed:g}")
                 break
             elif isinstance(step, PlanStep):
-                if orders or speed is not None or plan:
-                    return orders, speed, plan  # a plan step is its own file
+                if self._busy(orders, speed, plan, closing, release):
+                    return pending()  # a plan step is its own file
                 plan = step.plan
                 self._done("plan", True, f"sent plan {step.plan!r}")
                 break
+            elif isinstance(step, ReflexClosingStep):
+                if self._busy(orders, speed, plan, closing, release):
+                    return pending()  # its own file, like speed
+                closing = step.reflex_closing_m
+                self._done(
+                    "reflex_closing_m",
+                    True,
+                    f"sent reflex closing {step.reflex_closing_m:g} m",
+                )
+                break
+            elif isinstance(step, ReflexReleaseStep):
+                if self._busy(orders, speed, plan, closing, release):
+                    return pending()  # its own file, like speed
+                release = step.reflex_release_m
+                detail = f"sent reflex release {step.reflex_release_m:g} m"
+                if step.reflex_closing_m is not None:
+                    closing = step.reflex_closing_m
+                    detail = f"{detail}, reflex closing {step.reflex_closing_m:g} m"
+                self._done("reflex_release_m", True, detail)
+                break
             elif isinstance(step, OrdersStep):
-                if orders or speed is not None or plan:
-                    return orders, speed, plan  # one batch per tick
+                if self._busy(orders, speed, plan, closing, release):
+                    return pending()  # one batch per tick
                 orders.extend(step.orders)
                 self._done("orders", True, f"sent {len(step.orders)} orders")
             elif isinstance(step, OrderStep):
-                if orders or speed is not None or plan:
-                    return (
-                        orders,
-                        speed,
-                        plan,
-                    )  # one order step per tick, so Phase 2 files stay one order
+                if self._busy(orders, speed, plan, closing, release):
+                    # One order step per tick, so Phase 2 files stay one order.
+                    return pending()
                 orders.append(step.order)
-                self._done("order", True, f"sent {step.order!r}")
+                if step.reflex_closing_m is not None:
+                    closing = step.reflex_closing_m
+                if step.reflex_release_m is not None:
+                    release = step.reflex_release_m
+                detail = f"sent {step.order!r}"
+                if step.reflex_closing_m is not None:
+                    detail = f"{detail}, reflex closing {step.reflex_closing_m:g} m"
+                if step.reflex_release_m is not None:
+                    detail = f"{detail}, reflex release {step.reflex_release_m:g} m"
+                self._done("order", True, detail)
             elif isinstance(step, PaceCheck):
                 ok, detail = evaluate_pace(step, self._marks)
                 if ok:
                     self._done(step.check, True, detail)
                     continue
                 self._fail(step.check, detail)
-                return orders, speed, plan
+                return pending()
+            elif isinstance(step, ReflexCheck):
+                ok, detail = evaluate_reflex(step, state)
+                if ok:
+                    self._check_started = None
+                    self._done(step.check, True, detail)
+                    continue
+                if self._check_started is None:
+                    self._check_started = now
+                if now - self._check_started >= step.within_s:
+                    if step.optional:
+                        self._check_started = None
+                        self._done(step.check, True, f"{detail} (optional, continuing)")
+                        continue
+                    self._fail(step.check, detail)
+                return pending()
             else:
                 assert isinstance(step, MovedCheck | CloserCheck | CountCheck | FacingCheck)
                 marked = self._marks.get(step.since)
                 if marked is None:
                     self._fail(step.check, f"no mark named {step.since!r}")
-                    return orders, speed, plan
+                    return pending()
                 ok, detail = evaluate(step, state, marked[0])
                 if ok:
                     self._check_started = None
@@ -134,11 +195,27 @@ class ScenarioDecider:
                     self._check_started = now
                 if now - self._check_started >= step.within_s:
                     self._fail(step.check, detail)
-                return orders, speed, plan
+                return pending()
         if self._index >= len(steps):
             self.progress.status = "passed"
             self.progress.message = "all steps passed"
-        return orders, speed, plan
+        return pending()
+
+    def _busy(
+        self,
+        orders: list[OrderIntent],
+        speed: float | None,
+        plan: str,
+        closing: float | None,
+        release: float | None,
+    ) -> bool:
+        return (
+            bool(orders)
+            or speed is not None
+            or bool(plan)
+            or closing is not None
+            or release is not None
+        )
 
     def _done(self, kind: str, ok: bool, detail: str) -> None:
         self.progress.results.append(StepResult(step=self._index, kind=kind, ok=ok, detail=detail))

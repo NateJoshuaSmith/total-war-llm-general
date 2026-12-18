@@ -1,6 +1,6 @@
 import math
 
-from tw_general.models.battle_state import BattleState, Unit
+from tw_general.models.battle_state import BattleState, ReflexKind, Unit
 from tw_general.models.scenario import (
     Check,
     CloserCheck,
@@ -8,6 +8,7 @@ from tw_general.models.scenario import (
     FacingCheck,
     MovedCheck,
     PaceCheck,
+    ReflexCheck,
     parse_unit_id,
 )
 
@@ -65,6 +66,18 @@ def evaluate(check: Check, now: BattleState, before: BattleState) -> tuple[bool,
         return False, f"{check.unit} has no {field} value"
     ok = value_now < value_then if check.expect == "dropped" else value_now == value_then
     return ok, f"{check.unit} {field} {value_then} -> {value_now}"
+
+
+def evaluate_reflex(check: ReflexCheck, state: BattleState) -> tuple[bool, str]:
+    """True when this tick's state file recorded that reflex for one of our units."""
+    alliance, army, index = parse_unit_id(check.unit)
+    if (alliance, army) != (2, 1):
+        return False, f"{check.unit} is not one of our units"
+    wanted = ReflexKind(check.action)
+    if any(item.unit == index and item.action is wanted for item in state.reflexes):
+        verb = "formed square" if wanted is ReflexKind.square else "left square"
+        return True, f"unit {index} {verb} (reflex)"
+    return False, f"unit {index} has no {check.action} reflex this tick"
 
 
 # A standing unit's horsemen shuffle a few metres. At most this far over the

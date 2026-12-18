@@ -1,0 +1,521 @@
+-- On Lua 5.1, busted gives this file its own environment. dofile runs the battle
+-- script in the real global table, so the flag and the stand-ins the script
+-- reads (battle, battle_vector) have to be set there.
+_G.TWLLM_TEST = true
+dofile("game/napoleon/lodi_battle.battle_script")
+
+local function live_unit(kind, x, z, opts)
+  local state = {
+    x = x,
+    z = z,
+    men = 80,
+    routing = false,
+    shattered = false,
+    kind = kind,
+  }
+  if opts then
+    for key, value in pairs(opts) do
+      state[key] = value
+    end
+  end
+  return {
+    state = state,
+    position = function()
+      return {
+        get_x = function() return state.x end,
+        get_z = function() return state.z end,
+      }
+    end,
+    number_of_men_alive = function() return state.men end,
+    is_cavalry = function() return state.kind == "cav" end,
+    is_infantry = function() return state.kind == "inf" end,
+    is_artillery = function() return state.kind == "art" end,
+    is_routing = function() return state.routing end,
+    is_shattered = function() return state.shattered end,
+  }
+end
+
+describe("cavalry square reflex", function()
+  local real_open
+  local orders_text
+  local state_text
+  local state_writes
+  local calls
+  local seen
+  local fault
+  local saved_battle
+  local saved_vector
+  local infantry
+  local cavalry
+
+  local function collection(items)
+    return {
+      count = function() return #items end,
+      item = function(_, index) return items[index] end,
+    }
+  end
+
+  local function lines_text()
+    return table.concat(twllm_test_lines(), "\n")
+  end
+
+  local function count_text(fragment)
+    local n = 0
+    for line in (lines_text() .. "\n"):gmatch("(.-)\n") do
+      if line:find(fragment, 1, true) then n = n + 1 end
+    end
+    return n
+  end
+
+  local function ability_calls()
+    local n = 0
+    for _, name in ipairs(calls) do
+      if name == "perform_special_ability" then n = n + 1 end
+    end
+    return n
+  end
+
+  local function install()
+    twllm_test_reset()
+    orders_text = nil
+    state_text = ""
+    state_writes = 0
+    calls = {}
+    seen = {}
+    fault = { message = nil }
+    infantry = live_unit("inf", 0, 0)
+    cavalry = live_unit("cav", 200, 0)
+    local controller = {
+      add_units = function() calls[#calls + 1] = "add_units" end,
+      take_control = function() calls[#calls + 1] = "take_control" end,
+      goto_location = function() calls[#calls + 1] = "goto_location" end,
+      perform_special_ability = function(_, name)
+        calls[#calls + 1] = "perform_special_ability"
+        seen.ability = name
+        if fault.message then error(fault.message, 0) end
+      end,
+    }
+    local army = {
+      units = function() return collection({ infantry }) end,
+      create_unit_controller = function()
+        seen.created = (seen.created or 0) + 1
+        return controller
+      end,
+    }
+    local enemy = { armies = function() return collection({ army }) end }
+    local player_army = {
+      units = function() return collection({ cavalry }) end,
+    }
+    local player = { armies = function() return collection({ player_army }) end }
+    saved_battle = battle
+    saved_vector = _G.battle_vector
+    _G.battle = {
+      alliances = function() return collection({ player, enemy }) end,
+    }
+    _G.battle_vector = {
+      new = function()
+        return { set = function() end }
+      end,
+    }
+    real_open = io.open
+    io.open = function(path)
+      if path == "twllm_orders.txt" then
+        if orders_text == nil then return nil end
+        local pos = 1
+        return {
+          read = function(_, n)
+            if pos > #orders_text then return nil end
+            local chunk = orders_text:sub(pos, pos + n - 1)
+            pos = pos + n
+            return chunk
+          end,
+          close = function() end,
+        }
+      end
+      if path == "twllm_state.txt" then
+        state_writes = state_writes + 1
+        return {
+          write = function(_, ...)
+            local parts = {}
+            for i = 1, select("#", ...) do
+              parts[#parts + 1] = tostring(select(i, ...))
+            end
+            state_text = table.concat(parts)
+          end,
+          close = function() end,
+        }
+      end
+      return real_open(path)
+    end
+  end
+
+  local function restore()
+    io.open = real_open
+    _G.battle = saved_battle
+    _G.battle_vector = saved_vector
+  end
+
+  local function tick()
+    twllm_tick()
+  end
+
+  it("forms square at 120 m when the cavalry has closed exactly 15 m", function()
+    install()
+    local ok, err = pcall(function()
+      cavalry.state.x = 135
+      tick()
+      assert.are.equal(0, ability_calls())
+      assert.is_nil(state_text:find("reflex=", 1, true))
+      cavalry.state.x = 120
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal("square_formation", seen.ability)
+      assert.are.equal(1, count_text(
+        "reflex: unit 1 square (cav a1.1.1 at 120 m, closing 15 m)"))
+      assert.is_truthy(state_text:find("reflex=1,square", 1, true))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+      assert.is_nil(lines_text():find("FAILED", 1, true))
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.is_nil(state_text:find("reflex=", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("does not form square when the cavalry is close but has not closed 15 m", function()
+    install()
+    local ok, err = pcall(function()
+      cavalry.state.x = 110
+      tick()
+      cavalry.state.x = 96
+      tick()
+      assert.are.equal(0, ability_calls())
+      assert.are.equal(0, count_text("reflex: unit 1 square"))
+      assert.is_nil(state_text:find("reflex=", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("does not form square at 121 m even when the cavalry closed more than 15 m", function()
+    install()
+    local ok, err = pcall(function()
+      cavalry.state.x = 140
+      tick()
+      cavalry.state.x = 121
+      tick()
+      assert.are.equal(0, ability_calls())
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("forms square when our infantry closes the gap on standing cavalry", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      infantry.state.x = 80
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(1, count_text(
+        "reflex: unit 1 square (cav a1.1.1 at 120 m, closing 80 m)"))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("does not form square against routing cavalry", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      cavalry.state.routing = true
+      tick()
+      assert.are.equal(0, ability_calls())
+      assert.are.equal(0, count_text("reflex: unit 1 square"))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("leaves square after the quiet ticks, and 200 m is still inside", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      cavalry.state.x = 200
+      tick()
+      tick()
+      assert.are.equal(0, count_text("leaves square"))
+      cavalry.state.x = 201
+      tick()
+      assert.are.equal(0, count_text("leaves square"))
+      tick()
+      assert.are.equal(1, count_text("reflex: unit 1 leaves square"))
+      assert.are.equal(2, ability_calls())
+      assert.is_truthy(state_text:find("reflex=1,unsquare", 1, true))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("does not leave square again until the cooldown has passed", function()
+    install()
+    twllm_test_square_settings({ release_ticks = 1 })
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      cavalry.state.x = 250
+      tick()
+      assert.are.equal(1, count_text("leaves square"))
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(3, ability_calls())
+      cavalry.state.x = 400
+      tick()
+      assert.are.equal(1, count_text("leaves square"))
+      tick()
+      assert.are.equal(2, count_text("leaves square"))
+      assert.are.equal(4, ability_calls())
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("leaves a square the general ordered alone", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      orders_text = "seq=1\nunit=1\naction=ability\nname=square_formation\nend\n"
+      cavalry.state.x = 80
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal("square_formation", seen.ability)
+      assert.are.equal(0, count_text("reflex: unit 1 square"))
+      cavalry.state.x = 300
+      tick()
+      tick()
+      tick()
+      assert.are.equal(0, count_text("leaves square"))
+      assert.are.equal(1, ability_calls())
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("a move cancels the reflex square until the cooldown, then it can form again", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, seen.created)
+      orders_text = "seq=4\nunit=1\nx=10\nz=0\nrun=0\nend\n"
+      cavalry.state.x = 300
+      tick()
+      assert.are.equal(0, count_text("leaves square"))
+      cavalry.state.x = 50
+      tick()
+      tick()
+      assert.are.equal(1, count_text("reflex: unit 1 square"))
+      assert.are.equal(1, ability_calls())
+      cavalry.state.x = 400
+      tick()
+      cavalry.state.x = 80
+      tick()
+      assert.are.equal(2, count_text("reflex: unit 1 square"))
+      assert.are.equal(2, ability_calls())
+      assert.are.equal(1, seen.created)
+      assert.is_truthy(lines_text():find("order seq=4 applied", 1, true))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("a square the general ordered is eligible again after he orders square again", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      orders_text = "seq=1\nunit=1\naction=ability\nname=square_formation\nend\n"
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(0, count_text("reflex: unit 1 square"))
+      orders_text = "seq=2\nunit=1\naction=ability\nname=square_formation\nend\n"
+      cavalry.state.x = 80
+      tick()
+      assert.are.equal(1, count_text("reflex: unit 1 square"))
+      assert.are.equal(3, ability_calls())
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("a move, attack or halt hands a general's square back to the reflex", function()
+    install()
+    local ok, err = pcall(function()
+      local samples = {
+        "seq=2\nunit=1\nx=10\nz=0\nrun=0\nend\n",
+        "seq=2\nunit=1\naction=attack\ntarget=1\nrun=1\nend\n",
+        "seq=2\nunit=1\naction=halt\nend\n",
+      }
+      for n = 1, #samples do
+        local sample = samples[n]
+        twllm_test_reset()
+        calls = {}
+        seen = {}
+        infantry.state.x = 0
+        cavalry.state.x = 200
+        orders_text = nil
+        tick()
+        orders_text = "seq=1\nunit=1\naction=ability\nname=square_formation\nend\n"
+        tick()
+        orders_text = sample
+        cavalry.state.x = 300
+        tick()
+        assert.are.equal(0, count_text("reflex: unit 1 square"))
+        cavalry.state.x = 70
+        tick()
+        assert.are.equal(1, count_text("reflex: unit 1 square"))
+        assert.are.equal(1, seen.created)
+        assert.is_nil(lines_text():find("tick ERR", 1, true))
+      end
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("reflex_square=0 turns the reflex off until reflex_square=1", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      orders_text = "seq=1\nreflex_square=0\nend\n"
+      cavalry.state.x = 80
+      tick()
+      assert.are.equal(0, ability_calls())
+      assert.are.equal(1, count_text("reflex square=0"))
+      orders_text = "seq=2\nreflex_square=1\nend\n"
+      cavalry.state.x = 60
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(1, count_text("reflex square=1"))
+      assert.are.equal(1, count_text("reflex: unit 1 square"))
+      assert.is_truthy(state_text:find("reflex=1,square", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("forms square when is_shattered is missing and is_routing errors", function()
+    install()
+    local ok, err = pcall(function()
+      infantry.is_shattered = nil
+      cavalry.is_shattered = nil
+      infantry.is_routing = function() error("missing") end
+      cavalry.is_routing = function() error("missing") end
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(1, count_text("reflex: unit 1 square"))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("does not form square for infantry that is shattered", function()
+    install()
+    local ok, err = pcall(function()
+      infantry.state.shattered = true
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(0, ability_calls())
+      assert.are.equal(0, count_text("reflex: unit 1 square"))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("reflex_closing_m=0 forms square when the gap shrinks by less than 15 m", function()
+    install()
+    local ok, err = pcall(function()
+      cavalry.state.x = 110
+      orders_text = "seq=1\nreflex_closing_m=0\nend\n"
+      tick()
+      assert.are.equal(1, count_text("reflex closing=0"))
+      assert.are.equal(0, ability_calls())
+      cavalry.state.x = 109
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(1, count_text(
+        "reflex: unit 1 square (cav a1.1.1 at 109 m, closing 1 m)"))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("reflex_release_m=50 leaves square while cavalry is still inside 200 m", function()
+    install()
+    local ok, err = pcall(function()
+      cavalry.state.x = 112
+      orders_text = "seq=1\nreflex_closing_m=0\nend\n"
+      tick()
+      assert.are.equal(1, count_text("reflex closing=0"))
+      assert.are.equal(0, ability_calls())
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(1, count_text(
+        "reflex: unit 1 square (cav a1.1.1 at 112 m, closing 0 m)"))
+      orders_text = "seq=2\nreflex_release_m=50\nend\n"
+      tick()
+      assert.are.equal(1, count_text("reflex release=50"))
+      assert.are.equal(0, count_text("leaves square"))
+      tick()
+      assert.are.equal(1, count_text("reflex: unit 1 leaves square"))
+      assert.is_truthy(state_text:find("reflex=1,unsquare", 1, true))
+      orders_text = "seq=3\nreflex_release_m=200\nend\n"
+      tick()
+      assert.are.equal(1, count_text("reflex release=200"))
+      assert.are.equal(3, ability_calls())
+      assert.is_truthy(state_text:find("reflex=1,square", 1, true))
+      tick()
+      tick()
+      assert.are.equal(1, count_text("leaves square"))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("logs a throwing ability once and keeps writing state", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      fault.message = "no square"
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(1, count_text("reflex: unit 1 square FAILED:"))
+      assert.is_truthy(lines_text():find("no square", 1, true))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+      assert.are.equal(2, state_writes)
+      cavalry.state.x = 70
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(1, count_text("square FAILED:"))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+      assert.are.equal(3, state_writes)
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+end)

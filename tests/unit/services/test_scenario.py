@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from tw_general.models.battle_state import BattleState, Unit
+from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit
 from tw_general.models.decision import (
     AttackIntent,
     CameraIntent,
@@ -408,6 +408,194 @@ def test_battle_speed_scenario_compares_half_speed_then_restores_it() -> None:
     assert paces[0].baseline_from == "full_start"
     assert paces[1].record is True
     assert paces[1].from_mark == "restored_start"
+
+
+def _field(
+    tick: int,
+    ours: tuple[float, float],
+    dragoon: tuple[float, float] = (250.0, 396.0),
+    reflexes: list[Reflex] | None = None,
+) -> BattleState:
+    return BattleState(
+        tick=tick,
+        units=[
+            Unit(alliance=2, army=1, index=6, x=ours[0], z=ours[1], men=160),
+            Unit(alliance=1, army=1, index=2, x=dragoon[0], z=dragoon[1], men=120),
+        ],
+        reflexes=reflexes or [],
+    )
+
+
+def test_optional_reflex_check_continues_when_the_time_is_up() -> None:
+    clock = _Clock()
+    decider, saved = _decider(
+        [
+            {
+                "check": "reflex",
+                "unit": "a2.1.6",
+                "action": "square",
+                "within_s": 10,
+                "optional": True,
+            },
+            {"order": {"action": "halt", "unit": 6}, "reflex_closing_m": 0},
+        ],
+        clock,
+    )
+    state = _field(1, (0.0, 0.0))
+    assert decider.decide(state, "").orders == []
+    assert saved[-1].status == "running"
+    clock.now = 10
+    decision = decider.decide(state, "")
+    assert decision.reflex_closing_m == 0
+    assert decision.orders == [HaltIntent(unit=6)]
+    assert saved[-1].status == "passed"
+    assert saved[-1].results[0].ok
+    assert "optional" in saved[-1].results[0].detail
+
+
+def test_reflex_closing_step_sends_the_setting_and_no_orders() -> None:
+    decider, saved = _decider([{"reflex_closing_m": 0}], _Clock())
+    decision = decider.decide(_state(1, (0.0, 0.0)), "")
+    assert decision.orders == []
+    assert decision.reflex_closing_m == 0
+    assert saved[-1].status == "passed"
+
+
+def test_reflex_closing_outside_0_to_50_is_rejected() -> None:
+    for metres in (-1, 51):
+        with pytest.raises(ValidationError):
+            Scenario.model_validate({"name": "x", "steps": [{"reflex_closing_m": metres}]})
+    accepted = Scenario.model_validate(
+        {"name": "x", "steps": [{"reflex_closing_m": 0}, {"reflex_closing_m": 50}]}
+    )
+    assert accepted.steps[0].reflex_closing_m == 0
+    assert accepted.steps[1].reflex_closing_m == 50
+
+
+def test_reflex_release_step_sends_the_setting_and_no_orders() -> None:
+    decider, saved = _decider([{"reflex_release_m": 50}], _Clock())
+    decision = decider.decide(_state(1, (0.0, 0.0)), "")
+    assert decision.orders == []
+    assert decision.reflex_release_m == 50
+    assert decision.reflex_closing_m is None
+    assert saved[-1].status == "passed"
+
+
+def test_reflex_release_step_can_set_closing_on_the_same_file() -> None:
+    decider, saved = _decider(
+        [{"reflex_release_m": 50, "reflex_closing_m": 15}],
+        _Clock(),
+    )
+    decision = decider.decide(_state(1, (0.0, 0.0)), "")
+    assert decision.orders == []
+    assert decision.reflex_release_m == 50
+    assert decision.reflex_closing_m == 15
+    assert saved[-1].status == "passed"
+    assert "reflex closing 15" in saved[-1].results[0].detail
+    with pytest.raises(ValidationError):
+        Scenario.model_validate(
+            {"name": "x", "steps": [{"reflex_release_m": 50, "reflex_closing_m": 51}]}
+        )
+
+
+def test_reflex_release_outside_0_to_1000_is_rejected() -> None:
+    for metres in (-1, 1001):
+        with pytest.raises(ValidationError):
+            Scenario.model_validate({"name": "x", "steps": [{"reflex_release_m": metres}]})
+    accepted = Scenario.model_validate(
+        {"name": "x", "steps": [{"reflex_release_m": 0}, {"reflex_release_m": 1000}]}
+    )
+    assert accepted.steps[0].reflex_release_m == 0
+    assert accepted.steps[1].reflex_release_m == 1000
+
+
+def _cavalry_steps() -> list[dict]:
+    payload = json.loads((SCENARIOS / "cavalry_square.json").read_text(encoding="utf-8"))
+    description = payload["description"]
+    assert "does not charge on its own" in description
+    assert "ignores a move that arrives on the same tick" in description
+    assert "points the camera" in description
+    assert "set back to 15" in description
+    assert "does not form again" in description
+    assert "does not wait for another square" in description
+    return payload["steps"]
+
+
+def test_cavalry_square_scenario_forms_in_place_then_walks_south() -> None:
+    clock = _Clock()
+    decider, saved = _decider(_cavalry_steps(), clock)
+    start = (120.0, -360.0)
+    near = (250.0, 286.0)
+    square = [Reflex(unit=6, action=ReflexKind.square)]
+    unsquare = [Reflex(unit=6, action=ReflexKind.unsquare)]
+    first = decider.decide(_field(1, start), "")
+    assert first.orders == [
+        MoveIntent(unit=6, x=250.0, z=286.0, run=True, angle=0.0, width=40.0),
+        ToggleIntent(action="fire_at_will", unit=6, on=True),
+    ]
+    assert first.reflex_closing_m is None
+    assert first.reflex_release_m is None
+    clock.now = 30
+    still = decider.decide(_field(2, start), "")
+    assert still.orders == []
+    assert saved[-1].status == "running"
+    clock.now = 200
+    arrived = decider.decide(_field(3, near), "")
+    assert arrived.orders == []
+    assert arrived.reflex_closing_m is None
+    assert saved[-1].status == "running"
+    clock.now = 380
+    closing = decider.decide(_field(4, near), "")
+    assert closing.orders == []
+    assert closing.reflex_closing_m == 0
+    assert closing.reflex_release_m is None
+    assert saved[-1].results[-2].ok
+    assert "optional" in saved[-1].results[-2].detail
+    clock.now = 390
+    formed = decider.decide(_field(5, near, reflexes=square), "")
+    assert formed.orders == [CameraIntent(unit=6)]
+    assert formed.reflex_closing_m is None
+    assert formed.reflex_release_m is None
+    clock.now = 393
+    shot = decider.decide(_field(6, near), "")
+    assert shot.orders == []
+    assert shot.reflex_release_m == 50
+    assert shot.reflex_closing_m == 15
+    assert saved[-1].results[-2].kind == "screenshot"
+    clock.now = 400
+    left = decider.decide(_field(7, near, reflexes=unsquare), "")
+    assert left.orders == [CameraIntent(unit=6)]
+    assert left.reflex_release_m is None
+    clock.now = 403
+    clear = decider.decide(_field(8, near), "")
+    assert clear.orders == []
+    assert clear.reflex_release_m == 200
+    assert saved[-1].results[-2].kind == "screenshot"
+    clock.now = 410
+    again = decider.decide(_field(9, near), "")
+    assert again.reflex_release_m is None
+    assert again.reflex_closing_m == 15
+    assert again.orders == [MoveIntent(unit=6, x=250.0, z=136.0, run=False)]
+    assert saved[-1].status == "running"
+    clock.now = 470
+    decider.decide(_field(10, (250.0, 136.0)), "")
+    assert saved[-1].status == "passed"
+
+
+def test_cavalry_square_scenario_sets_closing_without_a_move_when_a_charge_forms_square() -> None:
+    clock = _Clock()
+    decider, _saved = _decider(_cavalry_steps(), clock)
+    decider.decide(_field(1, (120.0, -360.0)), "")
+    clock.now = 200
+    decider.decide(_field(2, (250.0, 286.0)), "")
+    clock.now = 210
+    charged = decider.decide(
+        _field(3, (250.0, 286.0), reflexes=[Reflex(unit=6, action=ReflexKind.square)]),
+        "",
+    )
+    assert charged.reflex_closing_m == 0
+    assert charged.reflex_release_m is None
+    assert charged.orders == []
 
 
 def test_progress_round_trips_through_json() -> None:

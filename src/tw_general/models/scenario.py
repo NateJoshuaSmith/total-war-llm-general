@@ -32,6 +32,9 @@ class OrderStep(_Step):
     """Send one order. Units are our army's indexes, as in send_order."""
 
     order: OrderIntent
+    # Test settings, written on the same file as the order.
+    reflex_closing_m: float | None = Field(default=None, ge=0, le=50, allow_inf_nan=False)
+    reflex_release_m: float | None = Field(default=None, ge=0, le=1000, allow_inf_nan=False)
 
 
 class OrdersStep(_Step):
@@ -58,6 +61,26 @@ class SpeedStep(_Step):
     """Set the battle speed and send no orders. 1 is normal. The slowest is 0.1."""
 
     speed: float = Field(ge=0.1, le=1, allow_inf_nan=False)
+
+
+class ReflexClosingStep(_Step):
+    """Set how many metres of closing count as a charge, and send no orders.
+
+    A test setting for the cavalry-square reflex. 0 means our own approach counts.
+    """
+
+    reflex_closing_m: float = Field(ge=0, le=50, allow_inf_nan=False)
+
+
+class ReflexReleaseStep(_Step):
+    """Set how far cavalry must be before a reflex square is left, and send no orders.
+
+    A test setting. 50 means cavalry at 112 m counts as gone. 200 is the battle default.
+    It may also set reflex_closing_m, and both go in the same file.
+    """
+
+    reflex_release_m: float = Field(ge=0, le=1000, allow_inf_nan=False)
+    reflex_closing_m: float | None = Field(default=None, ge=0, le=50, allow_inf_nan=False)
 
 
 class PlanStep(_Step):
@@ -122,6 +145,26 @@ class FacingCheck(_Check):
     tolerance: float = Field(default=15.0, gt=0, le=90)
 
 
+class ReflexCheck(_Step):
+    """The cavalry-square reflex formed or left square for this unit on this tick.
+
+    The state file carries the line only on the tick it happens, same as the Lua log.
+    """
+
+    check: Literal["reflex"]
+    unit: str
+    action: Literal["square", "unsquare"]
+    within_s: float = Field(default=0.0, ge=0)
+    # When time runs out, the step passes and the scenario continues.
+    optional: bool = False
+
+    @field_validator("unit")
+    @classmethod
+    def _unit_id(cls, value: str) -> str:
+        parse_unit_id(value)
+        return value
+
+
 class PaceCheck(BaseModel):
     """Metres per real second for one unit between two marks.
 
@@ -161,7 +204,20 @@ class PaceCheck(BaseModel):
 def _step_kind(value: Any) -> str:
     keys = value if isinstance(value, dict) else value.__dict__
     # "orders" before "order": the names are different keys, and a batch is its own step.
-    for kind in ("orders", "order", "wait", "mark", "screenshot", "speed", "plan"):
+    # Both settings on one step is the release step. Closing is listed first below.
+    if "order" not in keys and "reflex_release_m" in keys and "reflex_closing_m" in keys:
+        return "reflex_release_m"
+    for kind in (
+        "orders",
+        "order",
+        "wait",
+        "mark",
+        "screenshot",
+        "speed",
+        "plan",
+        "reflex_closing_m",
+        "reflex_release_m",
+    ):
         if kind in keys:
             return kind
     check = keys.get("check")
@@ -178,11 +234,14 @@ Step = Annotated[
     | Annotated[ScreenshotStep, Tag("screenshot")]
     | Annotated[SpeedStep, Tag("speed")]
     | Annotated[PlanStep, Tag("plan")]
+    | Annotated[ReflexClosingStep, Tag("reflex_closing_m")]
+    | Annotated[ReflexReleaseStep, Tag("reflex_release_m")]
     | Annotated[MovedCheck, Tag("moved")]
     | Annotated[CloserCheck, Tag("closer")]
     | Annotated[CountCheck, Tag("count")]
     | Annotated[FacingCheck, Tag("facing")]
-    | Annotated[PaceCheck, Tag("pace")],
+    | Annotated[PaceCheck, Tag("pace")]
+    | Annotated[ReflexCheck, Tag("reflex")],
     Discriminator(_step_kind),
 ]
 

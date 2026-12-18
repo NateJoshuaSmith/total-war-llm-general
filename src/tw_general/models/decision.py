@@ -114,6 +114,10 @@ class Decision(BaseModel):
     speed: float | None = Field(default=None, ge=0.1, le=1, allow_inf_nan=False)
     # One line of the plan. Empty means the orders file gets no plan=.
     plan: str = ""
+    # Test setting for how many metres of closing form square. None leaves it alone.
+    reflex_closing_m: float | None = Field(default=None, ge=0, le=50, allow_inf_nan=False)
+    # Test setting for how far cavalry must be before square is left. None leaves it alone.
+    reflex_release_m: float | None = Field(default=None, ge=0, le=1000, allow_inf_nan=False)
     note: str = ""
 
 
