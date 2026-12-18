@@ -1,0 +1,21 @@
+{
+  "name": "fire_at_will",
+  "battle": "test1",
+  "description": "Fire at will off, then on. Our infantry unit 3 runs to about 75 m in front of French unit 4 (at 100 m nobody fires) with fire at will off: its ammo must stay the same for 20 s. After fire at will on, its ammo drops. Skirmish and melee are switched on and off too; those only show as Lua 'applied' lines and a screenshot.",
+  "steps": [
+    {"order": {"action": "fire_at_will", "unit": 3, "on": false}},
+    {"order": {"action": "move", "unit": 3, "x": 0, "z": 295, "run": true}},
+    {"check": "closer", "unit": "a2.1.3", "to": "a1.1.4", "since": "start", "min_m": 640, "within_s": 220},
+    {"mark": "in_range"},
+    {"wait": 20},
+    {"check": "ammo", "unit": "a2.1.3", "since": "in_range", "expect": "unchanged"},
+    {"order": {"action": "fire_at_will", "unit": 3, "on": true}},
+    {"check": "ammo", "unit": "a2.1.3", "since": "in_range", "expect": "dropped", "within_s": 45},
+    {"order": {"action": "skirmish", "unit": 3, "on": true}},
+    {"order": {"action": "melee", "unit": 3, "on": true}},
+    {"screenshot": "skirmish_melee_on"},
+    {"order": {"action": "skirmish", "unit": 3, "on": false}},
+    {"order": {"action": "melee", "unit": 3, "on": false}},
+    {"order": {"action": "release", "unit": 3}}
+  ]
+}
