@@ -39,10 +39,33 @@ def evaluate(check: Check, now: BattleState, before: BattleState) -> tuple[bool,
         )
 
     assert isinstance(check, CountCheck)
-    field = "men" if check.check == "men" else "ammo"
+    if check.check == "ammo":
+        return _ammo_per_man(check, unit_now, unit_then)
+    field = "men"
     value_now = getattr(unit_now, field)
     value_then = getattr(unit_then, field)
     if value_now is None or value_then is None:
         return False, f"{check.unit} has no {field} value"
     ok = value_now < value_then if check.expect == "dropped" else value_now == value_then
     return ok, f"{check.unit} {field} {value_then} -> {value_now}"
+
+
+# Ammo is the unit's total rounds, so it falls when men die even if nobody fires
+# (about 10 rounds per man lost in test1). One volley costs a round per man, so
+# compare rounds per living man and ignore drifts under half a round.
+_AMMO_PER_MAN_STEP = 0.5
+
+
+def _ammo_per_man(check: CountCheck, unit_now: Unit, unit_then: Unit) -> tuple[bool, str]:
+    if unit_now.ammo is None or unit_then.ammo is None:
+        return False, f"{check.unit} has no ammo value"
+    if not unit_now.men or not unit_then.men:
+        return False, f"{check.unit} has no men left"
+    then = unit_then.ammo / unit_then.men
+    now = unit_now.ammo / unit_now.men
+    dropped = then - now >= _AMMO_PER_MAN_STEP
+    ok = dropped if check.expect == "dropped" else abs(now - then) < _AMMO_PER_MAN_STEP
+    return ok, (
+        f"{check.unit} ammo {unit_then.ammo} -> {unit_now.ammo} "
+        f"({then:.2f} -> {now:.2f} rounds per man)"
+    )
