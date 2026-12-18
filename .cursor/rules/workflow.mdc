@@ -18,7 +18,7 @@ Read `CLAUDE.md` and `docs/DECISIONS.md` before starting. They are the source of
    - `ruff format --check .`
    - `lint-imports`
    - `pytest`
-   - `luacheck game/` and `busted tests/lua`
+   - `luacheck game/` and `busted tests/lua`, run on Lua 5.1 in WSL, the same as CI: `wsl -d Ubuntu -e bash -c 'cd /mnt/c/<path to this checkout> && busted tests/lua && luacheck game/'`. On Lua 5.1, a global a spec sets for the battle script must go on `_G`.
 6. Commit with a clear message, then `git push -u origin <branch>`.
 7. Open the PR: `gh pr create --base main --title "<issue title>" --body "..."`. Write the body in the format under "PR descriptions" below.
 8. Tell Nathan the PR number and stop. Claude Code reviews it.
