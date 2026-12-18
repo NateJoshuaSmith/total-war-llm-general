@@ -37,8 +37,9 @@ All three are plain ASCII text, one `key=value` per line, and **last line `end`*
 | `name` | Special ability for `ability` | Required for `ability`. One of `square_formation`, `fire_and_advance`, `wedge_formation`, `unlimber`, `rally`. Letters and `_` only |
 | `angle` | Facing in degrees for a `move`. 0 faces +z (north); the angle increases clockwise, the same convention as `bearing` in the state file | Optional. Both `angle` and `width`, or neither. Must be finite |
 | `width` | Line width in metres for a `move` | Optional. Both or neither. Finite and greater than 0. Order validation also requires 10 to 400 m |
+| `speed` | Battle speed for this new `seq` | Optional. Finite number from 0.1 to 1 inclusive. 1 is normal speed. There is no pause. Top-level only, not on an `o=` line. See "Battle speed" |
 
-Unknown keys are ignored. Python writes the file atomically (`.tmp` then rename, retrying if Windows has it locked). For the three mode orders, Lua calls `controller:fire_at_will(on)`, `controller:skirmish(on)` or `controller:melee(on)` with a boolean, and logs `order seq=... unit N fire_at_will=true` (and the same shape for skirmish and melee).
+Unknown keys are ignored. `speed=` is not an unknown key. Python writes the file atomically (`.tmp` then rename, retrying if Windows has it locked). For the three mode orders, Lua calls `controller:fire_at_will(on)`, `controller:skirmish(on)` or `controller:melee(on)` with a boolean, and logs `order seq=... unit N fire_at_will=true` (and the same shape for skirmish and melee).
 
 A `move` with both `angle` and `width` calls `controller:goto_location_angle_width(target, angle, width, run)`. A `move` with neither calls `goto_location(target, run)`, and Python leaves the two keys out of the file.
 
@@ -48,7 +49,7 @@ A `move` with both `angle` and `width` calls `controller:goto_location_angle_wid
 
 ### Several orders in one file
 
-A file with no `o=` lines is one order, in the format above. `send_order` and a scenario `order` step still write that.
+A file with no `o=` lines and no `speed=` line is one order, in the format above. `send_order` and a scenario `order` step still write that. A file with `speed=` and no order is the speed-only file in "Battle speed".
 
 A file with `o=` lines is one batch. One `seq` for the whole file, then up to 30 `o=` lines, then `end`. Each `o=` line is one order: the same keys as above, joined with `;`. `seq` is not repeated on the line. `action` may be left out and means `move`. Numbers are written the same way as in a single order (`60.0`, not `60`).
 
@@ -64,13 +65,33 @@ A bad `o=` line does not reject the file. Lua skips it, logs `order seq=<seq>/<n
 
 `last_seq` in the state file is the batch `seq`. The deploy baseline uses that same `seq` and does not act on the file.
 
-A file with `o=` lines and also a single-order key at the top (`unit`, `action`, `x`, `z`, `run`, `target`, `on`, `name`, `angle`, `width`) is rejected: `orders rejected: mixed formats`. More than 30 `o=` lines is rejected: `orders rejected: too many orders`. Unknown top-level keys are ignored (`plan=` and `speed=` come later). The file must still fit in 4096 bytes.
+A file with `o=` lines and also a single-order key at the top (`unit`, `action`, `x`, `z`, `run`, `target`, `on`, `name`, `angle`, `width`) is rejected: `orders rejected: mixed formats`. More than 30 `o=` lines is rejected: `orders rejected: too many orders`. Unknown top-level keys are ignored (`plan=` comes later). `speed=` may sit next to one order, next to `o=` lines, or on its own. The file must still fit in 4096 bytes.
 
-Python writes a batch with the same temp-file rename as one order. One valid order is still written in the single-order format. Two or more go out as `o=` lines under one `seq`.
+Python writes a batch with the same temp-file rename as one order. One valid order is still written in the single-order format. Two or more go out as `o=` lines under one `seq`. When a speed is set, `speed=` is the line after `seq`.
+
+### Battle speed
+
+`speed=` is optional. It is a finite number from 0.1 to 1 inclusive. 1 is normal speed. There is no pause. Speed 0 freezes the battle and this script's timer with it, because the timer runs on game time. The game then writes no more state, so nothing can tell it to start again.
+
+Lua applies it once per new `seq`, before the orders in that file, in its own pcall. It calls `battle:modify_battle_speed(n)` and logs `battle speed=<n> applied` or `battle speed=<n> FAILED: <error>`. `<n>` is the text from the file. If the call is missing or throws, that line is logged once and the orders in the same file still run. The same `seq` is not applied again.
+
+The script's timer runs on game time, so at speed s Lua reads the orders file every 3/s real seconds (6 s at 0.5).
+
+A file with only `seq`, `speed` and `end` is valid. It changes the speed and gives no order:
+
+```
+seq=1793507896189
+speed=0.5
+end
+```
+
+An empty `speed=` is `orders rejected: missing speed`. Anything that is not a finite number from 0.1 to 1 (including 0, NaN and infinity) is `orders rejected: bad speed`, and the orders in that file do not run. `speed` on an `o=` line is not the battle speed.
+
+Python refuses a speed outside 0.1 to 1 before it writes the file. `send_order --speed 0.5` writes a speed-only file. `--speed` may also be added to an order, and the file then has both. If that decision's orders were refused, the speed is still written on its own.
 
 ## Order validation
 
-The bridge checks every order against the live state before writing the orders file. An order that fails is not written. The bridge logs `order rejected: <reason>` and counts it in `invalid_orders`, plus one count per reason kind in `metrics.json` (`rejections`). The reason is short enough to show back to the general. Nothing else is written for a rejection.
+The bridge checks every order against the live state before writing the orders file. An order that fails is not written. The bridge logs `order rejected: <reason>` and counts it in `invalid_orders`, plus one count per reason kind in `metrics.json` (`rejections`). The reason is short enough to show back to the general. Nothing else is written for a rejection. A speed on the same decision is still written, with the orders that passed or on its own when every order was refused.
 
 - `unit` must be an index in our first army (our alliance, army 1). Example: `unit 7: no such unit (we have 6)`.
 - The unit must be alive (`men` > 0) and not shattered.
@@ -188,12 +209,13 @@ It fails fast when Napoleon.exe or the bridge exits, a Lua line contains `tick E
 }
 ```
 
-Steps run in order. An `order` step is one order per bridge tick (about 3 s), still written as a single-order file. An `orders` step sends its whole list in that tick, as one batch.
+Steps run in order. An `order` step is one order per bridge tick (about 3 s), still written as a single-order file. An `orders` step sends its whole list in that tick, as one batch. A `speed` step sends a speed-only file in its own tick.
 
 | Step | Does |
 | --- | --- |
 | `{"order": {...}}` | Sends one order. `unit` is our army's index, as in `send_order`. `action` is `move` (the default; optional `angle` in degrees and `width` in metres, both or neither), `release`, `halt`, `attack` (`target`, `run`), `fire_at_will`, `skirmish` or `melee` (`on` true or false), `camera`, or `ability` (`name` one of `square_formation`, `fire_and_advance`, `wedge_formation`, `unlimber`, `rally`); each new Phase 2 order adds its own. |
 | `{"orders": [ {...}, {...} ]}` | Sends every order in the list as one batch, in one tick. Each item is the same as an `order` step. |
+| `{"speed": 0.5}` | Sends a speed-only file. From 0.1 to 1 inclusive. 1 is normal speed. There is no pause, because the script timer runs on game time. |
 | `{"wait": seconds}` | Waits, measured in bridge ticks, so to within about 3 s. |
 | `{"mark": "name"}` | Remembers the current state. `start` is set automatically to the first state. |
 | `{"screenshot": "label"}` | Saves `screenshots/label.png` (the whole screen, using Windows' own screen copy). A failed screenshot doesn't fail the run. Send a `camera` order first to look at one of our units up close. Otherwise the game camera stays on the player's army and our units are small in the picture. |
@@ -201,6 +223,10 @@ Steps run in order. An `order` step is one order per bridge tick (about 3 s), st
 | `{"check": "closer", "unit", "to", "since", "min_m", "within_s"?}` | The gap between two units shrank by at least `min_m`. |
 | `{"check": "facing", "unit", "degrees", "tolerance"?, "within_s"?}` | The unit's bearing is within `tolerance` (default 15) of `degrees`. Bearing as in the state file: 0 = facing +z, clockwise. |
 | `{"check": "men" or "ammo", "unit", "since", "expect": "dropped" or "unchanged", "within_s"?}` | Compares with the mark. `ammo` compares rounds per living man (a volley costs one each); "dropped" means at least 0.1 rounds per man (ranks fire in turn, so 30 s of firing costs 0.2-0.4), so men dying with their rounds doesn't count as firing. |
+| `{"check": "pace", "unit", "from", "to", "max_ratio", "baseline_from", "baseline_to"}` | Metres per real second between two marks. The pace from `from` to `to` must be at most `max_ratio` times the pace from `baseline_from` to `baseline_to` (0.7 means the later leg is at most 70% of the earlier one). Real seconds are the bridge clock at the two marks, not battle ticks. |
+| `{"check": "pace", "unit", "from", "to", "record": true}` | Same pace, and the check passes either way. The detail gives the pace and says whether the unit stopped. 3 m or less over the interval counts as stopped, because a standing unit shuffles a few metres. |
+
+A pace check runs once. A missing mark, a unit missing from either state, or no time between the marks fails it. A baseline pace of 0 fails a `max_ratio` check.
 
 Units in checks use the report's IDs: `a2.1.3` = alliance 2, army 1, unit 3. A check with `within_s` is retried on every state until it passes or the time is up; without it, it's checked once. A failed check stops the scenario and reports the values it saw.
 

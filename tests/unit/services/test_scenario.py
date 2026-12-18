@@ -19,12 +19,14 @@ from tw_general.models.scenario import (
     FacingCheck,
     MovedCheck,
     OrdersStep,
+    PaceCheck,
     Scenario,
     ScenarioProgress,
+    SpeedStep,
     parse_unit_id,
 )
 from tw_general.repositories.run_files import ScenarioRepository
-from tw_general.services.scenario_checks import evaluate
+from tw_general.services.scenario_checks import evaluate, evaluate_pace
 from tw_general.services.scenario_decider import ScenarioDecider
 
 SCENARIOS = Path(__file__).resolve().parents[3] / "eval" / "scenarios"
@@ -287,6 +289,107 @@ def test_unknown_mark_fails() -> None:
     )
     decider.decide(_state(1, (0, 0)), "")
     assert saved[-1].status == "failed"
+
+
+def _at(tick: int, index: int, xz: tuple[float, float]) -> BattleState:
+    return BattleState(
+        tick=tick,
+        units=[Unit(alliance=2, army=1, index=index, x=xz[0], z=xz[1], men=160)],
+    )
+
+
+def test_pace_on_two_legs_is_at_most_the_ratio() -> None:
+    marks = {
+        "full_start": (_at(1, 3, (-120.0, -360.0)), 0.0),
+        "full_end": (_at(8, 3, (-120.0, -380.0)), 20.0),
+        "half_start": (_at(10, 3, (-120.0, -380.0)), 26.0),
+        "half_end": (_at(17, 3, (-120.0, -390.0)), 46.0),
+    }
+    check = PaceCheck.model_validate(
+        {
+            "check": "pace",
+            "unit": "a2.1.3",
+            "from": "half_start",
+            "to": "half_end",
+            "max_ratio": 0.7,
+            "baseline_from": "full_start",
+            "baseline_to": "full_end",
+        }
+    )
+    ok, detail = evaluate_pace(check, marks)
+    assert ok
+    assert "0.50 of 1.00" in detail
+    assert "max 0.70" in detail
+
+    still_fast = dict(marks)
+    still_fast["half_end"] = (_at(17, 3, (-120.0, -398.0)), 46.0)
+    ok, detail = evaluate_pace(check, still_fast)
+    assert not ok
+    assert "0.90 of 1.00" in detail
+
+
+def test_recorded_pace_notes_whether_the_unit_stopped() -> None:
+    check = PaceCheck.model_validate(
+        {
+            "check": "pace",
+            "unit": "a2.1.3",
+            "from": "paused_start",
+            "to": "paused_end",
+            "record": True,
+        }
+    )
+    stopped = {
+        "paused_start": (_at(1, 3, (0.0, 0.0)), 0.0),
+        "paused_end": (_at(2, 3, (0.0, 1.0)), 20.0),
+    }
+    ok, detail = evaluate_pace(check, stopped)
+    assert ok
+    assert "stopped" in detail
+
+    moving = {
+        "paused_start": stopped["paused_start"],
+        "paused_end": (_at(2, 3, (0.0, 20.0)), 20.0),
+    }
+    ok, detail = evaluate_pace(check, moving)
+    assert ok
+    assert "kept moving" in detail
+
+
+def test_pace_check_needs_a_ratio_or_record() -> None:
+    with pytest.raises(ValidationError):
+        PaceCheck.model_validate({"check": "pace", "unit": "a2.1.3", "from": "a", "to": "b"})
+
+
+def test_speed_step_sends_speed_and_no_orders() -> None:
+    decider, saved = _decider([{"speed": 0.5}], _Clock())
+    decision = decider.decide(_state(1, (0.0, 0.0)), "")
+    assert decision.orders == []
+    assert decision.speed == 0.5
+    assert saved[-1].status == "passed"
+    assert saved[-1].results[0].kind == "speed"
+
+
+def test_speed_outside_0_1_to_1_is_rejected() -> None:
+    for speed in (0, 0.05, 2, -0.1):
+        with pytest.raises(ValidationError):
+            Scenario.model_validate({"name": "x", "steps": [{"speed": speed}]})
+    accepted = Scenario.model_validate({"name": "x", "steps": [{"speed": 0.1}]})
+    assert isinstance(accepted.steps[0], SpeedStep)
+    assert accepted.steps[0].speed == 0.1
+
+
+def test_battle_speed_scenario_compares_half_speed_then_restores_it() -> None:
+    scenario = ScenarioRepository(SCENARIOS).read("battle_speed")
+    assert scenario.battle == "test1"
+    speeds = [step.speed for step in scenario.steps if isinstance(step, SpeedStep)]
+    assert speeds == [0.5, 1.0]
+    paces = [step for step in scenario.steps if isinstance(step, PaceCheck)]
+    assert len(paces) == 2
+    assert paces[0].max_ratio == 0.7
+    assert paces[0].from_mark == "half_start"
+    assert paces[0].baseline_from == "full_start"
+    assert paces[1].record is True
+    assert paces[1].from_mark == "restored_start"
 
 
 def test_progress_round_trips_through_json() -> None:

@@ -12,22 +12,24 @@ from tw_general.models.scenario import (
     MovedCheck,
     OrdersStep,
     OrderStep,
+    PaceCheck,
     Scenario,
     ScenarioProgress,
     ScreenshotStep,
+    SpeedStep,
     StepResult,
     WaitStep,
 )
-from tw_general.services.scenario_checks import evaluate
+from tw_general.services.scenario_checks import MarkBook, evaluate, evaluate_pace
 
 
 class ScenarioDecider:
     """Plays a scenario's steps, one battle state at a time, instead of deciding.
 
     Called once per new state (every ~3 s). It runs steps in order until one has to
-    wait for a later state: a wait, a check that isn't true yet, or a second order
-    step. An orders step sends its whole list in this tick. Progress goes to `save`
-    every call.
+    wait for a later state: a wait, a check that isn't true yet, a speed step, or a
+    second order step. An orders step sends its whole list in this tick. A speed
+    step sends a speed-only file. Progress goes to `save` every call.
     """
 
     def __init__(
@@ -41,25 +43,28 @@ class ScenarioDecider:
         self._save = save
         self._screenshot = screenshot
         self._clock = clock
-        self._marks: dict[str, BattleState] = {}
+        self._marks: MarkBook = {}
         self._index = 0
         self._wait_until: float | None = None
         self._check_started: float | None = None
         self.progress = ScenarioProgress(name=scenario.name, total=len(scenario.steps))
 
     def decide(self, state: BattleState, report: str) -> Decision:
-        self._marks.setdefault("start", state)
+        if "start" not in self._marks:
+            self._marks["start"] = (state, self._clock())
         orders: list[OrderIntent] = []
+        speed: float | None = None
         if self.progress.status == "running":
-            orders = self._advance(state)
+            orders, speed = self._advance(state)
         self.progress.step = self._index
         self._save(self.progress)
         note = f"scenario {self.progress.status}, step {self._index}/{len(self._scenario.steps)}"
-        return Decision(orders=orders, note=note)
+        return Decision(orders=orders, speed=speed, note=note)
 
-    def _advance(self, state: BattleState) -> list[OrderIntent]:
+    def _advance(self, state: BattleState) -> tuple[list[OrderIntent], float | None]:
         now = self._clock()
         orders: list[OrderIntent] = []
+        speed: float | None = None
         steps = self._scenario.steps
         while self._index < len(steps):
             step = steps[self._index]
@@ -67,33 +72,46 @@ class ScenarioDecider:
                 if self._wait_until is None:
                     self._wait_until = now + step.wait
                 if now < self._wait_until:
-                    return orders
+                    return orders, speed
                 self._wait_until = None
                 self._done("wait", True, f"waited {step.wait:g} s")
             elif isinstance(step, MarkStep):
-                self._marks[step.mark] = state
+                self._marks[step.mark] = (state, now)
                 self._done("mark", True, f"marked {step.mark!r} at tick {state.tick}")
             elif isinstance(step, ScreenshotStep):
                 path = self._screenshot(step.screenshot)
                 detail = str(path) if path else "screenshot failed (not a scenario failure)"
                 self._done("screenshot", True, detail)
+            elif isinstance(step, SpeedStep):
+                if orders or speed is not None:
+                    return orders, speed  # a speed step is its own file
+                speed = step.speed
+                self._done("speed", True, f"sent speed {step.speed:g}")
+                break
             elif isinstance(step, OrdersStep):
-                if orders:
-                    return orders  # one batch per tick
+                if orders or speed is not None:
+                    return orders, speed  # one batch per tick
                 orders.extend(step.orders)
                 self._done("orders", True, f"sent {len(step.orders)} orders")
             elif isinstance(step, OrderStep):
-                if orders:
-                    return orders  # one order step per tick, so Phase 2 files stay one order
+                if orders or speed is not None:
+                    return orders, speed  # one order step per tick, so Phase 2 files stay one order
                 orders.append(step.order)
                 self._done("order", True, f"sent {step.order!r}")
+            elif isinstance(step, PaceCheck):
+                ok, detail = evaluate_pace(step, self._marks)
+                if ok:
+                    self._done(step.check, True, detail)
+                    continue
+                self._fail(step.check, detail)
+                return orders, speed
             else:
                 assert isinstance(step, MovedCheck | CloserCheck | CountCheck | FacingCheck)
-                before = self._marks.get(step.since)
-                if before is None:
+                marked = self._marks.get(step.since)
+                if marked is None:
                     self._fail(step.check, f"no mark named {step.since!r}")
-                    return orders
-                ok, detail = evaluate(step, state, before)
+                    return orders, speed
+                ok, detail = evaluate(step, state, marked[0])
                 if ok:
                     self._check_started = None
                     self._done(step.check, True, detail)
@@ -102,10 +120,11 @@ class ScenarioDecider:
                     self._check_started = now
                 if now - self._check_started >= step.within_s:
                     self._fail(step.check, detail)
-                return orders
-        self.progress.status = "passed"
-        self.progress.message = "all steps passed"
-        return orders
+                return orders, speed
+        if self._index >= len(steps):
+            self.progress.status = "passed"
+            self.progress.message = "all steps passed"
+        return orders, speed
 
     def _done(self, kind: str, ok: bool, detail: str) -> None:
         self.progress.results.append(StepResult(step=self._index, kind=kind, ok=ok, detail=detail))

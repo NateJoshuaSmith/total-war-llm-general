@@ -6,6 +6,7 @@ from pathlib import Path
 from tw_general.models.order import (
     AbilityOrder,
     AttackOrder,
+    BattleSpeed,
     CameraOrder,
     HaltOrder,
     Order,
@@ -46,85 +47,79 @@ def _pairs(order: Order) -> str:
     return ";".join(parts)
 
 
-def _render_batch(seq: int, orders: Sequence[Order]) -> bytes:
+def format_speed(speed: float) -> str:
+    """Text for a speed= line. 0.5 stays 0.5, 1 stays 1. Refuses anything outside 0.1 to 1."""
+    number = BattleSpeed(speed=speed).speed
+    text = f"{number:.6f}".rstrip("0").rstrip(".")
+    if text in {"", "-0"}:
+        return "0"
+    return text
+
+
+def _finish(seq: int, body: list[str], speed: float | None) -> bytes:
     lines = [f"seq={seq}"]
-    lines.extend(f"o={_pairs(order)}" for order in orders)
+    if speed is not None:
+        lines.append(f"speed={format_speed(speed)}")
+    lines.extend(body)
     lines.append("end")
     return ("\n".join(lines) + "\n").encode("ascii")
 
 
-def _render(order: Order) -> bytes:
+def _render_batch(seq: int, orders: Sequence[Order], speed: float | None = None) -> bytes:
+    return _finish(seq, [f"o={_pairs(order)}" for order in orders], speed)
+
+
+def _body(order: Order) -> list[str]:
     if isinstance(order, ReleaseOrder):
-        lines = (
-            f"seq={order.seq}",
-            f"unit={order.unit}",
-            "action=release",
-            "end",
-        )
-    elif isinstance(order, HaltOrder):
-        lines = (
-            f"seq={order.seq}",
-            f"unit={order.unit}",
-            "action=halt",
-            "end",
-        )
-    elif isinstance(order, AttackOrder):
-        lines = (
-            f"seq={order.seq}",
+        return [f"unit={order.unit}", "action=release"]
+    if isinstance(order, HaltOrder):
+        return [f"unit={order.unit}", "action=halt"]
+    if isinstance(order, AttackOrder):
+        return [
             f"unit={order.unit}",
             "action=attack",
             f"target={order.target}",
             f"run={1 if order.run else 0}",
-            "end",
-        )
-    elif isinstance(order, ToggleOrder):
-        lines = (
-            f"seq={order.seq}",
+        ]
+    if isinstance(order, ToggleOrder):
+        return [
             f"unit={order.unit}",
             f"action={order.action}",
             f"on={1 if order.on else 0}",
-            "end",
-        )
-    elif isinstance(order, CameraOrder):
-        lines = (
-            f"seq={order.seq}",
-            f"unit={order.unit}",
-            "action=camera",
-            "end",
-        )
-    elif isinstance(order, AbilityOrder):
-        lines = (
-            f"seq={order.seq}",
-            f"unit={order.unit}",
-            "action=ability",
-            f"name={order.name}",
-            "end",
-        )
-    else:
-        parts = [
-            f"seq={order.seq}",
-            f"unit={order.unit}",
-            f"x={order.x}",
-            f"z={order.z}",
-            f"run={1 if order.run else 0}",
         ]
-        if order.angle is not None and order.width is not None:
-            parts.append(f"angle={order.angle}")
-            parts.append(f"width={order.width}")
-        parts.append("end")
-        lines = tuple(parts)
-    return ("\n".join(lines) + "\n").encode("ascii")
+    if isinstance(order, CameraOrder):
+        return [f"unit={order.unit}", "action=camera"]
+    if isinstance(order, AbilityOrder):
+        return [f"unit={order.unit}", "action=ability", f"name={order.name}"]
+    parts = [
+        f"unit={order.unit}",
+        f"x={order.x}",
+        f"z={order.z}",
+        f"run={1 if order.run else 0}",
+    ]
+    if order.angle is not None and order.width is not None:
+        parts.append(f"angle={order.angle}")
+        parts.append(f"width={order.width}")
+    return parts
+
+
+def _render(order: Order, speed: float | None = None) -> bytes:
+    return _finish(order.seq, _body(order), speed)
 
 
 class OrdersFileRepository:
     def __init__(self, path: Path) -> None:
         self._path = Path(path)
 
-    def write(self, order: Order) -> None:
-        self._commit(_render(order))
+    def write(self, order: Order, speed: float | None = None) -> None:
+        self._commit(_render(order, speed))
 
-    def write_batch(self, seq: int, orders: Sequence[Order]) -> None:
-        self._commit(_render_batch(seq, orders))
+    def write_batch(self, seq: int, orders: Sequence[Order], speed: float | None = None) -> None:
+        self._commit(_render_batch(seq, orders, speed))
+
+    def write_speed(self, seq: int, speed: float) -> None:
+        """A file with seq, speed and end, and no orders."""
+        self._commit(_finish(seq, [], speed))
 
     def _commit(self, payload: bytes) -> None:
         temporary = Path(str(self._path) + ".tmp")

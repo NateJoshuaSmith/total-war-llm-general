@@ -1,7 +1,15 @@
 import re
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Discriminator,
+    Field,
+    Tag,
+    field_validator,
+    model_validator,
+)
 
 from tw_general.models.decision import OrderIntent
 
@@ -44,6 +52,12 @@ class MarkStep(_Step):
 
 class ScreenshotStep(_Step):
     screenshot: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class SpeedStep(_Step):
+    """Set the battle speed and send no orders. 1 is normal. The slowest is 0.1."""
+
+    speed: float = Field(ge=0.1, le=1, allow_inf_nan=False)
 
 
 class _Check(_Step):
@@ -95,10 +109,46 @@ class FacingCheck(_Check):
     tolerance: float = Field(default=15.0, gt=0, le=90)
 
 
+class PaceCheck(BaseModel):
+    """Metres per real second for one unit between two marks.
+
+    With max_ratio, the pace from `from` to `to` must be at most that fraction of the
+    pace from baseline_from to baseline_to. With record, the check always passes and
+    the detail says whether the unit stopped.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
+
+    check: Literal["pace"]
+    unit: str
+    from_mark: str = Field(alias="from", min_length=1)
+    to: str = Field(min_length=1)
+    max_ratio: float | None = Field(default=None, gt=0)
+    baseline_from: str | None = Field(default=None, min_length=1)
+    baseline_to: str | None = Field(default=None, min_length=1)
+    record: bool = False
+
+    @field_validator("unit")
+    @classmethod
+    def _unit_id(cls, value: str) -> str:
+        parse_unit_id(value)
+        return value
+
+    @model_validator(mode="after")
+    def _needs_a_rule(self) -> "PaceCheck":
+        if self.max_ratio is None:
+            if not self.record:
+                raise ValueError("a pace check needs max_ratio or record")
+            return self
+        if self.baseline_from is None or self.baseline_to is None:
+            raise ValueError("max_ratio needs baseline_from and baseline_to")
+        return self
+
+
 def _step_kind(value: Any) -> str:
     keys = value if isinstance(value, dict) else value.__dict__
     # "orders" before "order": the names are different keys, and a batch is its own step.
-    for kind in ("orders", "order", "wait", "mark", "screenshot"):
+    for kind in ("orders", "order", "wait", "mark", "screenshot", "speed"):
         if kind in keys:
             return kind
     check = keys.get("check")
@@ -113,10 +163,12 @@ Step = Annotated[
     | Annotated[WaitStep, Tag("wait")]
     | Annotated[MarkStep, Tag("mark")]
     | Annotated[ScreenshotStep, Tag("screenshot")]
+    | Annotated[SpeedStep, Tag("speed")]
     | Annotated[MovedCheck, Tag("moved")]
     | Annotated[CloserCheck, Tag("closer")]
     | Annotated[CountCheck, Tag("count")]
-    | Annotated[FacingCheck, Tag("facing")],
+    | Annotated[FacingCheck, Tag("facing")]
+    | Annotated[PaceCheck, Tag("pace")],
     Discriminator(_step_kind),
 ]
 

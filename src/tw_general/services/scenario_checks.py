@@ -7,6 +7,7 @@ from tw_general.models.scenario import (
     CountCheck,
     FacingCheck,
     MovedCheck,
+    PaceCheck,
     parse_unit_id,
 )
 
@@ -64,6 +65,65 @@ def evaluate(check: Check, now: BattleState, before: BattleState) -> tuple[bool,
         return False, f"{check.unit} has no {field} value"
     ok = value_now < value_then if check.expect == "dropped" else value_now == value_then
     return ok, f"{check.unit} {field} {value_then} -> {value_now}"
+
+
+# A standing unit's horsemen shuffle a few metres. At most this far over the
+# whole interval counts as stopped when a pace check is only recording.
+_STOPPED_M = 3.0
+
+MarkBook = dict[str, tuple[BattleState, float]]
+
+
+def _interval(
+    unit_id: str, marks: MarkBook, start: str, end: str
+) -> tuple[float, float, float] | str:
+    """(metres, real seconds, metres per second), or a reason the interval can't be read."""
+    earlier = marks.get(start)
+    later = marks.get(end)
+    if earlier is None:
+        return f"no mark named {start!r}"
+    if later is None:
+        return f"no mark named {end!r}"
+    state_then, time_then = earlier
+    state_now, time_now = later
+    unit_then = find_unit(state_then, unit_id)
+    unit_now = find_unit(state_now, unit_id)
+    if unit_then is None or unit_now is None:
+        return f"{unit_id} not in the state file"
+    elapsed = time_now - time_then
+    if elapsed <= 0:
+        return f"no time between {start!r} and {end!r}"
+    metres = math.hypot(unit_now.x - unit_then.x, unit_now.z - unit_then.z)
+    return metres, elapsed, metres / elapsed
+
+
+def evaluate_pace(check: PaceCheck, marks: MarkBook) -> tuple[bool, str]:
+    """Pace between two marks. Real seconds are the clock stored with each mark."""
+    leg = _interval(check.unit, marks, check.from_mark, check.to)
+    if isinstance(leg, str):
+        return False, leg
+    metres, seconds, pace = leg
+    if check.max_ratio is None:
+        how = "stopped" if metres <= _STOPPED_M else "kept moving"
+        return True, (
+            f"{check.unit} pace {pace:.2f} m/s ({metres:.1f} m in {seconds:.1f} s) "
+            f"from {check.from_mark} to {check.to}: {how}"
+        )
+    assert check.baseline_from is not None and check.baseline_to is not None
+    baseline = _interval(check.unit, marks, check.baseline_from, check.baseline_to)
+    if isinstance(baseline, str):
+        return False, baseline
+    _, _, baseline_pace = baseline
+    if baseline_pace <= 0:
+        return False, (
+            f"{check.unit} baseline pace is 0 m/s from {check.baseline_from} to {check.baseline_to}"
+        )
+    ratio = pace / baseline_pace
+    ok = ratio <= check.max_ratio + 1e-9
+    return ok, (
+        f"{check.unit} pace {pace:.2f} m/s ({metres:.1f} m in {seconds:.1f} s) "
+        f"is {ratio:.2f} of {baseline_pace:.2f} m/s, max {check.max_ratio:.2f}"
+    )
 
 
 # Ammo is the unit's total rounds, so it falls when men die even if nobody fires

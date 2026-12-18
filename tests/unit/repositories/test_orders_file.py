@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 import tw_general.repositories.orders_file as orders_file
 from tw_general.models.order import (
@@ -158,6 +159,33 @@ def test_batch_renders_byte_for_byte(tmp_path: Path) -> None:
         b"end\n"
     )
     assert not Path(str(destination) + ".tmp").exists()
+
+
+def test_speed_only_file(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write_speed(4, 0.5)
+    assert destination.read_bytes() == b"seq=4\nspeed=0.5\nend\n"
+    assert not Path(str(destination) + ".tmp").exists()
+
+
+def test_single_order_can_carry_speed(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write(HaltOrder(seq=5, unit=1), speed=0.1)
+    assert destination.read_bytes() == b"seq=5\nspeed=0.1\nunit=1\naction=halt\nend\n"
+
+
+def test_batch_can_carry_speed(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write_batch(9, [HaltOrder(seq=9, unit=2)], speed=1)
+    assert destination.read_bytes() == b"seq=9\nspeed=1\no=action=halt;unit=2\nend\n"
+
+
+@pytest.mark.parametrize("speed", [0, 0.05, -0.1, 1.1, float("nan"), float("inf")])
+def test_speed_outside_0_1_to_1_is_refused(tmp_path: Path, speed: float) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    with pytest.raises(ValidationError):
+        OrdersFileRepository(destination).write_speed(1, speed)
+    assert not destination.exists()
 
 
 def test_second_write_replaces_the_first(tmp_path: Path) -> None:

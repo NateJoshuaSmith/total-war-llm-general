@@ -556,6 +556,67 @@ describe("twllm_parse_orders", function()
     assert.are.equal("1/30", ok_batch.orders[30].line_id)
     assert.are.equal("too many orders", assert_rejected(batch_text(31)))
   end)
+
+  it("parses speed on a single order", function()
+    local batch, reason = twllm_parse_orders(insert_before_end(fixture, "speed=0.5"))
+    assert.is_nil(reason)
+    assert.are.equal(0.5, batch.speed)
+    assert.are.equal("0.5", batch.speed_text)
+    assert.are.equal(1, #batch.orders)
+    assert.are.equal("move", batch.orders[1].action)
+    assert.are.equal(1, batch.orders[1].unit)
+  end)
+
+  it("parses speed on a batch", function()
+    local batch, reason = twllm_parse_orders(
+      "seq=4\nspeed=1\no=action=halt;unit=2\nend\n")
+    assert.is_nil(reason)
+    assert.are.equal(1, batch.speed)
+    assert.are.equal("1", batch.speed_text)
+    assert.are.equal(1, #batch.orders)
+    assert.are.equal("halt", batch.orders[1].action)
+    assert.are.equal("4/1", batch.orders[1].line_id)
+  end)
+
+  it("accepts a speed-only file", function()
+    local batch, reason = twllm_parse_orders("seq=7\nspeed=0.1\nend\n")
+    assert.is_nil(reason)
+    assert.are.equal(0.1, batch.speed)
+    assert.are.equal("0.1", batch.speed_text)
+    assert.are.equal(0, #batch.orders)
+    assert.are.equal(0, #batch.skipped)
+    assert.are.equal("7", batch.seq_text)
+  end)
+
+  it("accepts speed 0.1 and 1", function()
+    local slow, slow_reason = twllm_parse_orders("seq=1\nspeed=0.1\nend\n")
+    local one, one_reason = twllm_parse_orders("seq=1\nspeed=1.0\nend\n")
+    assert.is_nil(slow_reason)
+    assert.is_nil(one_reason)
+    assert.are.equal(0.1, slow.speed)
+    assert.are.equal(1, one.speed)
+  end)
+
+  for _, sample in ipairs({
+    { text = "speed=", reason = "missing speed" },
+    { text = "speed=nan", reason = "bad speed" },
+    { text = "speed=NaN", reason = "bad speed" },
+    { text = "speed=inf", reason = "bad speed" },
+    { text = "speed=-inf", reason = "bad speed" },
+    { text = "speed=0", reason = "bad speed" },
+    { text = "speed=0.05", reason = "bad speed" },
+    { text = "speed=1.1", reason = "bad speed" },
+    { text = "speed=-0.1", reason = "bad speed" },
+    { text = "speed=2", reason = "bad speed" },
+  }) do
+    local case = sample
+    it("rejects " .. case.text .. " even with a valid order", function()
+      assert.are.equal(case.reason, assert_rejected(
+        "seq=1\nunit=1\nx=0\nz=0\nrun=1\n" .. case.text .. "\nend\n"))
+      assert.are.equal(case.reason, assert_rejected(
+        "seq=1\n" .. case.text .. "\no=action=halt;unit=1\nend\n"))
+    end)
+  end
 end)
 
 describe("order dispatch", function()
@@ -1054,6 +1115,9 @@ describe("order tick", function()
     if opts.camera ~= nil then
       battle_obj.camera = opts.camera
     end
+    if opts.speed ~= nil then
+      battle_obj.modify_battle_speed = opts.speed
+    end
     _G.battle = battle_obj
     real_open = io.open
     io.open = function(path, mode)
@@ -1342,6 +1406,104 @@ describe("order tick", function()
       assert.are.equal(1, state_writes)
     end)
     handlers.halt = saved_halt
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  local function standing_unit()
+    return {
+      position = function()
+        return {
+          get_x = function() return 4 end,
+          get_z = function() return 8 end,
+        }
+      end,
+    }
+  end
+
+  it("a throwing modify_battle_speed does not stop the orders", function()
+    orders_text = "seq=30\nspeed=0.5\nunit=1\naction=halt\nend\n"
+    install({
+      enemy_units = { standing_unit() },
+      speed = function() error("no speed") end,
+    })
+    local ok, err = pcall(function()
+      twllm_tick()
+      assert.are.same({ "add_units", "take_control", "halt", "goto_location" }, calls)
+      local text = lines_text()
+      assert.is_truthy(text:find("battle speed=0.5 FAILED:", 1, true))
+      assert.is_truthy(text:find("no speed", 1, true))
+      assert.is_truthy(text:find("order seq=30 applied", 1, true))
+      assert.is_nil(text:find("tick ERR", 1, true))
+      local speed_at = text:find("battle speed=0.5 FAILED:", 1, true)
+      local order_at = text:find("order seq=30 read:", 1, true)
+      assert.is_true(speed_at < order_at)
+      twllm_test_clear_lines()
+      twllm_tick()
+      assert.is_nil(lines_text():find("battle speed", 1, true))
+      assert.are.equal(2, state_writes)
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("a missing modify_battle_speed is logged and the order still runs", function()
+    orders_text = "seq=31\nspeed=0.5\nunit=1\naction=fire_at_will\non=0\nend\n"
+    install()
+    local ok, err = pcall(function()
+      twllm_tick()
+      assert.are.same({ "add_units", "take_control", "fire_at_will" }, calls)
+      local text = lines_text()
+      assert.is_truthy(text:find(
+        "battle speed=0.5 FAILED: modify_battle_speed is missing", 1, true))
+      assert.is_truthy(text:find("order seq=31 applied", 1, true))
+      assert.is_nil(text:find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("applies speed before the order and logs applied", function()
+    local seen_speed = {}
+    orders_text = "seq=32\nspeed=0.5\no=action=halt;unit=1\nend\n"
+    install({
+      enemy_units = { standing_unit() },
+      speed = function(_, n)
+        seen_speed.n = n
+        seen_speed.calls_before = #calls
+      end,
+    })
+    local ok, err = pcall(function()
+      twllm_tick()
+      assert.are.equal(0.5, seen_speed.n)
+      assert.are.equal(0, seen_speed.calls_before)
+      assert.are.same({ "add_units", "take_control", "halt", "goto_location" }, calls)
+      local text = lines_text()
+      assert.is_truthy(text:find("battle speed=0.5 applied", 1, true))
+      assert.is_truthy(text:find("order seq=32/1 applied", 1, true))
+      assert.is_nil(text:find("FAILED", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("a speed-only file changes speed and does not take control", function()
+    local seen_speed = {}
+    orders_text = "seq=33\nspeed=0.1\nend\n"
+    install({
+      speed = function(_, n) seen_speed.n = n end,
+    })
+    local ok, err = pcall(function()
+      twllm_tick()
+      assert.are.equal(0.1, seen_speed.n)
+      assert.are.same({}, calls)
+      assert.is_nil(seen.created)
+      local text = lines_text()
+      assert.is_truthy(text:find("battle speed=0.1 applied", 1, true))
+      assert.is_nil(text:find("order seq=", 1, true))
+      assert.is_nil(text:find("took control", 1, true))
+      assert.are.equal(1, state_writes)
+    end)
     restore()
     if not ok then error(err, 0) end
   end)

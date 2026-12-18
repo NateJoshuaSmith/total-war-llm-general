@@ -22,7 +22,10 @@ class _Repository:
             | CameraOrder
             | AbilityOrder
         ] = []
+        self.order_speeds: list[float | None] = []
         self.batches: list[tuple[int, list]] = []
+        self.batch_speeds: list[float | None] = []
+        self.speeds: list[tuple[int, float]] = []
 
     def write(
         self,
@@ -33,11 +36,17 @@ class _Repository:
         | ToggleOrder
         | CameraOrder
         | AbilityOrder,
+        speed: float | None = None,
     ) -> None:
         self.orders.append(order)
+        self.order_speeds.append(speed)
 
-    def write_batch(self, seq: int, orders: list) -> None:
+    def write_batch(self, seq: int, orders: list, speed: float | None = None) -> None:
         self.batches.append((seq, list(orders)))
+        self.batch_speeds.append(speed)
+
+    def write_speed(self, seq: int, speed: float) -> None:
+        self.speeds.append((seq, speed))
 
 
 def test_seq_comes_from_the_clock() -> None:
@@ -152,6 +161,32 @@ def test_send_batch_shares_one_seq_and_one_write() -> None:
     assert repository.orders == []
     assert repository.batches == [(5000, written)]
     assert service.send_halt(1).seq == 5001
+
+
+def test_send_speed_writes_a_speed_only_file_and_advances_seq() -> None:
+    repository = _Repository()
+    service = OrderService(repository, clock=lambda: 1000)
+    halted = service.send_halt(1)
+    seq = service.send_speed(0.5)
+    assert halted.seq == 1000
+    assert seq == 1001
+    assert repository.speeds == [(1001, 0.5)]
+    assert repository.orders == [halted]
+
+
+def test_send_move_and_batch_pass_speed_through() -> None:
+    repository = _Repository()
+    service = OrderService(repository, clock=lambda: 50)
+    service.send_move(1, 1.0, 2.0, False, speed=0.1)
+    service.send_batch(
+        [
+            MoveIntent(unit=3, x=60, z=0, run=True),
+            ToggleIntent(action="fire_at_will", unit=2, on=False),
+        ],
+        speed=1,
+    )
+    assert repository.order_speeds == [0.1]
+    assert repository.batch_speeds == [1]
 
 
 def test_send_camera_gives_an_increasing_seq() -> None:
