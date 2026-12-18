@@ -55,6 +55,40 @@ def test_release_writes_a_release_order(tmp_path: Path, capsys: pytest.CaptureFi
     assert f"Sent order {fields['seq']}: released unit 1." in message
 
 
+def test_halt_writes_a_halt_order(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    main(["--unit", "1", "--halt", "--game-dir", str(tmp_path)])
+    fields = _fields(tmp_path / "twllm_orders.txt")
+    assert int(fields["seq"]) > 0
+    assert fields["unit"] == "1"
+    assert fields["action"] == "halt"
+    assert "x" not in fields
+    assert "z" not in fields
+    assert "run" not in fields
+    message = capsys.readouterr().out
+    assert f"Sent order {fields['seq']}: halted unit 1." in message
+
+
+@pytest.mark.parametrize("extra", [["--x", "1"], ["--z", "1"], ["--x", "1", "--z", "2"]])
+def test_halt_with_coordinates_is_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["--unit", "1", "--halt", *extra, "--game-dir", str(tmp_path)])
+    assert caught.value.code == 2
+    assert "--halt" in capsys.readouterr().err
+    assert not (tmp_path / "twllm_orders.txt").exists()
+
+
+def test_halt_and_release_together_are_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["--unit", "1", "--halt", "--release", "--game-dir", str(tmp_path)])
+    assert caught.value.code == 2
+    assert "not allowed" in capsys.readouterr().err
+    assert not (tmp_path / "twllm_orders.txt").exists()
+
+
 def test_missing_x_without_release_errors(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

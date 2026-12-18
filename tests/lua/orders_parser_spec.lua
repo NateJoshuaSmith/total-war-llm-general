@@ -1,5 +1,8 @@
 -- Napoleon's Lua numbers are single precision (~7 digits). Never compare IDs or large numbers as numbers; compare text.
-TWLLM_TEST = true
+-- On Lua 5.1, busted gives this file its own environment. dofile runs the battle
+-- script in the real global table, so the flag and the stand-ins the script
+-- reads (battle, battle_vector) have to be set there.
+_G.TWLLM_TEST = true
 dofile("game/napoleon/lodi_battle.battle_script")
 
 local napoleon_env = dofile("tests/lua/napoleon_env.lua")
@@ -212,5 +215,241 @@ describe("twllm_parse_orders", function()
     assert_rejected(drop_key(named, "x"))
     assert_rejected(drop_key(named, "z"))
     assert_rejected(drop_key(named, "run"))
+  end)
+
+  it("parses halt with only seq and unit", function()
+    local order, reason = twllm_parse_orders("seq=5\nunit=2\naction=halt\nend\n")
+    assert.is_nil(reason)
+    assert.are.equal("halt", order.action)
+    assert.are.equal("5", order.seq_text)
+    assert.are.equal(2, order.unit)
+    assert.is_nil(order.x)
+    assert.is_nil(order.z)
+    assert.is_nil(order.run)
+  end)
+
+  it("rejects halt without a unit", function()
+    assert.are.equal("missing unit", assert_rejected("seq=5\naction=halt\nend\n"))
+  end)
+
+  it("ignores an unknown key on halt", function()
+    local order, reason = twllm_parse_orders("seq=5\nunit=2\naction=halt\nfoo=bar\nend\n")
+    assert.is_nil(reason)
+    assert.are.equal("halt", order.action)
+    assert.are.equal(2, order.unit)
+  end)
+end)
+
+describe("order dispatch", function()
+  local function order(action, seq)
+    return {
+      seq = seq,
+      seq_text = tostring(seq),
+      unit = 1,
+      action = action,
+      x = 536,
+      z = 363,
+      run = true,
+    }
+  end
+
+  it("halt calls halt() once and logs applied", function()
+    twllm_test_clear_lines()
+    local calls = {}
+    local controller = {
+      halt = function()
+        calls[#calls + 1] = "halt"
+      end,
+    }
+    assert.is_true(twllm_perform_order(order("halt", 1), {}, controller))
+    assert.are.same({ "halt" }, calls)
+    assert.are.equal("order seq=1 applied", twllm_test_lines()[#twllm_test_lines()])
+  end)
+
+  it("move still calls goto_location and logs applied", function()
+    local saved = battle_vector
+    _G.battle_vector = {
+      new = function()
+        return {
+          set = function(self, x, y, z)
+            self.x, self.y, self.z = x, y, z
+          end,
+        }
+      end,
+    }
+    twllm_test_clear_lines()
+    local seen = {}
+    local controller = {
+      goto_location = function(_, target, run)
+        seen.x = target.x
+        seen.z = target.z
+        seen.run = run
+      end,
+    }
+    local unit = {
+      position = function()
+        return {
+          get_x = function() return 10 end,
+          get_z = function() return 20 end,
+        }
+      end,
+    }
+    local ok, err = pcall(function()
+      assert.is_true(twllm_perform_order(order("move", 4), unit, controller))
+      assert.are.equal(536, seen.x)
+      assert.are.equal(363, seen.z)
+      assert.is_true(seen.run)
+      local lines = twllm_test_lines()
+      assert.are.equal("order seq=4 applied", lines[#lines])
+      assert.is_truthy(lines[1]:find("run=true", 1, true))
+    end)
+    _G.battle_vector = saved
+    if not ok then error(err, 0) end
+  end)
+
+  it("release still calls release_control and logs the release line", function()
+    twllm_test_clear_lines()
+    local calls = {}
+    local controller = {
+      release_control = function()
+        calls[#calls + 1] = "release"
+      end,
+    }
+    local release = order("release", 5)
+    release.unit = 3
+    assert.is_true(twllm_perform_order(release, {}, controller))
+    assert.are.same({ "release" }, calls)
+    assert.are.equal(
+      "order seq=5 applied: released unit 3",
+      twllm_test_lines()[#twllm_test_lines()])
+  end)
+
+  it("a throwing handler logs FAILED and does not stop the next order", function()
+    local handlers = twllm_order_handlers()
+    handlers.explode = function() error("boom") end
+    twllm_test_clear_lines()
+    local ok, err = pcall(function()
+      local ran = twllm_perform_order(order("explode", 2), {}, {})
+      assert.is_false(ran)
+      local lines = twllm_test_lines()
+      assert.is_truthy(lines[#lines]:find("order seq=2 FAILED:", 1, true))
+      assert.is_truthy(lines[#lines]:find("boom", 1, true))
+      assert.is_nil(lines[#lines]:find("tick ERR", 1, true))
+    end)
+    handlers.explode = nil
+    if not ok then error(err, 0) end
+
+    twllm_test_clear_lines()
+    local calls = {}
+    local controller = {
+      halt = function()
+        calls[#calls + 1] = "halt"
+      end,
+    }
+    assert.is_true(twllm_perform_order(order("halt", 3), {}, controller))
+    assert.are.same({ "halt" }, calls)
+    assert.are.equal("order seq=3 applied", twllm_test_lines()[#twllm_test_lines()])
+  end)
+end)
+
+describe("order tick", function()
+  local real_open
+  local orders_text
+  local state_writes
+  local calls
+  local saved_battle
+
+  local function collection(items)
+    return {
+      count = function() return #items end,
+      item = function(_, index) return items[index] end,
+    }
+  end
+
+  local function install()
+    twllm_test_reset()
+    calls = {}
+    state_writes = 0
+    local controller = {
+      add_units = function() calls[#calls + 1] = "add_units" end,
+      take_control = function() calls[#calls + 1] = "take_control" end,
+      halt = function() calls[#calls + 1] = "halt" end,
+    }
+    local army = {
+      units = function() return collection({ {} }) end,
+      create_unit_controller = function() return controller end,
+    }
+    local enemy = { armies = function() return collection({ army }) end }
+    local player = { armies = function() return collection({}) end }
+    saved_battle = battle
+    _G.battle = {
+      alliances = function() return collection({ player, enemy }) end,
+    }
+    real_open = io.open
+    io.open = function(path, mode)
+      if path == "twllm_orders.txt" then
+        local pos = 1
+        return {
+          read = function(_, n)
+            if pos > #orders_text then return nil end
+            local chunk = orders_text:sub(pos, pos + n - 1)
+            pos = pos + n
+            return chunk
+          end,
+          close = function() end,
+        }
+      end
+      if path == "twllm_state.txt" then
+        state_writes = state_writes + 1
+        return { write = function() end, close = function() end }
+      end
+      return real_open(path, mode)
+    end
+  end
+
+  local function restore()
+    io.open = real_open
+    _G.battle = saved_battle
+    local handlers = twllm_order_handlers()
+    handlers.explode = nil
+  end
+
+  local function lines_text()
+    return table.concat(twllm_test_lines(), "\n")
+  end
+
+  it("halt calls halt() once, logs applied, and still writes state", function()
+    orders_text = "seq=11\nunit=1\naction=halt\nend\n"
+    install()
+    local ok, err = pcall(function()
+      twllm_tick()
+      assert.are.same({ "add_units", "take_control", "halt" }, calls)
+      local text = lines_text()
+      assert.is_truthy(text:find("order seq=11 read: halt unit 1", 1, true))
+      assert.is_truthy(text:find("order seq=11 applied", 1, true))
+      assert.is_nil(text:find("FAILED", 1, true))
+      assert.are.equal(1, state_writes)
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("a throwing handler logs FAILED and the tick still writes state", function()
+    orders_text = "seq=12\nunit=1\naction=halt\nend\n"
+    install()
+    local handlers = twllm_order_handlers()
+    local saved_halt = handlers.halt
+    handlers.halt = function() error("boom") end
+    local ok, err = pcall(function()
+      twllm_tick()
+      local text = lines_text()
+      assert.is_truthy(text:find("order seq=12 FAILED:", 1, true))
+      assert.is_truthy(text:find("boom", 1, true))
+      assert.is_nil(text:find("tick ERR", 1, true))
+      assert.are.equal(1, state_writes)
+    end)
+    handlers.halt = saved_halt
+    restore()
+    if not ok then error(err, 0) end
   end)
 end)

@@ -29,7 +29,7 @@ All three are plain ASCII text, one `key=value` per line, and **last line `end`*
 | --- | --- | --- |
 | `seq` | Order ID | Positive integer, written as text. Lua acts when the text **differs** from the last one it handled. Python makes it from the clock in ms, always increasing. |
 | `unit` | Enemy unit index (1-based) into `alliances():item(2):armies():item(1):units()` | Positive integer, ≤ live unit count (checked in the tick) |
-| `action` | `move` or `release` (#20) | Optional; missing means `move` |
+| `action` | `move`, `release` (#20) or `halt` (#41) | Optional; missing means `move` |
 | `x`, `z` | Target, meters from map center | Finite numbers; required for `move` |
 | `run` | `1` run, `0` walk | Required for `move` |
 
