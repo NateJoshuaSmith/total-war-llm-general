@@ -8,6 +8,8 @@ from tw_general.repositories.unit_abilities import MENU_ABILITIES
 
 # The game's own refusal. The name is on the attempt line just before this FAILED line.
 _UNSUPPORTED = "does not support this special ability"
+# A refusal depends on the unit's state, so a battle must not learn the ability away.
+_STATE_DEPENDENT = frozenset({"unlimber"})
 _ATTEMPT_LINE = re.compile(
     r"order seq=(?P<seq>\d+(?:/\d+)?) unit (?P<unit>\d+) ability=(?P<name>[A-Za-z_]+)\s*$"
 )
@@ -101,7 +103,9 @@ class AbilityBook:
 
     A missing type, or a type with no table entry, may be offered any ability.
     An empty list means the type was probed and has none. Refusals last for
-    this battle only; the table file is not changed.
+    this battle only; the table file is not changed. ``unlimber`` is not
+    remembered: a gun refuses it while already unlimbered and accepts it
+    after limbering to move.
     """
 
     def __init__(
@@ -139,12 +143,18 @@ class AbilityBook:
         return name in known
 
     def note_log_line(self, line: str) -> bool:
-        """Remember a refusal. True the first time this unit and ability are seen."""
+        """Remember a refusal. True the first time this unit and ability are seen.
+
+        ``unlimber`` returns false and is not stored. Whether a gun accepts it
+        depends on limber, so one refusal must not block it for the battle.
+        """
         parsed = parse_unsupported(self._previous, line)
         self._previous = line
         if parsed is None:
             return False
         index, name = parsed
+        if name in _STATE_DEPENDENT:
+            return False
         denied = self._denied.setdefault(index, set())
         if name in denied:
             return False

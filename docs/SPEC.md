@@ -137,17 +137,30 @@ Reason kinds: `no_such_unit`, `dead`, `shattered`, `routing`, `no_such_target`, 
 
 ## Unit abilities
 
-Not every unit has every ability. The table is `src/tw_general/data/unit_abilities.json`, keyed by the unit type in the battle file (for example `Inf_Line_Austrian_German_Fusiliers`). Each value is the ability names that type can be offered, in menu order. The file starts as `{}`. No entry means every ability is still allowed. An empty list means the type was probed and has none of the five.
+Not every unit has every ability. The table is `src/tw_general/data/unit_abilities.json`, keyed by the unit type in the battle file (for example `Inf_Line_Austrian_German_Fusiliers`). Each value is the ability names that type can be offered, in menu order. A key that starts with `_` is a note, not a unit type. No entry means every ability is still allowed. An empty list means the type was probed and has none of the five.
+
+The test1 entries come from the ability probe. The probe tests each unit in its starting state, before any move:
+
+| Type | Abilities |
+| --- | --- |
+| `Gen_Johann_Beaulieu` | rally |
+| `Art_Foot_Austrian_12_lber` | unlimber |
+| `Inf_Line_Austrian_German_Fusiliers` | square_formation, fire_and_advance |
+| `Inf_Light_Austrian_Grenzers` | none |
+| `Inf_Gren_Austrian_German_Grenadiers` | square_formation, fire_and_advance |
+| `Inf_Militia_Austrian_Landwehr` | none |
+
+`unlimber` on a gun depends on whether the gun is limbered. The 12-lber starts the battle unlimbered, so the probe refuses `unlimber`, and the table still lists it. The same order was applied in the gate battle after the gun had moved and limbered. The file's `_note` says the same.
 
 `bridge --battle test1` (the default) reads `eval/battles/test1.json`. Alliance numbers are the ones in the state file: 1 is the first side, 2 is the side we command. Unit 1 is that side's first unit. The commander checks abilities before it writes an order. The scenario decider does not, so a probe can order every ability even after the table is filled.
 
 On a commander report, each of our living units gains the list after its status and before the nearest enemy: `a2.1.3 inf 100% (20,0) ok abilities: square_formation, fire_and_advance near ...`. `abilities: unknown` means no table entry. `abilities: none` means the entry is an empty list. That same report is what the next request shows. `commander menu` says abilities depend on the unit and points at the report.
 
-When the game refuses an ability, Lua logs the attempt and then the game's own failure, on two lines with the same seq and the same unit: `order seq=9 unit 3 ability=rally` and `order seq=9 FAILED: ... unit '3' does not support this special ability`. The bridge pairs those lines and remembers the refusal for the rest of the battle. It does not change the table. The next report adds `unavailable: rally`, and a later order for that ability is rejected with `unit 3: no rally ability`.
+When the game refuses an ability, Lua logs the attempt and then the game's own failure, on two lines with the same seq and the same unit: `order seq=9 unit 3 ability=rally` and `order seq=9 FAILED: ... unit '3' does not support this special ability`. The bridge pairs those lines and remembers the refusal for the rest of the battle. It does not change the table. The next report adds `unavailable: rally`, and a later order for that ability is rejected with `unit 3: no rally ability`. A refusal of `unlimber` is not remembered. That ability depends on whether the gun is limbered, so one refusal must not mark it unavailable for the rest of the battle. Every other refusal is remembered as before.
 
-`eval/scenarios/ability_probe.json` orders `square_formation`, `fire_and_advance`, `wedge_formation`, `unlimber` and `rally` on each of our units in test1. Square, wedge and unlimber are ordered twice, so a unit that has the ability ends as it started. The other two are ordered once. Each order waits for the next battle state, which is when Lua has logged the result. The scenario sets `record_unsupported`: a `FAILED` line that says `does not support` does not fail the run, and it counts as handled so the scenario can finish. A `tick ERR` line does not fail this scenario, and neither does a reflex line, so a refusal cannot stop the probe by making the next engine call fail or by tripping the square reflex. Any other failure still fails the run.
+`eval/scenarios/ability_probe.json` orders `square_formation`, `fire_and_advance`, `wedge_formation`, `unlimber` and `rally` on each of our units in test1. Square, wedge and unlimber are ordered twice, so a unit that has the ability ends as it started. The other two are ordered once. Each order waits for the next battle state, which is when Lua has logged the result. The scenario sets `record_unsupported`: a `FAILED` line that says `does not support` does not fail the run, and it counts as handled so the scenario can finish. A `tick ERR` line does not fail this scenario, and neither does a reflex line, so a refusal cannot stop the probe by making the next engine call fail or by tripping the square reflex. Any other failure still fails the run. The probe tests units in their starting state.
 
-Fill the table from that run's Lua log. Write an entry for a unit type only when all five abilities were ordered for it. List the ones the log did not refuse. If it refused all five, the entry is `[]`. Leave a type out when the probe did not finish it.
+Fill the table from that run's Lua log. Write an entry for a unit type only when all five abilities were ordered for it. List the ones the log did not refuse. Keep `unlimber` on a gun even when the starting-state probe refuses it. If every other ability was refused too, the gun's entry is still `["unlimber"]`. If a type that is not a gun refused all five, the entry is `[]`. Leave a type out when the probe did not finish it.
 
 ### `twllm_state.txt`
 

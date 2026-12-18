@@ -29,7 +29,16 @@ from tw_general.services.unit_abilities import (
 _REPO = Path(__file__).resolve().parents[3]
 _FUSILIERS = "Inf_Line_Austrian_German_Fusiliers"
 _GENERAL = "Gen_Johann_Beaulieu"
+_GUN = "Art_Foot_Austrian_12_lber"
 _TOGGLES = frozenset({"square_formation", "wedge_formation", "unlimber"})
+_PROBE_TABLE = {
+    _GENERAL: ("rally",),
+    _GUN: ("unlimber",),
+    _FUSILIERS: ("square_formation", "fire_and_advance"),
+    "Inf_Light_Austrian_Grenzers": (),
+    "Inf_Gren_Austrian_German_Grenadiers": ("square_formation", "fire_and_advance"),
+    "Inf_Militia_Austrian_Landwehr": (),
+}
 
 
 def _game_refusal(seq: str, unit: int, name: str) -> list[str]:
@@ -80,9 +89,13 @@ def test_test1_maps_our_unit_index_to_its_type() -> None:
     assert types_for_alliance(battle, 0) == {}
 
 
-def test_packaged_table_loads() -> None:
-    table = UnitAbilitiesRepository(packaged_unit_abilities()).read()
-    assert isinstance(table, dict)
+def test_packaged_table_matches_the_probe() -> None:
+    path = packaged_unit_abilities()
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    assert "limber" in raw["_note"]
+    table = UnitAbilitiesRepository(path).read()
+    assert table == _PROBE_TABLE
+    assert "_note" not in table
 
 
 def test_a_listed_ability_is_allowed_and_rally_on_fusiliers_is_not() -> None:
@@ -153,6 +166,29 @@ def test_a_log_line_marks_the_ability_unavailable_for_the_battle() -> None:
     inspire = _game_refusal("8", 3, "inspire_unit")
     assert book.note_log_line(inspire[0]) is False
     assert book.note_log_line(inspire[1]) is False
+
+
+def test_an_unlimber_refusal_is_not_remembered() -> None:
+    book = _book({_GUN: ["unlimber"]}, types={2: _GUN})
+    attempt, failed = _game_refusal("8", 2, "unlimber")
+    assert book.note_log_line(attempt) is False
+    assert book.note_log_line(failed) is False
+    assert book.unavailable(2) == ()
+    unlimber = AbilityIntent(unit=2, name="unlimber")
+    assert _check(book, unlimber, index=2).accepted == (unlimber,)
+    rally_attempt, rally_failed = _game_refusal("9", 2, "rally")
+    assert book.note_log_line(rally_attempt) is False
+    assert book.note_log_line(rally_failed) is True
+    assert book.unavailable(2) == ("rally",)
+
+
+def test_a_note_key_is_not_a_unit_type(tmp_path: Path) -> None:
+    path = tmp_path / "unit_abilities.json"
+    path.write_text(
+        json.dumps({"_note": "unlimber depends on limber", _FUSILIERS: ["rally"]}),
+        encoding="utf-8",
+    )
+    assert UnitAbilitiesRepository(path).read() == {_FUSILIERS: ("rally",)}
 
 
 def test_a_routing_unit_may_rally_only_when_it_has_rally() -> None:

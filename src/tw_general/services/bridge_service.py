@@ -144,7 +144,10 @@ class BridgeService:
         self._save_metrics()
 
     def _learn_abilities(self) -> None:
-        """Refusals in the Lua log apply for the rest of the battle. The table stays put."""
+        """Refusals in the Lua log apply for the rest of the battle. The table stays put.
+
+        ``unlimber`` is left out: it depends on whether a gun is limbered.
+        """
         if self._lua_log is None or self._abilities is None:
             return
         for line in self._lua_log.read_new():

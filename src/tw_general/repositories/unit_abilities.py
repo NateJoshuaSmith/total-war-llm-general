@@ -16,7 +16,10 @@ def packaged_unit_abilities() -> Path:
 
 
 class UnitAbilitiesRepository:
-    """Read unit_abilities.json. An empty object means nothing has been probed yet."""
+    """Read unit_abilities.json. An empty object means nothing has been probed yet.
+
+    A key that starts with ``_`` is a note, not a unit type.
+    """
 
     def __init__(self, path: Path) -> None:
         self._path = Path(path)
@@ -27,6 +30,8 @@ class UnitAbilitiesRepository:
             raise ValueError("unit abilities file must be an object")
         table: dict[str, tuple[str, ...]] = {}
         for key, value in raw.items():
+            if isinstance(key, str) and key.startswith("_"):
+                continue
             if not isinstance(key, str) or not key:
                 raise ValueError("unit type keys must be text")
             if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
