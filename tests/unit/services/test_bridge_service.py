@@ -1,0 +1,132 @@
+import logging
+from pathlib import Path
+
+from tw_general.models.battle_state import BattleState
+from tw_general.models.decision import Decision, MoveIntent
+from tw_general.models.order import MoveOrder
+from tw_general.repositories.run_files import MetricsRepository, SnapshotRepository
+from tw_general.services.bridge_service import BridgeService
+from tw_general.services.deciders import ScriptedDecider
+from tw_general.services.order_service import OrderService
+
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
+STATE = (FIXTURES / "state_v1_handwritten.txt").read_text(encoding="ascii")
+
+
+class _States:
+    def __init__(self, *texts: str | None) -> None:
+        self._texts = list(texts)
+
+    def read(self) -> str | None:
+        return self._texts.pop(0) if len(self._texts) > 1 else self._texts[0]
+
+
+class _Orders:
+    def __init__(self) -> None:
+        self.orders: list[MoveOrder] = []
+
+    def write(self, order: MoveOrder) -> None:
+        self.orders.append(order)
+
+
+class _FixedDecider:
+    def __init__(self, decision: Decision | Exception) -> None:
+        self._decision = decision
+        self.calls = 0
+
+    def decide(self, state: BattleState, report: str) -> Decision:
+        self.calls += 1
+        if isinstance(self._decision, Exception):
+            raise self._decision
+        return self._decision
+
+
+def _service(states: _States, decider, tmp_path: Path | None = None, clock=None):
+    orders = _Orders()
+    kwargs = {}
+    if tmp_path is not None:
+        kwargs["snapshots"] = SnapshotRepository(tmp_path / "snapshots")
+        kwargs["metrics_file"] = MetricsRepository(tmp_path / "metrics.json")
+    if clock is not None:
+        kwargs["clock"] = clock
+    service = BridgeService(
+        states,
+        OrderService(orders, clock=lambda: 1000),
+        decider,
+        logging.getLogger("test"),
+        **kwargs,
+    )
+    return service, orders
+
+
+def test_no_state_file_sends_nothing() -> None:
+    decider = _FixedDecider(Decision())
+    service, orders = _service(_States(None), decider)
+    service.tick()
+    assert decider.calls == 0
+    assert orders.orders == []
+
+
+def test_valid_order_is_written(tmp_path: Path) -> None:
+    decider = _FixedDecider(Decision(orders=[MoveIntent(unit=1, x=5.0, z=-7.0)]))
+    service, orders = _service(_States(STATE), decider, tmp_path)
+    service.tick()
+    assert orders.orders == [MoveOrder(seq=1000, unit=1, x=5.0, z=-7.0, run=True)]
+    assert service.metrics.orders_sent == 1
+    assert service.metrics.first_order_seq == "1000"
+    assert MetricsRepository(tmp_path / "metrics.json").read() == service.metrics
+    assert len(list((tmp_path / "snapshots").iterdir())) == 1
+
+
+def test_same_state_is_decided_once() -> None:
+    decider = _FixedDecider(Decision())
+    service, _ = _service(_States(STATE), decider)
+    service.tick()
+    service.tick()
+    assert decider.calls == 1
+
+
+def test_out_of_range_unit_is_dropped_and_counted() -> None:
+    decider = _FixedDecider(Decision(orders=[MoveIntent(unit=99, x=0.0, z=0.0)]))
+    service, orders = _service(_States(STATE), decider)
+    service.tick()
+    assert orders.orders == []
+    assert service.metrics.invalid_orders == 1
+
+
+def test_only_the_first_of_several_orders_is_sent() -> None:
+    intents = [MoveIntent(unit=1, x=1.0, z=1.0), MoveIntent(unit=1, x=2.0, z=2.0)]
+    service, orders = _service(_States(STATE), _FixedDecider(Decision(orders=intents)))
+    service.tick()
+    assert [o.x for o in orders.orders] == [1.0]
+    assert service.metrics.dropped_orders == 1
+
+
+def test_decider_crash_is_logged_not_raised(tmp_path: Path) -> None:
+    service, orders = _service(_States(STATE), _FixedDecider(RuntimeError("boom")), tmp_path)
+    service.tick()
+    assert orders.orders == []
+    assert service.metrics.errors == 1
+
+
+def test_broken_state_is_counted_not_raised() -> None:
+    service, _ = _service(_States("u=nonsense\nend\n"), _FixedDecider(Decision()))
+    service.tick()
+    assert service.metrics.errors == 1
+
+
+def test_decision_time_is_recorded() -> None:
+    times = iter([10.0, 10.25])
+    service, _ = _service(_States(STATE), _FixedDecider(Decision()), clock=lambda: next(times))
+    service.tick()
+    assert service.metrics.decision_ms == [250.0]
+
+
+def test_scripted_decider_orders_unit_halfway_once() -> None:
+    from tw_general.services.state_parser import parse_state
+
+    state = parse_state(STATE)
+    decider = ScriptedDecider(our_alliance=2, unit=1)
+    first = decider.decide(state, "")
+    assert first.orders == [MoveIntent(unit=1, x=-0.8, z=-4.35, run=True)]
+    assert decider.decide(state, "").orders == []

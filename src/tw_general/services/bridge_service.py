@@ -1,0 +1,144 @@
+import logging
+import time
+from collections.abc import Callable
+from typing import Protocol
+
+from pydantic import ValidationError
+
+from tw_general.models.battle_state import BattleState
+from tw_general.models.decision import BridgeMetrics, Decision, MoveIntent
+from tw_general.repositories.run_files import MetricsRepository, SnapshotRepository
+from tw_general.repositories.state_file import StateFileRepository
+from tw_general.services.order_service import OrderService
+from tw_general.services.report import build_report
+from tw_general.services.state_parser import parse_state
+
+SLOW_DECISION_MS = 5000.0
+
+
+class Decider(Protocol):
+    def decide(self, state: BattleState, report: str) -> Decision: ...
+
+
+class BridgeService:
+    """One bridge tick: read the state Lua wrote, ask the decider, send a valid order."""
+
+    def __init__(
+        self,
+        states: StateFileRepository,
+        orders: OrderService,
+        decider: Decider,
+        logger: logging.Logger,
+        snapshots: SnapshotRepository | None = None,
+        metrics_file: MetricsRepository | None = None,
+        our_alliance: int = 2,
+        clock: Callable[[], float] = time.perf_counter,
+    ) -> None:
+        self._states = states
+        self._orders = orders
+        self._decider = decider
+        self._log = logger
+        self._snapshots = snapshots
+        self._metrics_file = metrics_file
+        self._our_alliance = our_alliance
+        self._clock = clock
+        self._last_text: str | None = None
+        self._waiting_logged = False
+        self.metrics = BridgeMetrics()
+
+    def tick(self) -> None:
+        try:
+            self._tick()
+        except Exception as exc:  # the loop must survive anything a tick throws
+            self.metrics.errors += 1
+            self._log.exception("tick error: %s", exc)
+            self._save_metrics()
+
+    def _tick(self) -> None:
+        text = self._states.read()
+        if text is None:
+            if not self._waiting_logged:
+                self._log.info("waiting for a complete state file")
+                self._waiting_logged = True
+            return
+        if text == self._last_text:
+            return
+        self._last_text = text
+        self._waiting_logged = False
+
+        try:
+            state = parse_state(text)
+        except ValueError as exc:
+            self.metrics.errors += 1
+            self._log.error("state file did not parse: %s", exc)
+            return
+        self.metrics.states_read += 1
+        ours = [u for u in state.units if u.alliance == self._our_alliance]
+        self._log.info(
+            "state read: tick=%d units=%d ours=%d skipped_lines=%d last_seq=%s",
+            state.tick,
+            len(state.units),
+            len(ours),
+            state.skipped_lines,
+            state.last_seq or "-",
+        )
+        if self._snapshots is not None:
+            self._snapshots.save(state.tick, text)
+
+        report = build_report(state, our_alliance=self._our_alliance)
+        self._log.info("decision requested (report %d chars)", len(report))
+        started = self._clock()
+        decision = self._decider.decide(state, report)
+        elapsed_ms = (self._clock() - started) * 1000.0
+        self.metrics.decisions += 1
+        self.metrics.decision_ms.append(round(elapsed_ms, 1))
+        level = logging.WARNING if elapsed_ms > SLOW_DECISION_MS else logging.INFO
+        self._log.log(
+            level,
+            "decision received in %.0f ms: %d order(s). %s",
+            elapsed_ms,
+            len(decision.orders),
+            decision.note,
+        )
+        self._send(decision.orders, len(ours))
+        self._save_metrics()
+
+    def _send(self, intents: list[MoveIntent], our_unit_count: int) -> None:
+        valid = []
+        for intent in intents:
+            if intent.unit > our_unit_count:
+                self.metrics.invalid_orders += 1
+                self._log.warning(
+                    "order dropped: unit %d out of range (%d units)", intent.unit, our_unit_count
+                )
+                continue
+            valid.append(intent)
+        if not valid:
+            return
+        # The orders file holds one order; Lua reads it every 3 s, so a second write
+        # in the same tick would replace the first before Lua sees it.
+        if len(valid) > 1:
+            self.metrics.dropped_orders += len(valid) - 1
+            self._log.warning("%d extra order(s) dropped: one order per tick", len(valid) - 1)
+        intent = valid[0]
+        try:
+            order = self._orders.send_move(intent.unit, intent.x, intent.z, run=intent.run)
+        except ValidationError as exc:
+            self.metrics.invalid_orders += 1
+            self._log.warning("order dropped: %s", exc)
+            return
+        self.metrics.orders_sent += 1
+        if self.metrics.first_order_seq is None:
+            self.metrics.first_order_seq = str(order.seq)
+        self._log.info(
+            "order written: seq=%d unit %d -> (%.1f, %.1f) run=%s",
+            order.seq,
+            order.unit,
+            order.x,
+            order.z,
+            order.run,
+        )
+
+    def _save_metrics(self) -> None:
+        if self._metrics_file is not None:
+            self._metrics_file.write(self.metrics)

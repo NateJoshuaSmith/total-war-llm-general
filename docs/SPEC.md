@@ -19,7 +19,7 @@ These come from Phase 0 testing in Napoleon (see `CLAUDE.md`, "Phase 0 findings"
 | --- | --- | --- | --- |
 | `twllm_orders.txt` | Python | Lua | Whenever an order is sent |
 | `twllm_state.txt` | Lua | Python (Phase 1) | Every tick (3 s) |
-| `twllm_bridge_log.txt` | Lua | People | Load, phase changes, orders, errors |
+| `twllm_bridge_log.txt` | Lua | People, `test_run` | Load, phase changes, units found, every state write, every order read / applied / FAILED, errors |
 
 All three are plain ASCII text, one `key=value` per line, and **last line `end`**. Python writes `\n` line endings; files Lua writes come out as `\r\n` (Windows text mode), so every reader accepts both. A reader treats a file without the `end` line as half-written and tries again next tick.
 
@@ -99,3 +99,30 @@ The report stays small, aiming for under 2,000 tokens for a 40-unit battle, beca
 - Parser tests on those fixtures, plus broken input (no `end`, bad lines, empty fields).
 - Report snapshot tests: report built from each fixture matches a saved snapshot.
 - Distance and direction math has its own unit tests.
+
+## Test loop (2026-12-17)
+
+Commands (run from the repo with the venv's Python):
+
+- `python -m tw_general.controllers.deploy --battle test1`: writes the battle XML and `game/napoleon/lodi_battle.battle_script` into `<game>\data\twllm_battles\test1\`. Before overwriting a file the first time, it copies it to `<game>\twllm_backups\<same path>`.
+- `python -m tw_general.controllers.bridge --run-dir <folder>`: the bridge loop. Every 0.5 s it reads `twllm_state.txt`; on a new state it saves a snapshot, builds the report, asks the decider, drops orders for units we don't have, and writes one order. It stops when `<folder>\stop` exists. Decider today: `scripted` (moves our unit 1 halfway to the map centre once; no API call).
+- `python -m tw_general.controllers.test_run --battle test1`: the smoke test. It refuses to start if Napoleon is already running.
+
+### Smoke test steps
+
+`bridge_started` → `game_launched` (Napoleon.exe appears, 90 s limit) → `script_loaded` (240 s limit) → `deployment` (clicks Start Battle, again every 10 s) → `battle_started` → `state_written` → `order_sent` → `order_applied` → `unit_moved` (the unit is 10 m or more from where it was when the order was applied). Pass = `unit_moved`.
+
+It fails fast when Napoleon.exe or the bridge exits, a Lua line contains `tick ERR`, `baseline ERR` or the order's `FAILED`, the Lua log is silent for 60 s once the script is loaded, or 420 s pass. Whatever happens, it stops the bridge, kills the Napoleon process it started, and removes the `game_startup_mode` line. Before launching it moves any leftover `twllm_state.txt` aside, so the bridge never acts on an old battle.
+
+### Run folder
+
+`runs/<YYYYMMDD-HHMMSS>-<battle>/` (git-ignored): `summary.txt`, `result.json` (pass, step reached, error, seconds per step, decision time p50/p95/max, orders sent, invalid orders and rate, unit moved, API cost), `lua_log.txt` (this run's lines only), `bridge_log.txt`, `metrics.json`, `snapshots/state_tickNNNNN.txt`, `last_state.txt`.
+
+### Log formats
+
+- Lua: `YYYY-MM-DD HH:MM:SS message` (whole seconds; `os.date` is all the game's Lua has).
+- Bridge: `YYYY-MM-DD HH:MM:SS.mmm LEVEL message`. Events: `state read`, `decision requested`, `decision received in N ms`, `order written`, `order dropped`, `tick error`.
+
+### Replay tests
+
+`tests/fixtures/replay/<battle>/` holds snapshots copied from a run's `snapshots/` folder (kept byte for byte, CRLF). `tests/integration/test_replay.py` feeds them through the real bridge and orders file with fake deciders and checks orders are valid, bad ones are dropped and counted, and every decision takes under 5 s. A live version (real Claude) comes with the Claude client in Phase 3 and is marked `live`.

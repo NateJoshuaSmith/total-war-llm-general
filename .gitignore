@@ -10,3 +10,11 @@ eval/results/
 .ruff_cache/
 .import_linter_cache/
 build/
+
+# Test loop: run results (game and bridge logs, snapshots), backups of game files, secrets
+runs/
+twllm_backups/
+*.twllm-backup
+.env.*
+*.key
+secrets*
