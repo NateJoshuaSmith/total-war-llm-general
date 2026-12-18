@@ -82,7 +82,7 @@ class CountCheck(_Check):
 
 
 class FacingCheck(_Check):
-    """The unit faces `degrees` to within tolerance. Bearing as in the state file: 0 = +z, clockwise."""
+    """The unit faces `degrees`, within tolerance. 0 = +z, clockwise, as bearing."""
 
     check: Literal["facing"]
     degrees: float = Field(ge=0, lt=360)
