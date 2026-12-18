@@ -15,6 +15,7 @@ Ideas to make the test loop better, most useful first:
 
 Known problems:
 
+- The report marks units with no guns (generals) as `ammo-low`, because their ammo is 0. It should only flag units that started with ammo.
 - `data\battle_scripted.lua` in the game folder still loads the November hook probe (`pcall(require, "data.twllm_hook_probe")`). The clean original is `battle_scripted.lua.twllm-backup` next to it. Restoring it needs Nathan's OK, since it's a game file.
 - `is_shattered` fails in our generated battle (`attempt to call field '?'`), so that column is always empty. Logged once per battle.
 - One order per tick (see DECISIONS and CLAUDE.md "Open decisions").

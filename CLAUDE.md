@@ -98,7 +98,7 @@ We move on when the gate passes, not on a date.
 | 5 Port to Empire | Same bridge, Empire's function names | Same test battles run in Empire |
 | 6 Ship it | Public repo, README, demo video | Anyone can install it from the README |
 
-**Current status:** Phase 0 gate passed (2026-10-31, #17). Phase 1: battle generator (#34), startup switch (#36), richer Lua state (#32), state reader (#33) and battlefield report (#37) are merged; the Phase 1 gate (report matches the screen) needs Nathan's check. Automated in-game test loop built (PR #39, 2026-12-17): the smoke test runs without Nathan. Next: Phase 2 (every order in the menu works), using the test loop to check each order.
+**Current status:** Phase 0 gate passed (2026-10-31, #17). Phase 1 gate passed (2026-12-17): Nathan paused test1 at tick 21 and the report matched the screen (unit counts, types, positions, distances, strength). Saved as `tests/fixtures/state_v1_test1_tick21_gate.txt`. Not yet checked in a fight (casualties, routing). Automated in-game test loop built (PR #39, 2026-12-17): the smoke test runs without Nathan. Next: Phase 2 (every order in the menu works), using the test loop to check each order.
 
 ## Decisions made
 
