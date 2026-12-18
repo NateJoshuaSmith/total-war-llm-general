@@ -398,6 +398,36 @@ def test_ability_with_another_mode_is_an_error(
     assert not (tmp_path / "twllm_orders.txt").exists()
 
 
+def test_plan_only_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    main(["--plan", "Hold the ridge", "--game-dir", str(tmp_path)])
+    fields = _fields(tmp_path / "twllm_orders.txt")
+    assert fields == {"seq": fields["seq"], "plan": "Hold the ridge"}
+    assert f"Sent plan {fields['seq']}: Hold the ridge." in capsys.readouterr().out
+
+
+def test_plan_is_made_safe(tmp_path: Path) -> None:
+    main(["--plan", "Hold\nthe " + "é" * 200, "--game-dir", str(tmp_path)])
+    fields = _fields(tmp_path / "twllm_orders.txt")
+    assert fields["plan"] == "Holdthe " + "?" * 112
+    assert len(fields["plan"]) == 120
+
+
+def test_empty_plan_is_an_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["--plan", "\n", "--game-dir", str(tmp_path)])
+    assert caught.value.code == 2
+    assert "--plan" in capsys.readouterr().err
+    assert not (tmp_path / "twllm_orders.txt").exists()
+
+
+def test_plan_can_ride_with_an_order(tmp_path: Path) -> None:
+    main(["--unit", "1", "--halt", "--plan", "Hold = the ridge", "--game-dir", str(tmp_path)])
+    fields = _fields(tmp_path / "twllm_orders.txt")
+    assert fields["plan"] == "Hold = the ridge"
+    assert fields["action"] == "halt"
+    assert fields["unit"] == "1"
+
+
 def test_speed_only_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     main(["--speed", "0.5", "--game-dir", str(tmp_path)])
     fields = _fields(tmp_path / "twllm_orders.txt")

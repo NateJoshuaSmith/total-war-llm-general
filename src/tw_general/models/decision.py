@@ -112,6 +112,8 @@ class Decision(BaseModel):
     orders: list[OrderIntent] = Field(default_factory=list)
     # 1 is normal speed. The slowest is 0.1. None leaves the speed alone.
     speed: float | None = Field(default=None, ge=0.1, le=1, allow_inf_nan=False)
+    # One line of the plan. Empty means the orders file gets no plan=.
+    plan: str = ""
     note: str = ""
 
 

@@ -500,12 +500,54 @@ describe("twllm_parse_orders", function()
 
   it("ignores an unknown top-level key on a batch", function()
     local batch, reason = twllm_parse_orders(
-      "seq=4\nplan=advance\no=action=halt;unit=2\nend\n")
+      "seq=4\nextra=advance\no=action=halt;unit=2\nend\n")
     assert.is_nil(reason)
     assert.are.equal(1, #batch.orders)
     assert.are.equal("halt", batch.orders[1].action)
     assert.are.equal(2, batch.orders[1].unit)
     assert.are.equal("4/1", batch.orders[1].line_id)
+    assert.is_nil(batch.plan)
+  end)
+
+  it("parses a plan on a single order", function()
+    local batch, reason = twllm_parse_orders(
+      "seq=4\nplan=Hold the ridge\nunit=1\naction=halt\nend\n")
+    assert.is_nil(reason)
+    assert.are.equal("Hold the ridge", batch.plan)
+    assert.are.equal(1, #batch.orders)
+    assert.are.equal("halt", batch.orders[1].action)
+  end)
+
+  it("parses a plan on a batch, including equals signs", function()
+    local batch, reason = twllm_parse_orders(
+      "seq=4\nplan=Hold=the ridge\no=action=halt;unit=2\nend\n")
+    assert.is_nil(reason)
+    assert.are.equal("Hold=the ridge", batch.plan)
+    assert.are.equal(1, #batch.orders)
+    assert.are.equal("halt", batch.orders[1].action)
+    assert.are.equal("4/1", batch.orders[1].line_id)
+  end)
+
+  it("accepts a plan-only file", function()
+    local batch, reason = twllm_parse_orders("seq=7\nplan=Hold the ridge\nend\n")
+    assert.is_nil(reason)
+    assert.are.equal("Hold the ridge", batch.plan)
+    assert.are.equal(0, #batch.orders)
+    assert.are.equal(0, #batch.skipped)
+    assert.are.equal("7", batch.seq_text)
+  end)
+
+  it("cuts a plan to 120 characters and ignores an empty one", function()
+    local long = string.rep("a", 121)
+    local batch, reason = twllm_parse_orders("seq=1\nplan=" .. long .. "\nend\n")
+    assert.is_nil(reason)
+    assert.are.equal(120, #batch.plan)
+    assert.are.equal(string.rep("a", 120), batch.plan)
+    local order, order_reason = twllm_parse_orders(
+      "seq=2\nplan=\nunit=1\naction=halt\nend\n")
+    assert.is_nil(order_reason)
+    assert.is_nil(order.plan)
+    assert.are.equal("halt", order.orders[1].action)
   end)
 
   it("skips a bad middle line and parses the others", function()
@@ -1503,6 +1545,44 @@ describe("order tick", function()
       assert.is_nil(text:find("order seq=", 1, true))
       assert.is_nil(text:find("took control", 1, true))
       assert.are.equal(1, state_writes)
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("logs plan: once per change, before the orders", function()
+    local position = {
+      get_x = function() return 4 end,
+      get_z = function() return 8 end,
+    }
+    orders_text = "seq=40\nplan=Hold the ridge\nend\n"
+    install({
+      enemy_units = { { position = function() return position end } },
+    })
+    local ok, err = pcall(function()
+      twllm_tick()
+      orders_text = "seq=41\nplan=Hold the ridge\nend\n"
+      twllm_tick()
+      orders_text = "seq=42\nplan=Fall back\nunit=1\naction=halt\nend\n"
+      twllm_tick()
+      local text = lines_text()
+      local shown = 0
+      for line in text:gmatch("[^\n]+") do
+        if line:find("plan:", 1, true) then shown = shown + 1 end
+      end
+      assert.are.equal(2, shown)
+      assert.is_truthy(text:find("plan: Hold the ridge", 1, true))
+      assert.is_truthy(text:find("plan: Fall back", 1, true))
+      assert.is_nil(text:find("show_advisor_message", 1, true))
+      local before_order = text:sub(1, text:find("plan: Fall back", 1, true) - 1)
+      assert.is_nil(before_order:find("took control", 1, true))
+      assert.is_nil(before_order:find("order seq=", 1, true))
+      assert.is_truthy(text:find("order seq=42 applied", 1, true))
+      local plan_at = text:find("plan: Fall back", 1, true)
+      local order_at = text:find("order seq=42 applied", 1, true)
+      assert.is_true(plan_at < order_at)
+      assert.is_nil(text:find("FAILED", 1, true))
+      assert.is_nil(text:find("tick ERR", 1, true))
     end)
     restore()
     if not ok then error(err, 0) end

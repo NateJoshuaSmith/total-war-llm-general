@@ -125,6 +125,7 @@ def test_a_valid_decision_is_sent_and_recorded(tmp_path: Path) -> None:
     _drop(tmp_path, 1, [_move(1, x=30, z=-4)], plan="Hold the ridge")
     sent = decider.decide(_battle(2), "the report")
     assert sent.orders == [MoveIntent(unit=1, x=30, z=-4, run=True)]
+    assert sent.plan == "Hold the ridge"
     assert sent.note == "Hold the ridge"
     result = _result(tmp_path)
     assert result["request_id"] == 1
@@ -174,6 +175,7 @@ def test_an_empty_order_list_is_a_hold(tmp_path: Path) -> None:
     _drop(tmp_path, 1, [], plan="Hold")
     decision = decider.decide(_battle(1), "r")
     assert decision.orders == []
+    assert decision.plan == "Hold"
     assert decision.note == "Hold"
     assert _result(tmp_path)["accepted"] == []
     assert _result(tmp_path)["rejected"] == []
@@ -212,13 +214,16 @@ def test_a_plan_must_be_one_line_of_at_most_120_characters(tmp_path: Path) -> No
     _drop(tmp_path, 3, [_move(1)], plan=plan)
     sent = decider.decide(_battle(3), "r")
     assert sent.orders == [MoveIntent(unit=1, x=10, z=0, run=True)]
+    assert sent.plan == plan
     assert sent.note == plan
 
 
 def test_a_stale_decision_is_refused(tmp_path: Path) -> None:
     decider = _decider(tmp_path)
     _drop(tmp_path, 1, [_move(1)], plan="Too late")
-    assert decider.decide(_battle(17), "r").orders == []
+    refused = decider.decide(_battle(17), "r")
+    assert refused.orders == []
+    assert refused.plan == ""
     result = _result(tmp_path)
     assert result["request_id"] == 1
     assert result["accepted"] == []

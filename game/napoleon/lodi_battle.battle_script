@@ -7,6 +7,9 @@
 -- An optional speed= line (0.1 to 1) slows the battle. 0 is rejected:
 -- this timer runs on game time, so a pause would freeze it. It may be
 -- the only line besides seq and end.
+-- An optional plan= line is one sentence. When the text changes, Lua logs
+-- "plan: <text>". It may be the only line besides seq and end. The advisor
+-- is not used: our own words there crash the game.
 -- Every tick rewrites twllm_state.txt.
 -- TWLLM_TEST loads the parser and returns before the game, the log, or any
 -- other file is touched.
@@ -20,6 +23,7 @@ local LOG_PATH = "twllm_bridge_log.txt"
 local MAX_ORDER_BYTES = 4096
 local MAX_ORDERS = 30
 local last_seq_text, tick_count, last_reason, last_tick_error = nil, 0, nil, nil
+local last_plan_text = nil
 local shattered_logged = false
 local controllers = {}
 
@@ -52,6 +56,7 @@ function twllm_test_reset()
   tick_count = 0
   last_reason = nil
   last_tick_error = nil
+  last_plan_text = nil
   shattered_logged = false
   controllers = {}
   test_lines = {}
@@ -220,7 +225,7 @@ end
 
 -- The old callers read unit, x, run and the rest on the return value.
 -- Those fields sit on the batch as well as on orders[1].
-local function single_batch(order, speed, speed_text)
+local function single_batch(order, speed, speed_text, plan)
   return {
     seq = order.seq,
     seq_text = order.seq_text,
@@ -228,6 +233,7 @@ local function single_batch(order, speed, speed_text)
     skipped = {},
     speed = speed,
     speed_text = speed_text,
+    plan = plan,
     unit = order.unit,
     action = order.action,
     x = order.x,
@@ -251,7 +257,14 @@ local function parse_speed_value(raw)
   return n, nil
 end
 
-local function speed_only_batch(values, speed, speed_text)
+-- Everything after the first "=". Empty is no plan. Longer than 120 is cut.
+local function plan_text(raw)
+  if raw == nil or raw == "" then return nil end
+  if #raw > 120 then return raw:sub(1, 120) end
+  return raw
+end
+
+local function speed_only_batch(values, speed, speed_text, plan)
   if values.seq == nil then return nil, "missing seq" end
   local seq = finite_number(values.seq)
   if seq == nil or seq % 1 ~= 0 or seq < 1 then return nil, "bad seq" end
@@ -262,10 +275,26 @@ local function speed_only_batch(values, speed, speed_text)
     skipped = {},
     speed = speed,
     speed_text = speed_text,
+    plan = plan,
   }
 end
 
-local function parse_batch(values, payloads, speed, speed_text)
+local function plan_only_batch(values, plan)
+  if values.seq == nil then return nil, "missing seq" end
+  local seq = finite_number(values.seq)
+  if seq == nil or seq % 1 ~= 0 or seq < 1 then return nil, "bad seq" end
+  return {
+    seq = seq,
+    seq_text = trim(values.seq),
+    orders = {},
+    skipped = {},
+    speed = nil,
+    speed_text = nil,
+    plan = plan,
+  }
+end
+
+local function parse_batch(values, payloads, speed, speed_text, plan)
   if values.seq == nil then return nil, "missing seq" end
   local seq = finite_number(values.seq)
   if seq == nil or seq % 1 ~= 0 or seq < 1 then return nil, "bad seq" end
@@ -295,6 +324,7 @@ local function parse_batch(values, payloads, speed, speed_text)
     skipped = skipped,
     speed = speed,
     speed_text = speed_text,
+    plan = plan,
   }
 end
 
@@ -323,21 +353,27 @@ function twllm_parse_orders(text)
   if speed_reason ~= nil then return nil, speed_reason end
   local speed_text = nil
   if values.speed ~= nil then speed_text = trim(values.speed) end
+  local plan = plan_text(values.plan)
 
   if #payloads > 0 then
     if saw_order_key then return nil, "mixed formats" end
     if #payloads > MAX_ORDERS then return nil, "too many orders" end
-    return parse_batch(values, payloads, speed, speed_text)
+    return parse_batch(values, payloads, speed, speed_text, plan)
   end
 
-  -- seq, speed and end, with no order keys: change the speed and nothing else.
+  -- seq and speed, with no order keys. A plan on the same file is kept.
   if not saw_order_key and speed ~= nil then
-    return speed_only_batch(values, speed, speed_text)
+    return speed_only_batch(values, speed, speed_text, plan)
+  end
+
+  -- seq and plan, with no orders: log the plan and nothing else.
+  if not saw_order_key and plan ~= nil then
+    return plan_only_batch(values, plan)
   end
 
   local order, reason = parse_order_values(values)
   if order == nil then return nil, reason end
-  return single_batch(order, speed, speed_text)
+  return single_batch(order, speed, speed_text, plan)
 end
 
 local function call_failed(value)
@@ -629,8 +665,17 @@ local function apply_one(order)
   finish_unless_skipped(order, ok, err)
 end
 
--- Once per new seq, before the orders. A missing or throwing call is logged
--- and does not stop the orders in the same file.
+-- Once per new seq, before the orders. The same text is logged once.
+-- Do not call show_advisor_message. Free text crashes Napoleon natively,
+-- so pcall cannot catch it. A key the game already has does work.
+local function apply_plan(batch)
+  local text = batch.plan
+  if text == nil or text == "" then return end
+  if text == last_plan_text then return end
+  last_plan_text = text
+  log("plan: " .. text)
+end
+
 local function apply_speed(batch)
   if batch.speed == nil then return end
   local ok, err = pcall(function()
@@ -660,6 +705,7 @@ local function apply_order()
   -- Set first so a bad order, including an out-of-range unit, is not retried.
   last_seq_text = batch.seq_text
   apply_speed(batch)
+  apply_plan(batch)
   for _, skipped in ipairs(batch.skipped) do
     log("order seq=" .. batch.seq_text .. "/" .. skipped.n
       .. " rejected: " .. tostring(skipped.reason))

@@ -161,6 +161,31 @@ def test_batch_renders_byte_for_byte(tmp_path: Path) -> None:
     assert not Path(str(destination) + ".tmp").exists()
 
 
+def test_plan_is_ascii_one_line_and_at_most_120(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write_plan(8, "Hold\nthe " + "é" * 200)
+    text = destination.read_text(encoding="ascii")
+    plan = text.split("plan=", 1)[1].split("\n", 1)[0]
+    assert plan == "Holdthe " + "?" * 112
+    assert len(plan) == 120
+    assert "\n" not in plan
+    assert destination.read_bytes() == f"seq=8\nplan={plan}\nend\n".encode("ascii")
+
+
+def test_plan_keeps_equals_signs(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write(HaltOrder(seq=5, unit=1), plan="Hold = the ridge")
+    assert destination.read_bytes() == (b"seq=5\nplan=Hold = the ridge\nunit=1\naction=halt\nend\n")
+
+
+def test_empty_plan_is_left_out(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write(HaltOrder(seq=5, unit=1), plan="\r\n")
+    assert b"plan=" not in destination.read_bytes()
+    with pytest.raises(ValueError, match="empty"):
+        OrdersFileRepository(destination).write_plan(6, "")
+
+
 def test_speed_only_file(tmp_path: Path) -> None:
     destination = tmp_path / "twllm_orders.txt"
     OrdersFileRepository(destination).write_speed(4, 0.5)

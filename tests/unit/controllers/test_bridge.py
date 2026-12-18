@@ -11,6 +11,17 @@ def test_default_commander_folder_is_under_runs() -> None:
     assert path.parts[-2:] == ("runs", "commander")
 
 
+def test_display_off_is_accepted(tmp_path: Path) -> None:
+    game = tmp_path / "game"
+    game.mkdir()
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "stop").write_text("stop\n", encoding="ascii")
+    bridge.main(["--run-dir", str(run), "--game-dir", str(game), "--display", "off"])
+    text = (run / "bridge_log.txt").read_text(encoding="utf-8")
+    assert "display=off" in text
+
+
 def test_scripted_bridge_still_starts(tmp_path: Path) -> None:
     game = tmp_path / "game"
     game.mkdir()
@@ -20,6 +31,7 @@ def test_scripted_bridge_still_starts(tmp_path: Path) -> None:
     bridge.main(["--run-dir", str(run), "--game-dir", str(game)])
     text = (run / "bridge_log.txt").read_text(encoding="utf-8")
     assert "decider=scripted" in text
+    assert "display=plan" in text
 
 
 def test_commander_bridge_empties_its_folder_on_start(tmp_path: Path) -> None:

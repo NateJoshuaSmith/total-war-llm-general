@@ -56,17 +56,35 @@ def format_speed(speed: float) -> str:
     return text
 
 
-def _finish(seq: int, body: list[str], speed: float | None) -> bytes:
+_PLAN_MAX = 120
+
+
+def sanitize_plan(text: str) -> str:
+    """One plan line: printable ASCII, line breaks removed, at most 120 characters.
+
+    An empty result is not written. ``=`` is kept, so the text can contain it.
+    """
+    cleaned = text.replace("\r", "").replace("\n", "")
+    safe = "".join(char if " " <= char <= "~" else "?" for char in cleaned)
+    return safe[:_PLAN_MAX]
+
+
+def _finish(seq: int, body: list[str], speed: float | None, plan: str | None = None) -> bytes:
     lines = [f"seq={seq}"]
     if speed is not None:
         lines.append(f"speed={format_speed(speed)}")
+    safe = sanitize_plan(plan) if plan else ""
+    if safe:
+        lines.append(f"plan={safe}")
     lines.extend(body)
     lines.append("end")
     return ("\n".join(lines) + "\n").encode("ascii")
 
 
-def _render_batch(seq: int, orders: Sequence[Order], speed: float | None = None) -> bytes:
-    return _finish(seq, [f"o={_pairs(order)}" for order in orders], speed)
+def _render_batch(
+    seq: int, orders: Sequence[Order], speed: float | None = None, plan: str | None = None
+) -> bytes:
+    return _finish(seq, [f"o={_pairs(order)}" for order in orders], speed, plan)
 
 
 def _body(order: Order) -> list[str]:
@@ -103,23 +121,35 @@ def _body(order: Order) -> list[str]:
     return parts
 
 
-def _render(order: Order, speed: float | None = None) -> bytes:
-    return _finish(order.seq, _body(order), speed)
+def _render(order: Order, speed: float | None = None, plan: str | None = None) -> bytes:
+    return _finish(order.seq, _body(order), speed, plan)
 
 
 class OrdersFileRepository:
     def __init__(self, path: Path) -> None:
         self._path = Path(path)
 
-    def write(self, order: Order, speed: float | None = None) -> None:
-        self._commit(_render(order, speed))
+    def write(self, order: Order, speed: float | None = None, plan: str | None = None) -> None:
+        self._commit(_render(order, speed, plan))
 
-    def write_batch(self, seq: int, orders: Sequence[Order], speed: float | None = None) -> None:
-        self._commit(_render_batch(seq, orders, speed))
+    def write_batch(
+        self,
+        seq: int,
+        orders: Sequence[Order],
+        speed: float | None = None,
+        plan: str | None = None,
+    ) -> None:
+        self._commit(_render_batch(seq, orders, speed, plan))
 
-    def write_speed(self, seq: int, speed: float) -> None:
-        """A file with seq, speed and end, and no orders."""
-        self._commit(_finish(seq, [], speed))
+    def write_speed(self, seq: int, speed: float, plan: str | None = None) -> None:
+        """A file with seq, speed and end, and no orders. plan= is included when set."""
+        self._commit(_finish(seq, [], speed, plan))
+
+    def write_plan(self, seq: int, plan: str) -> None:
+        """A file with seq, plan and end, and no orders. An empty plan is refused."""
+        if not sanitize_plan(plan):
+            raise ValueError("plan is empty")
+        self._commit(_finish(seq, [], None, plan))
 
     def _commit(self, payload: bytes) -> None:
         temporary = Path(str(self._path) + ".tmp")

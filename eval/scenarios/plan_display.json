@@ -1,0 +1,9 @@
+{
+  "name": "plan_display",
+  "battle": "test1",
+  "description": "Send one line of the plan and wait. A passing run means the game did not crash. The Lua log should show plan: Hold the ridge. This scenario cannot check log lines.",
+  "steps": [
+    {"plan": "Hold the ridge"},
+    {"wait": 6}
+  ]
+}

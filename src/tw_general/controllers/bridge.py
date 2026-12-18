@@ -69,6 +69,12 @@ def _parser() -> argparse.ArgumentParser:
         default=60.0,
         help="Hand units back to the game AI after this many real seconds without a decision.",
     )
+    parser.add_argument(
+        "--display",
+        choices=("plan", "off"),
+        default="plan",
+        help="Write the general's plan into the orders file, or not. The default is plan.",
+    )
     return parser
 
 
@@ -139,11 +145,13 @@ def main(argv: list[str] | None = None) -> None:
             snapshots=SnapshotRepository(run_dir / "snapshots"),
             metrics_file=MetricsRepository(run_dir / "metrics.json"),
             our_alliance=args.our_alliance,
+            display=args.display,
         )
         log.info(
-            "bridge started: decider=%s scenario=%s game_dir=%s",
+            "bridge started: decider=%s scenario=%s display=%s game_dir=%s",
             args.decider,
             args.scenario or "-",
+            args.display,
             game_dir,
         )
         started = time.monotonic()

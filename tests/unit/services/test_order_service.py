@@ -23,9 +23,12 @@ class _Repository:
             | AbilityOrder
         ] = []
         self.order_speeds: list[float | None] = []
+        self.order_plans: list[str | None] = []
         self.batches: list[tuple[int, list]] = []
         self.batch_speeds: list[float | None] = []
+        self.batch_plans: list[str | None] = []
         self.speeds: list[tuple[int, float]] = []
+        self.plans: list[tuple[int, str]] = []
 
     def write(
         self,
@@ -37,16 +40,25 @@ class _Repository:
         | CameraOrder
         | AbilityOrder,
         speed: float | None = None,
+        plan: str | None = None,
     ) -> None:
         self.orders.append(order)
         self.order_speeds.append(speed)
+        self.order_plans.append(plan)
 
-    def write_batch(self, seq: int, orders: list, speed: float | None = None) -> None:
+    def write_batch(
+        self, seq: int, orders: list, speed: float | None = None, plan: str | None = None
+    ) -> None:
         self.batches.append((seq, list(orders)))
         self.batch_speeds.append(speed)
+        self.batch_plans.append(plan)
 
-    def write_speed(self, seq: int, speed: float) -> None:
+    def write_speed(self, seq: int, speed: float, plan: str | None = None) -> None:
         self.speeds.append((seq, speed))
+        self.order_plans.append(plan)
+
+    def write_plan(self, seq: int, plan: str) -> None:
+        self.plans.append((seq, plan))
 
 
 def test_seq_comes_from_the_clock() -> None:
@@ -172,6 +184,24 @@ def test_send_speed_writes_a_speed_only_file_and_advances_seq() -> None:
     assert seq == 1001
     assert repository.speeds == [(1001, 0.5)]
     assert repository.orders == [halted]
+
+
+def test_send_plan_and_batch_pass_the_plan_through() -> None:
+    repository = _Repository()
+    service = OrderService(repository, clock=lambda: 50)
+    seq = service.send_plan("Hold the ridge")
+    service.send_batch(
+        [
+            MoveIntent(unit=3, x=60, z=0, run=True),
+            ToggleIntent(action="fire_at_will", unit=2, on=False),
+        ],
+        plan="Push the left",
+    )
+    service.send_halt(1, plan="Hold")
+    assert seq == 50
+    assert repository.plans == [(50, "Hold the ridge")]
+    assert repository.batch_plans == ["Push the left"]
+    assert repository.order_plans == ["Hold"]
 
 
 def test_send_move_and_batch_pass_speed_through() -> None:
