@@ -10,6 +10,7 @@ _RETRY_WAIT_S = 0.05
 REQUEST_FILE = "request.json"
 DECISION_FILE = "decision.json"
 RESULT_FILE = "result.json"
+LAST_SEEN_FILE = "last_seen"
 DECISION_LOG = "decisions.jsonl"
 
 
@@ -54,6 +55,43 @@ class CommanderFiles:
             return
         target.parent.mkdir(parents=True, exist_ok=True)
         _replace(source, target)
+
+    def path(self, name: str) -> Path:
+        return self._folder / name
+
+    def exists(self, name: str) -> bool:
+        return self.path(name).is_file()
+
+    def age_s(self, name: str, now: float) -> int | None:
+        """Whole seconds since the file was written. None if it is missing."""
+        path = self.path(name)
+        if not path.is_file():
+            return None
+        return max(0, int(now - path.stat().st_mtime))
+
+    def read_json(self, name: str) -> object | None:
+        """Parsed JSON, or None if the file is missing. A bad file raises."""
+        path = self.path(name)
+        if not path.is_file():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def read_last_seen(self) -> int | None:
+        """The last request id this tool printed. None if it has not printed one."""
+        path = self.path(LAST_SEEN_FILE)
+        if not path.is_file():
+            return None
+        text = path.read_text(encoding="utf-8").strip()
+        if not text.isascii() or not text.isdecimal():
+            return None
+        return int(text)
+
+    def write_last_seen(self, request_id: int) -> None:
+        self._folder.mkdir(parents=True, exist_ok=True)
+        path = self.path(LAST_SEEN_FILE)
+        temporary = Path(str(path) + ".tmp")
+        temporary.write_text(f"{request_id}\n", encoding="utf-8")
+        _replace(temporary, path)
 
 
 class DecisionLog:

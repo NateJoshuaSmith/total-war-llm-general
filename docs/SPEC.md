@@ -175,6 +175,7 @@ Commands (run from the repo with the venv's Python):
 - `python -m tw_general.controllers.deploy --battle test1`: writes the battle XML and `game/napoleon/lodi_battle.battle_script` into `<game>\data\twllm_battles\test1\`. Before overwriting a file the first time, it copies it to `<game>\twllm_backups\<same path>`.
 - `python -m tw_general.controllers.bridge --run-dir <folder>`: the bridge loop. Every 0.5 s it reads `twllm_state.txt`; on a new state it saves a snapshot, builds the report, asks the decider, checks each order against the live battle (see Order validation), and writes every order that passes in one file. One order keeps the single-order format; several are `o=` lines under one `seq`. It stops when `<folder>\stop` exists. Deciders: `scripted` (the default; moves our unit 1 halfway to the map centre once), `scenario` (with `--scenario`), or `commander` (a live session through files; see Commander). No decider calls an API.
 - `python -m tw_general.controllers.test_run --battle test1`: the smoke test. It refuses to start if Napoleon is already running. `--decider commander` uses the commander decider instead of `scripted`.
+- `python -m tw_general.controllers.commander`: the live session's tool (`wait`, `send`, `menu`, `playbook`, `status`). See Commander.
 
 ### Smoke test steps
 
@@ -250,11 +251,21 @@ The folder is `runs/commander/` (git-ignored), or `--commander-dir`. The bridge 
 - `plan`: the last plan from a decision that was accepted, or `""`.
 - `last_result`: the previous result (below), or `null` before the first decision.
 
-The session writes `decision.json` (the next ticket's tool does this). It has `request_id`, `plan` (one line, at most 120 characters) and `orders` (a list of orders, which may be empty: that is a hold). The decider does not wait. If the file is missing it returns no orders, and units keep their last orders.
+A person starts a session as the general by running `python -m tw_general.controllers.test_run --battle test1 --decider commander` (the game takes the screen), then in that same session looping `python -m tw_general.controllers.commander wait` and `commander send` until `wait` exits 3. Read `playbook` and `menu` once first. The steps for a Claude Code session are in `.claude/skills/command-battle/SKILL.md`. Nothing in this tool calls an API.
+
+`python -m tw_general.controllers.commander` reads and writes the same folder (`--commander-dir` on the subcommand, or `runs/commander`).
+
+- `wait [--timeout 120]` polls every 0.5 s until `request.json` has a `request_id` newer than `last_seen`, then prints the request id, tick, report, plan, and last result (each rejected order with its reason) and exits 0. It stores that id in `last_seen`. Exit 3 also prints `battle over` when `battle_over` is true. Exit 4 on timeout says the bridge may not be running.
+- `send '<json>'` or `send --file <path>` writes `decision.json` by a temp file and a rename. The JSON is `request_id`, `plan` (one line, at most 120 characters) and `orders` (a list, which may be empty: that is a hold). With no `request_id` and no `--request`, it uses `last_seen`. `--request` overrides the JSON. A bad decision prints each problem and exits 2, and the file is left untouched. A `camera` order is refused, because the camera is for tests only. A valid decision prints `sent: N orders for request R`.
+- `menu` prints every order the general can give, with fields, ranges and an example taken from the order models. Line width shows the order checker's limits (10 to 400 m). The camera is left out.
+- `playbook` prints `src/tw_general/prompts/playbook.md`.
+- `status` prints the age of `request.json`, the last decision handled, and how many of its orders were accepted and rejected.
+
+The decider does not wait. If `decision.json` is missing it returns no orders, and units keep their last orders.
 
 When the file is there, the bridge moves it to `runs/<run>/decisions/<request_id>.json` and keeps it. A file that does not parse is kept as `unreadable.json`, nothing is sent, and `result.json` says why. A `request_id` older than `--max-decision-age-s` (default 45) seconds of battle time is rejected as stale. Age is `(current tick - request_id) × 3` seconds, the script timer. A decision at exactly that age is still accepted.
 
-Orders go through the same checks as every other order (see Order validation). `result.json` then holds `request_id`, `accepted` (the orders that passed) and `rejected` (each with `order` and `reason`). The next request copies that result into `last_result`. An accepted plan is shown on later requests. A file that does not parse, a stale decision, or a decision after the battle is over does not change the plan and does not count as the general having answered.
+Orders go through the same checks as every other order (see Order validation). `result.json` then holds `request_id`, `accepted` (the orders that passed) and `rejected` (each with `order` and `reason`). The decider handles that decision before it writes the request, so the request carries this result and, when the decision was accepted, the new plan. A file that does not parse, a stale decision, or a decision after the battle is over does not change the plan and does not count as the general having answered.
 
 If no decision has been accepted for `--silence-s` real seconds (default 60), measured from the first request and then from the last accepted decision, the bridge sends `release` once for each unit it has ordered since that unit was last released, and logs `general silent: N units handed to the game AI`. A camera order does not count, because it does not take control. The next accepted decision takes the units back. This does not run after the battle is over.
 

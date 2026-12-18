@@ -171,6 +171,9 @@ def test_commander_decider_reads_a_decision_written_between_ticks(tmp_path: Path
     result = json.loads((commander_dir / "result.json").read_text(encoding="utf-8"))
     assert result["accepted"][0]["unit"] == 1
     assert result["rejected"] == []
+    handled = json.loads((commander_dir / "request.json").read_text(encoding="utf-8"))
+    assert handled["plan"] == "Move the cavalry up"
+    assert handled["last_result"]["request_id"] == request["request_id"]
 
     service.tick()
     assert orders_path.read_bytes() == kept

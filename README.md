@@ -62,6 +62,10 @@ python -m tw_general.controllers.test_run --battle test1
 
 Logs, snapshots and the result go to `runs/<date-time>-test1/`. See "Test loop" in `docs/SPEC.md`.
 
+## Be the general
+
+A live session commands the army with no API. Start a battle with `python -m tw_general.controllers.test_run --battle test1 --decider commander`, then run `python -m tw_general.controllers.commander`: `wait` prints the next request, `send` writes your orders, and `menu` and `playbook` show what you can order and how to fight. Keep going until `wait` says the battle is over. A Claude Code session can follow `.claude/skills/command-battle/SKILL.md`.
+
 ## Project layout
 
 ```
