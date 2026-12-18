@@ -244,7 +244,7 @@ If a side's unit count is not a finite number, the reflex skips that tick instea
 
 The game's own Custom Battle menu can't run our script, so we make our own battles.
 
-- A battle is described in `eval/battles/<name>.json`: map preset, climate, `"opponent"` (`"ai"` or `"none"`, and `"none"` when the field is left out), `"ai_alliances"` (which alliance ids get `<non_playable />`, `[1]` when left out), and per side the faction, deployment zone, units (type key and position), and `"aggression"` (`0` or `1`). Left out, the first side's aggression is 1 and the second side's is 0. Python turns it into a battle XML. The four gate battles are test1, test2, test3 and test4. What each one is for, and how wins are counted, is in `eval/gate.md`.
+- A battle is described in `eval/battles/<name>.json`: map preset, climate, `"opponent"` (`"ai"` or `"none"`, and `"none"` when the field is left out), `"ai_alliances"` (which alliance ids get `<non_playable />`, `[1]` when left out), `"timeout_winner"` (the alliance id written as `<timeout_winning_alliance_index>`, `1` when left out), and per side the faction, deployment zone, units (type key and position), and `"aggression"` (`0` or `1`). Left out, the first side's aggression is 1 and the second side's is 0. Python turns it into a battle XML. The four gate battles are test1, test2, test3 and test4. What each one is for, and how wins are counted, is in `eval/gate.md`.
 - Output goes to `<game>\data\twllm_battles\<name>\`: `<name>.xml`, plus `<name>.battle_script`, a copy of `game/napoleon/lodi_battle.battle_script`. The copy's first line is `TWLLM_OPPONENT = "ai"` or `"none"`. The XML's `<battle_script>` is `<name>`. Loose files there load with no pack edit.
 - Alliance `id="0"` is the first side (the French) and `id="1"` is the second (ours). In Lua those are `alliances():item(1)` and `item(2)`, the same as Lodi. `<non_playable />` is written on each id in `ai_alliances`. The default, and test1 as on main, is alliance 1 only: the French are the player with aggression 1, and ours are the game's AI with aggression 0.
 - XML `<position x y>` maps to game x/z. The game nudges units at deploy, so the state file, not the XML, is the truth.
@@ -265,10 +265,11 @@ opponent: off
 
 `opponent: positions` is written at deploy, then on every tick for about a minute (20 ticks of the 3 s timer), then once a minute, and only when the battle file asks. Compare the first of those lines with the one about a minute later. A coordinate that has moved more than a few metres means that unit advanced.
 
-Two copies of test1, same units, are there to probe which XML setting gives an opponent. Both ask for the position log. test1–test4 are not on either setting yet. test1 matches main.
+Copies of test1, same units, probe which XML setting gives an opponent. test1–test4 are not on a probe setting yet. test1 matches main. With `timeout_winner` left at 1, our side wins when time runs out, so the AI can hold and still win.
 
 - `probe_ai_both`: `ai_alliances` is `[0, 1]` and both sides have aggression 1. Does the game load with no player side, and do both AIs fight? If yes, our script still takes the Austrians, and the French are a vanilla-AI opponent. `vanilla` is then AI against AI.
 - `probe_ai_french`: `ai_alliances` is `[0]`, so the Austrians are playable, and the French have aggression 1. Does the French AI attack, and can our script still take the Austrians (the player's side)? The `unit_moved` smoke check answers the second.
+- `probe_ai_attacks`: `ai_alliances` stays `[1]`, as on main. `timeout_winner` is 0 and the Austrians have aggression 1. In `vanilla` that is the game's AI (the Austrians) against an idle French side. If the Austrians advance and attack, the AI attacks when waiting would lose. Commanding the French, the player side, comes later.
 
 ## Phase 0: bridge (done, 2026-10-31)
 

@@ -11,8 +11,8 @@ from tw_general.repositories.battle_files import BattleOutputRepository, UnitCat
 _XSI = "http://www.w3.org/2001/XMLSchema-instance"
 
 
-# Cameras, weather, and victory conditions are copied from the battle that
-# worked in game. A later ticket can move them into the JSON.
+# Cameras, weather, and the kill-or-rout victory are copied from the battle
+# that worked in game. Who wins when time runs out comes from the battle file.
 @dataclass(frozen=True)
 class _AllianceDefaults:
     time_period: str | None
@@ -151,7 +151,7 @@ def _add_description(root: ET.Element, battle: Battle) -> None:
     _add(description, "time_of_day", "midday")
     _add(description, "type", "land_normal")
     _add(description, "duration", "1800")
-    _add(description, "timeout_winning_alliance_index", "1")
+    _add(description, "timeout_winning_alliance_index", str(battle.timeout_winner))
 
 
 def _add_environment(root: ET.Element, battle: Battle) -> None:

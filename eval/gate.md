@@ -8,7 +8,7 @@ Each full battle (`test_run --full-battle`) adds a row to `eval/metrics.md`. Cou
 
 - **vanilla** never writes an order, so our side stays with the game's AI.
 - **commander** is a live session.
-- Napoleon has no AI planner. `"opponent": "ai"` only turns on position logging. Who the game's AI plays is the battle XML (`ai_alliances` and each side's aggression). test1–test4 still use today's defaults: the French are the player, and our side is the AI and holds. `probe_ai_both` and `probe_ai_french` are the two files to try before any of these battles change. They are not in the win/loss count.
+- Napoleon has no AI planner. `"opponent": "ai"` only turns on position logging. Who the game's AI plays, each side's aggression, and who wins on the clock (`timeout_winner`, default 1) are the battle XML. test1–test4 still use today's defaults: the French are the player, our side is the AI and holds, and our side wins when time runs out. `probe_ai_both`, `probe_ai_french`, and `probe_ai_attacks` are the files to try before any of these battles change. `probe_ai_attacks` gives the clock to the French and sets Austrian aggression to 1, so a vanilla run shows whether the AI attacks when waiting would lose. Probe files are not in the win/loss count.
 
 Battles, all on the flat map:
 

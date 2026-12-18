@@ -61,6 +61,7 @@ class Battle(BaseModel):
     """Alliance 0 is the first side and alliance 1 is the second, the army we command.
 
     Who the game's AI plays is ``ai_alliances``. The default is alliance 1.
+    ``timeout_winner`` is the alliance that wins when time runs out. The default is 1.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -74,6 +75,9 @@ class Battle(BaseModel):
     # Alliance ids that get <non_playable />, so the game's AI plays that side.
     # [1] is today's file: the second side is the AI, the first is the player.
     ai_alliances: list[int] = Field(default_factory=lambda: [1])
+    # Alliance that wins when the clock runs out. 1 is today's file: our side
+    # wins by waiting, so the AI can hold. 0 gives the clock to the player side.
+    timeout_winner: Literal[0, 1] = 1
     sides: list[BattleSide]
 
     @field_validator("ai_alliances")

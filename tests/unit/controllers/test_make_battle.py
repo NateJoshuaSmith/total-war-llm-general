@@ -44,12 +44,22 @@ def _aggression(alliance: ET.Element) -> str:
     return hints.attrib["aggression"]
 
 
+def _timeout_winner(path: Path) -> str:
+    element = ET.fromstring(path.read_text(encoding="utf-8")).find(
+        "./battle_description/timeout_winning_alliance_index"
+    )
+    assert element is not None
+    assert element.text is not None
+    return element.text.strip()
+
+
 def test_probe_battles_write_who_the_games_ai_plays(tmp_path: Path) -> None:
     main(["--battle", "probe_ai_both", "--game-dir", str(tmp_path)])
     both = tmp_path / "data" / "twllm_battles" / "probe_ai_both"
     alliances = _alliances(both / "probe_ai_both.xml")
     assert [alliance.find("non_playable") is not None for alliance in alliances] == [True, True]
     assert [_aggression(alliance) for alliance in alliances] == ["1", "1"]
+    assert _timeout_winner(both / "probe_ai_both.xml") == "1"
     script = (both / "probe_ai_both.battle_script").read_bytes()
     assert script.startswith(b'TWLLM_OPPONENT = "ai"\n')
 
@@ -60,6 +70,18 @@ def test_probe_battles_write_who_the_games_ai_plays(tmp_path: Path) -> None:
     assert [_aggression(alliance) for alliance in alliances] == ["1", "0"]
     script = (french / "probe_ai_french.battle_script").read_bytes()
     assert script.startswith(b'TWLLM_OPPONENT = "ai"\n')
+    assert _timeout_winner(french / "probe_ai_french.xml") == "1"
+
+
+def test_probe_ai_attacks_gives_the_clock_to_the_french(tmp_path: Path) -> None:
+    main(["--battle", "probe_ai_attacks", "--game-dir", str(tmp_path)])
+    folder = tmp_path / "data" / "twllm_battles" / "probe_ai_attacks"
+    alliances = _alliances(folder / "probe_ai_attacks.xml")
+    assert [alliance.find("non_playable") is not None for alliance in alliances] == [False, True]
+    assert [_aggression(alliance) for alliance in alliances] == ["1", "1"]
+    assert _timeout_winner(folder / "probe_ai_attacks.xml") == "0"
+    script = (folder / "probe_ai_attacks.battle_script").read_bytes()
+    assert script.startswith(b'TWLLM_OPPONENT = "none"\n')
 
 
 def test_mismatched_name_exits_1_and_writes_nothing(

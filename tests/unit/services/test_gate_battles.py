@@ -54,8 +54,9 @@ def test_gate_battles_parse_and_build() -> None:
         assert battle.name == name
         # test1 matches main. The other three still ask for position logging only.
         assert battle.opponent == ("none" if name == "test1" else "ai")
-        # Not a probe setting: our side is the AI, and aggression stays at today's default.
+        # Not a probe setting: our side is the AI, holds, and wins when time runs out.
         assert battle.ai_alliances == [1]
+        assert battle.timeout_winner == 1
         assert all(side.aggression is None for side in battle.sides)
         assert len(sides) == 2
         assert sides[0] and sides[1]
@@ -71,14 +72,23 @@ def test_probe_battles_are_test1_with_an_ai_setting() -> None:
     both, both_sides = _built("probe_ai_both")
     assert both.opponent == "ai"
     assert both.ai_alliances == [0, 1]
+    assert both.timeout_winner == 1
     assert [side.aggression for side in both.sides] == [1, 1]
     assert both_sides == [_TEST1_FRENCH, _TEST1_AUSTRIAN]
 
     french, french_sides = _built("probe_ai_french")
     assert french.opponent == "ai"
     assert french.ai_alliances == [0]
+    assert french.timeout_winner == 1
     assert [side.aggression for side in french.sides] == [1, None]
     assert french_sides == [_TEST1_FRENCH, _TEST1_AUSTRIAN]
+
+    attacks, attack_sides = _built("probe_ai_attacks")
+    assert attacks.opponent == "none"
+    assert attacks.ai_alliances == [1]
+    assert attacks.timeout_winner == 0
+    assert [side.aggression for side in attacks.sides] == [None, 1]
+    assert attack_sides == [_TEST1_FRENCH, _TEST1_AUSTRIAN]
 
 
 def test_test2_is_small_and_cavalry_heavy() -> None:
