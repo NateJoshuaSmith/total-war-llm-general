@@ -1159,6 +1159,29 @@ describe("order dispatch", function()
     assert.are.equal("order seq=4 applied", lines[#lines])
   end)
 
+  it("an unsupported ability logs the attempt and the game's FAILED line", function()
+    twllm_test_clear_lines()
+    local controller = {
+      perform_special_ability = function()
+        error(
+          "lodi_battle.battle_script:662: calling 'perform_special_ability' on bad self "
+            .. "(error: unit '3' does not support this special ability)",
+          0)
+      end,
+    }
+    local ability_order = order("ability", 9)
+    ability_order.unit = 3
+    ability_order.name = "rally"
+    assert.is_false(twllm_perform_order(ability_order, {}, controller))
+    local text = table.concat(twllm_test_lines(), "\n")
+    assert.is_truthy(text:find("order seq=9 unit 3 ability=rally", 1, true))
+    assert.is_truthy(text:find("order seq=9 FAILED:", 1, true))
+    assert.is_truthy(text:find(
+      "unit '3' does not support this special ability", 1, true))
+    assert.is_nil(text:find("unsupported:", 1, true))
+    assert.is_nil(text:find("applied", 1, true))
+  end)
+
   it("release still calls release_control and logs the release line", function()
     twllm_test_clear_lines()
     local calls = {}

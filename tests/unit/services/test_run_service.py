@@ -188,7 +188,14 @@ class _Lines:
         return [self._lines.pop(0)] if self._lines else []
 
 
-def _scenario_service(lines, progress, metrics, clock, game=None) -> RunService:
+def _scenario_service(
+    lines,
+    progress,
+    metrics,
+    clock,
+    game=None,
+    record_unsupported: bool = False,
+) -> RunService:
     return RunService(
         game or _Game(),
         _Bridge(),
@@ -200,6 +207,7 @@ def _scenario_service(lines, progress, metrics, clock, game=None) -> RunService:
         sleep=clock.sleep,
         say=lambda _: None,
         read_scenario=lambda: progress,
+        record_unsupported=record_unsupported,
     )
 
 
@@ -232,6 +240,85 @@ def test_any_failed_order_fails_a_scenario_run() -> None:
     lines = [*_STARTED, "order seq=9 FAILED: attempt to call nil"]
     result = _scenario_service(lines, progress, BridgeMetrics(), clock).run()
     assert "FAILED" in (result.error or "")
+
+
+def _game_refusal(seq: str, unit: int, name: str) -> list[str]:
+    """The two lines Napoleon logs when a unit cannot use an ability."""
+    return [
+        f"order seq={seq} unit {unit} ability={name}",
+        (
+            f"order seq={seq} FAILED: lodi_battle.battle_script:662: "
+            f"calling 'perform_special_ability' on bad self "
+            f"(error: unit '{unit}' does not support this special ability)"
+        ),
+    ]
+
+
+def test_an_unsupported_ability_fails_unless_the_scenario_records_it() -> None:
+    clock = _Clock()
+    progress = ScenarioProgress(name="ability_probe", status="passed")
+    failed = _scenario_service(
+        [*_STARTED, *_game_refusal("9", 1, "square_formation")],
+        progress,
+        BridgeMetrics(orders_sent=1),
+        clock,
+    ).run()
+    assert "does not support" in (failed.error or "")
+
+    metrics = BridgeMetrics(orders_sent=2)
+    lines = [
+        *_STARTED,
+        *_game_refusal("1", 3, "rally"),
+        "order seq=2 applied",
+    ]
+    recorded = _scenario_service(
+        lines,
+        progress,
+        metrics,
+        clock,
+        record_unsupported=True,
+    ).run()
+    assert recorded.passed
+
+    other = _scenario_service(
+        [*_STARTED, "order seq=9 FAILED: attempt to call nil"],
+        progress,
+        BridgeMetrics(orders_sent=1),
+        clock,
+        record_unsupported=True,
+    ).run()
+    assert "attempt to call nil" in (other.error or "")
+
+
+def test_a_refusal_does_not_fail_the_probe_through_a_tick_error_or_the_reflex() -> None:
+    clock = _Clock()
+    progress = ScenarioProgress(name="ability_probe", status="passed")
+    lines = [
+        *_STARTED,
+        *_game_refusal("1", 1, "square_formation"),
+        "tick ERR: lodi_battle.battle_script:913: 'for' limit must be a number",
+        "reflex: skipped, unit count unreadable",
+        "reflex: unit 3 square FAILED: no square",
+        "order seq=2 applied",
+    ]
+    result = _scenario_service(
+        lines,
+        progress,
+        BridgeMetrics(orders_sent=2),
+        clock,
+        record_unsupported=True,
+    ).run()
+    assert result.passed
+    assert result.step == "scenario_passed"
+
+
+def test_a_reflex_failure_still_fails_a_normal_scenario() -> None:
+    clock = _Clock()
+    progress = ScenarioProgress(name="cavalry_square")
+    lines = [*_STARTED, "reflex: unit 6 square FAILED: no square"]
+    result = _scenario_service(lines, progress, BridgeMetrics(), clock).run()
+    assert not result.passed
+    assert "square FAILED" in (result.error or "")
 
 
 def test_a_rejected_batch_line_fails_a_scenario_run() -> None:

@@ -496,6 +496,74 @@ describe("cavalry square reflex", function()
     if not ok then error(err, 0) end
   end)
 
+  local function count_script(results)
+    local n = 0
+    local function units_of(unit)
+      return {
+        count = function()
+          n = n + 1
+          local value = results[n]
+          if value == nil then return 1 end
+          return value
+        end,
+        item = function(_, index)
+          if index == 1 then return unit end
+          return nil
+        end,
+      }
+    end
+    local function side(unit)
+      return {
+        armies = function()
+          return collection({ { units = function() return units_of(unit) end } })
+        end,
+      }
+    end
+    _G.battle = {
+      alliances = function()
+        return collection({ side(cavalry), side(infantry) })
+      end,
+    }
+  end
+
+  it("skips the reflex when the unit count is not a number", function()
+    install()
+    local ok, err = pcall(function()
+      -- Two reflex counts, then two state-write counts, per tick.
+      count_script({ "nope", "nope", 1, 1, 1, 1, 1, 1 })
+      tick()
+      assert.are.equal(1, count_text("reflex: skipped, unit count unreadable"))
+      assert.is_nil(lines_text():find("readable again", 1, true))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+      assert.are.equal(0, ability_calls())
+      assert.are.equal(1, state_writes)
+      tick()
+      assert.are.equal(1, count_text("reflex: skipped, unit count unreadable"))
+      assert.are.equal(1, count_text("reflex: unit count readable again"))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+      assert.are.equal(2, state_writes)
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("logs when the unit count is still unreadable on the next tick", function()
+    install()
+    local ok, err = pcall(function()
+      count_script({ "nope", "nope", 1, 1, "nope", "nope", 1, 1 })
+      tick()
+      tick()
+      assert.are.equal(1, count_text("reflex: skipped, unit count unreadable"))
+      assert.are.equal(1, count_text("reflex: unit count still unreadable"))
+      assert.is_nil(lines_text():find("readable again", 1, true))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+      assert.are.equal(0, ability_calls())
+      assert.are.equal(2, state_writes)
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
   it("logs a throwing ability once and keeps writing state", function()
     install()
     local ok, err = pcall(function()

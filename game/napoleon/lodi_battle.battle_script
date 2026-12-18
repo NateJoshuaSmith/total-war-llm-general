@@ -51,6 +51,10 @@ local quiet_ticks = {}
 local leave_not_before = {}
 local last_pos = {}
 local reflex_lines = {}
+-- A failed ability can make the next count() return a non-number. The skip
+-- line is once per battle. The following tick says whether it reads again.
+local count_skip_logged = false
+local count_followup_due = false
 
 local test_lines = {}
 
@@ -99,6 +103,8 @@ function twllm_test_reset()
   leave_not_before = {}
   last_pos = {}
   reflex_lines = {}
+  count_skip_logged = false
+  count_followup_due = false
 end
 
 function twllm_test_square_settings(settings)
@@ -656,6 +662,7 @@ local order_handlers = {
   skirmish = make_toggle("skirmish"),
   melee = make_toggle("melee"),
   ability = function(order, unit, controller) -- luacheck: ignore 212
+    -- The attempt line, then the game's own FAILED line. Python pairs them.
     log("order seq=" .. order_label(order) .. " unit " .. order.unit
       .. " ability=" .. order.name)
     controller:perform_special_ability(order.name)
@@ -893,9 +900,20 @@ local function unit_xz(unit)
   return x, z
 end
 
+-- Nil when units() or count() cannot be read as a finite number. The for
+-- loop would throw "'for' limit must be a number" on that count.
+local function units_and_count(army_obj)
+  if army_obj == nil then return nil, nil end
+  local units = try(army_obj, "units")
+  if call_failed(units) or units == nil then return nil, nil end
+  local count = finite_number(try(units, "count"))
+  if count == nil then return nil, nil end
+  return units, count
+end
+
 local function read_side(army_obj)
-  local units = army_obj:units()
-  local count = units:count()
+  local units, count = units_and_count(army_obj)
+  if units == nil then return nil end
   local rows = {}
   for index = 1, count do
     -- Called at once, but Lua 5.1 reuses the loop variable in a closure.
@@ -1018,10 +1036,31 @@ local function remember_positions(alliance, rows)
   end
 end
 
+-- False skips the reflex for this tick. The skip is logged once per battle.
+-- The next tick logs whether the count is a number again.
+local function note_unit_count(readable)
+  if count_followup_due then
+    count_followup_due = false
+    if readable then
+      log("reflex: unit count readable again")
+    else
+      log("reflex: unit count still unreadable")
+    end
+  end
+  if readable then return true end
+  if not count_skip_logged then
+    count_skip_logged = true
+    count_followup_due = true
+    log("reflex: skipped, unit count unreadable")
+  end
+  return false
+end
+
 -- Orders have already run this tick. The state write that follows records reflex= lines.
 local function apply_square_reflex()
   local ours = read_side(enemy_army())
   local enemies = read_side(player_army())
+  if not note_unit_count(ours ~= nil and enemies ~= nil) then return end
   if reflex_enabled then
     for _, row in ipairs(ours) do
       local ready = reflex_ready_tick[row.index]

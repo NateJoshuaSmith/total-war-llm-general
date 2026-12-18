@@ -4,8 +4,12 @@ import sys
 import time
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from tw_general.clients.screenshot import ScreenshotClient
 from tw_general.controllers.game_dir import resolve_game_dir
+from tw_general.repositories.battle_files import BattleRepository
+from tw_general.repositories.game_files import LogTail
 from tw_general.repositories.orders_file import OrdersFileRepository
 from tw_general.repositories.run_files import (
     MetricsRepository,
@@ -14,14 +18,18 @@ from tw_general.repositories.run_files import (
     SnapshotRepository,
 )
 from tw_general.repositories.state_file import StateFileRepository
+from tw_general.repositories.unit_abilities import UnitAbilitiesRepository, packaged_unit_abilities
 from tw_general.services.bridge_service import BridgeService, Decider
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.deciders import ScriptedDecider
 from tw_general.services.order_service import OrderService
+from tw_general.services.order_validator import OrderValidator
 from tw_general.services.scenario_decider import ScenarioDecider
+from tw_general.services.unit_abilities import AbilityBook, types_for_alliance
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 SCENARIOS_DIR = _REPO_ROOT / "eval" / "scenarios"
+BATTLES_DIR = _REPO_ROOT / "eval" / "battles"
 
 STOP_FILE = "stop"
 
@@ -47,6 +55,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--interval", type=float, default=0.5, help="Seconds between checks.")
     parser.add_argument("--max-seconds", type=float, default=None)
     parser.add_argument("--our-alliance", type=int, default=2)
+    parser.add_argument(
+        "--battle",
+        default="test1",
+        help="Battle file in eval/battles/. The commander maps our unit indexes to types.",
+    )
     parser.add_argument(
         "--game-dir",
         default=None,
@@ -97,7 +110,36 @@ def _close_logger(logger: logging.Logger) -> None:
         logger.removeHandler(handler)
 
 
-def _make_decider(args: argparse.Namespace, run_dir: Path, log: logging.Logger) -> Decider:
+def _load_ability_book(battle_name: str, alliance: int, log: logging.Logger) -> AbilityBook:
+    """Table plus the battle's unit types. A missing file leaves that half empty."""
+    try:
+        table = UnitAbilitiesRepository(packaged_unit_abilities()).read()
+    except (OSError, ValueError) as exc:
+        log.warning("ability table not loaded: %s", exc)
+        table = {}
+    types: dict[int, str] = {}
+    battle_path = BATTLES_DIR / f"{battle_name}.json"
+    try:
+        battle = BattleRepository().read(battle_path)
+    except (OSError, ValidationError, ValueError) as exc:
+        log.warning("battle %s not loaded: %s", battle_name, exc)
+    else:
+        types = types_for_alliance(battle, alliance)
+    log.info(
+        "ability table: battle %s, %d types, %d units mapped",
+        battle_name,
+        len(table),
+        len(types),
+    )
+    return AbilityBook(table, types)
+
+
+def _make_decider(
+    args: argparse.Namespace,
+    run_dir: Path,
+    log: logging.Logger,
+    abilities: AbilityBook | None,
+) -> Decider:
     if args.decider == "scenario":
         if not args.scenario:
             print("--decider scenario needs --scenario NAME", file=sys.stderr)
@@ -119,6 +161,7 @@ def _make_decider(args: argparse.Namespace, run_dir: Path, log: logging.Logger) 
             max_decision_age_s=args.max_decision_age_s,
             silence_s=args.silence_s,
             logger=log,
+            validator=OrderValidator(abilities=abilities),
         )
         decider.prepare()
         log.info("commander folder: %s", folder)
@@ -136,7 +179,14 @@ def main(argv: list[str] | None = None) -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     log = _logger(run_dir / "bridge_log.txt")
     try:
-        decider = _make_decider(args, run_dir, log)
+        # The probe orders every ability, including ones the table will later refuse.
+        abilities = None
+        lua_log = None
+        if args.decider == "commander":
+            abilities = _load_ability_book(args.battle, args.our_alliance, log)
+            lua_log = LogTail(game_dir / "twllm_bridge_log.txt")
+            lua_log.skip_existing()
+        decider = _make_decider(args, run_dir, log, abilities)
         service = BridgeService(
             StateFileRepository(game_dir / "twllm_state.txt"),
             OrderService(OrdersFileRepository(game_dir / "twllm_orders.txt")),
@@ -146,12 +196,15 @@ def main(argv: list[str] | None = None) -> None:
             metrics_file=MetricsRepository(run_dir / "metrics.json"),
             our_alliance=args.our_alliance,
             display=args.display,
+            abilities=abilities,
+            lua_log=lua_log,
         )
         log.info(
-            "bridge started: decider=%s scenario=%s display=%s game_dir=%s",
+            "bridge started: decider=%s scenario=%s display=%s battle=%s game_dir=%s",
             args.decider,
             args.scenario or "-",
             args.display,
+            args.battle,
             game_dir,
         )
         started = time.monotonic()

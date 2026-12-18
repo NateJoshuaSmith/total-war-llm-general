@@ -254,6 +254,10 @@ class Scenario(BaseModel):
     name: str
     battle: str = "test1"
     description: str = ""
+    # ability_probe sets this. A FAILED line that says the unit does not support
+    # an ability is recorded and does not fail the run. A tick error and a reflex
+    # line do not fail the run either, so a refusal cannot stop the probe.
+    record_unsupported: bool = False
     steps: list[Step] = Field(min_length=1)
 
 

@@ -38,7 +38,7 @@ The general is our only cavalry. Keep him alive and behind the centre, where his
 
 Pull a unit back once it falls below 30% of its starting strength. Do not push a spent unit into a fight it is losing. Routed enemies can rally behind a flank: watch them.
 
-`rally` is the general's ability, not every unit's. If an ability fails, do not repeat it.
+`rally` is the general's ability, not every unit's. Report lists each unit's abilities. `unknown`: no table entry. `unavailable`: refused this battle; do not repeat it.
 
 ## How to order
 

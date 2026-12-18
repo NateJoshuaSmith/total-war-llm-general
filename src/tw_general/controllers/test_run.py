@@ -138,7 +138,7 @@ def _metrics_row(result: RunResult, battle: str, decider: str) -> list[str]:
 
 def _bridge(args: argparse.Namespace, run_dir: Path, game_dir: Path) -> BridgeProcess:
     if args.scenario:
-        return BridgeProcess(run_dir, game_dir, "scenario", args.scenario)
+        return BridgeProcess(run_dir, game_dir, "scenario", args.scenario, battle=args.battle)
     return BridgeProcess(
         run_dir,
         game_dir,
@@ -146,6 +146,7 @@ def _bridge(args: argparse.Namespace, run_dir: Path, game_dir: Path) -> BridgePr
         commander_dir=Path(args.commander_dir) if args.commander_dir else None,
         max_decision_age_s=args.max_decision_age_s,
         silence_s=args.silence_s,
+        battle=args.battle,
     )
 
 
@@ -157,12 +158,14 @@ def main(argv: list[str] | None = None) -> None:
     if args.scenario and args.full_battle:
         print("Use either --scenario or --full-battle, not both.", file=sys.stderr)
         raise SystemExit(2)
+    scenario = None
     if args.scenario:
         scenarios = ScenarioRepository(_REPO_ROOT / "eval" / "scenarios")
         if not scenarios.path(args.scenario).is_file():
             print(f"No scenario file: {scenarios.path(args.scenario)}", file=sys.stderr)
             raise SystemExit(2)
-        args.battle = scenarios.read(args.scenario).battle  # the scenario names its battle
+        scenario = scenarios.read(args.scenario)
+        args.battle = scenario.battle  # the scenario names its battle
     game_dir = resolve_game_dir(args.game_dir)
     if not game_dir.is_dir():
         print(f"Game directory does not exist: {game_dir}", file=sys.stderr)
@@ -208,6 +211,7 @@ def main(argv: list[str] | None = None) -> None:
         timeouts,
         read_scenario=read_scenario,
         full_battle=args.full_battle,
+        record_unsupported=scenario is not None and scenario.record_unsupported,
     )
     try:
         result = service.run()
