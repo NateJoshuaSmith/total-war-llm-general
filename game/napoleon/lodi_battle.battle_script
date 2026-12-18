@@ -3,6 +3,8 @@
 -- A new seq in twllm_orders.txt moves one Austrian unit, or hands it back to
 -- the game's AI. Every tick rewrites twllm_state.txt. TWLLM_TEST loads the
 -- parser and returns before the game, the log, or any other file is touched.
+-- Log lines start "YYYY-MM-DD HH:MM:SS"; the test runner lines them up with
+-- the bridge log and treats 60 s without a new line as a freeze.
 
 local ORDERS_PATH = "twllm_orders.txt"
 local STATE_PATH = "twllm_state.txt"
@@ -15,7 +17,7 @@ local controllers = {}
 local function log(message)
   pcall(function()
     local handle = io.open(LOG_PATH, "a")
-    handle:write(os.date("%H:%M:%S"), " ", tostring(message), "\n")
+    handle:write(os.date("%Y-%m-%d %H:%M:%S"), " ", tostring(message), "\n")
     handle:close()
   end)
 end
@@ -166,6 +168,7 @@ end
 
 local function write_state()
   local parts = { "tick=" .. tick_count, "last_seq=" .. (last_seq_text or "") }
+  local unit_count = 0
   local alliances = battle:alliances()
   for alliance = 1, alliances:count() do
     local armies = alliances:item(alliance):armies()
@@ -180,14 +183,19 @@ local function write_state()
           log("is_shattered unavailable: " .. shattered_err)
         end
         parts[#parts + 1] = line
+        unit_count = unit_count + 1
       end
     end
   end
   parts[#parts + 1] = "end"
   local handle = io.open(STATE_PATH, "w")
-  if not handle then return end
+  if not handle then
+    log("tick " .. tick_count .. " state NOT written: cannot open " .. STATE_PATH)
+    return
+  end
   handle:write(table.concat(parts, "\n"), "\n")
   handle:close()
+  log("tick " .. tick_count .. " state written (" .. unit_count .. " units)")
 end
 
 local function enemy_army()
@@ -206,6 +214,7 @@ local function apply_order()
     return
   end
   if order.seq_text == last_seq_text then return end
+  log("order seq=" .. order.seq_text .. " read: " .. order.action .. " unit " .. order.unit)
 
   -- Set first so a bad order, including an out-of-range unit, is not retried.
   last_seq_text = order.seq_text
@@ -223,28 +232,39 @@ local function apply_order()
       log("unit " .. order.unit .. " not under our control")
       return
     end
-    controller:release_control()
+    local ok, err = pcall(function() controller:release_control() end)
     controllers[order.unit] = nil
-    log("released unit " .. order.unit)
+    if ok then
+      log("order seq=" .. order.seq_text .. " applied: released unit " .. order.unit)
+    else
+      log("order seq=" .. order.seq_text .. " FAILED: " .. tostring(err))
+    end
     return
   end
 
-  local unit = units:item(order.unit)
-  local controller = controllers[order.unit]
-  if controller == nil then
-    controller = enemy_army():create_unit_controller()
-    controller:add_units(unit)
-    controller:take_control()
-    controllers[order.unit] = controller
-    log("took control of unit " .. order.unit)
+  local ok, err = pcall(function()
+    local unit = units:item(order.unit)
+    local controller = controllers[order.unit]
+    if controller == nil then
+      controller = enemy_army():create_unit_controller()
+      controller:add_units(unit)
+      controller:take_control()
+      controllers[order.unit] = controller
+      log("took control of unit " .. order.unit)
+    end
+    local position = unit:position()
+    local target = battle_vector:new()
+    target:set(order.x, 0, order.z)
+    log("order seq=" .. order.seq_text .. " unit " .. order.unit
+      .. string.format(" at (%.1f, %.1f) -> (%.1f, %.1f) run=%s",
+        position:get_x(), position:get_z(), order.x, order.z, tostring(order.run)))
+    controller:goto_location(target, order.run)
+  end)
+  if ok then
+    log("order seq=" .. order.seq_text .. " applied")
+  else
+    log("order seq=" .. order.seq_text .. " FAILED: " .. tostring(err))
   end
-  local position = unit:position()
-  local target = battle_vector:new()
-  target:set(order.x, 0, order.z)
-  log("order seq=" .. order.seq_text .. " unit " .. order.unit
-    .. string.format(" at (%.1f, %.1f) -> (%.1f, %.1f) run=%s",
-      position:get_x(), position:get_z(), order.x, order.z, tostring(order.run)))
-  controller:goto_location(target, order.run)
 end
 
 local function log_tick_error(err)
@@ -260,6 +280,20 @@ function twllm_tick()
   if not ok_order then log_tick_error(err_order) end
   local ok_state, err_state = pcall(write_state)
   if not ok_state then log_tick_error(err_state) end
+end
+
+local function log_units_found()
+  local alliances = battle:alliances()
+  local counts = {}
+  for alliance = 1, alliances:count() do
+    local armies = alliances:item(alliance):armies()
+    local units = 0
+    for army = 1, armies:count() do
+      units = units + armies:item(army):units():count()
+    end
+    counts[#counts + 1] = "alliance " .. alliance .. "=" .. units
+  end
+  log("units found: " .. table.concat(counts, ", "))
 end
 
 local function note_baseline()
@@ -281,6 +315,8 @@ function BattlePhaseChange(event)
   local name = tostring(try(event, "get_name"))
   log("phase: " .. name)
   if name ~= "Deployed" then return end
+  local ok_units, err_units = pcall(log_units_found)
+  if not ok_units then log("units found ERR: " .. tostring(err_units)) end
   local ok, err = pcall(note_baseline)
   if not ok then log("baseline ERR: " .. tostring(err)) end
   log("register_repeating_timer: " .. tostring(
