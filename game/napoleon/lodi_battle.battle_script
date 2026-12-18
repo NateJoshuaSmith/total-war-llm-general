@@ -273,8 +273,15 @@ local order_handlers = {
   release = function(order, unit, controller) -- luacheck: ignore 212
     controller:release_control()
   end,
-  halt = function(order, unit, controller) -- luacheck: ignore 212
+  halt = function(order, unit, controller)
+    -- halt() only pauses the current move. A walk order to where the unit
+    -- already is replaces that move, so it stays put.
     controller:halt()
+    local position = unit:position()
+    log("order seq=" .. order.seq_text .. " unit " .. order.unit
+      .. string.format(" halted at (%.1f, %.1f)",
+        position:get_x(), position:get_z()))
+    controller:goto_location(position, false)
   end,
   attack = function(order, unit, controller)
     local target_unit = attack_target_unit(order)
