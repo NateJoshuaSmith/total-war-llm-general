@@ -1,6 +1,6 @@
 # Total War LLM General
 
-A mod where Claude replaces the battle AI in **Napoleon: Total War**, with **Empire: Total War** to follow. Claude commands the enemy army in real time, and you can toggle its plans on screen.
+A mod where Claude replaces the battle AI in **Napoleon: Total War**. Claude commands the enemy army in real time, and you can toggle its plans on screen.
 
 > **Status: early development (Phase 0).** Nothing is playable yet. We are still confirming what the game's battle scripting allows.
 
@@ -27,8 +27,7 @@ Instant reactions, such as forming square when cavalry charges, run in Lua with 
 | 2 Remote control | Every order in the menu works, sent by hand |
 | 3 Claude takes command | Claude finishes a full battle without a crash |
 | 4 Make it good | Beats the vanilla AI more often than it loses |
-| 5 Port to Empire | The same test battles run in Empire |
-| 6 Ship it | Anyone can install it from this README |
+| 5 Ship it | Anyone can install it from this README |
 
 ## Development setup
 
