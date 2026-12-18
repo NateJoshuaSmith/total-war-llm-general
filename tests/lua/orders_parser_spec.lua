@@ -579,21 +579,21 @@ describe("twllm_parse_orders", function()
   end)
 
   it("accepts a speed-only file", function()
-    local batch, reason = twllm_parse_orders("seq=7\nspeed=0\nend\n")
+    local batch, reason = twllm_parse_orders("seq=7\nspeed=0.1\nend\n")
     assert.is_nil(reason)
-    assert.are.equal(0, batch.speed)
-    assert.are.equal("0", batch.speed_text)
+    assert.are.equal(0.1, batch.speed)
+    assert.are.equal("0.1", batch.speed_text)
     assert.are.equal(0, #batch.orders)
     assert.are.equal(0, #batch.skipped)
     assert.are.equal("7", batch.seq_text)
   end)
 
-  it("accepts speed 0 and 1", function()
-    local zero, zero_reason = twllm_parse_orders("seq=1\nspeed=0\nend\n")
+  it("accepts speed 0.1 and 1", function()
+    local slow, slow_reason = twllm_parse_orders("seq=1\nspeed=0.1\nend\n")
     local one, one_reason = twllm_parse_orders("seq=1\nspeed=1.0\nend\n")
-    assert.is_nil(zero_reason)
+    assert.is_nil(slow_reason)
     assert.is_nil(one_reason)
-    assert.are.equal(0, zero.speed)
+    assert.are.equal(0.1, slow.speed)
     assert.are.equal(1, one.speed)
   end)
 
@@ -603,6 +603,8 @@ describe("twllm_parse_orders", function()
     { text = "speed=NaN", reason = "bad speed" },
     { text = "speed=inf", reason = "bad speed" },
     { text = "speed=-inf", reason = "bad speed" },
+    { text = "speed=0", reason = "bad speed" },
+    { text = "speed=0.05", reason = "bad speed" },
     { text = "speed=1.1", reason = "bad speed" },
     { text = "speed=-0.1", reason = "bad speed" },
     { text = "speed=2", reason = "bad speed" },
@@ -1487,17 +1489,17 @@ describe("order tick", function()
 
   it("a speed-only file changes speed and does not take control", function()
     local seen_speed = {}
-    orders_text = "seq=33\nspeed=0\nend\n"
+    orders_text = "seq=33\nspeed=0.1\nend\n"
     install({
       speed = function(_, n) seen_speed.n = n end,
     })
     local ok, err = pcall(function()
       twllm_tick()
-      assert.are.equal(0, seen_speed.n)
+      assert.are.equal(0.1, seen_speed.n)
       assert.are.same({}, calls)
       assert.is_nil(seen.created)
       local text = lines_text()
-      assert.is_truthy(text:find("battle speed=0 applied", 1, true))
+      assert.is_truthy(text:find("battle speed=0.1 applied", 1, true))
       assert.is_nil(text:find("order seq=", 1, true))
       assert.is_nil(text:find("took control", 1, true))
       assert.are.equal(1, state_writes)

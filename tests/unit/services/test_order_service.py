@@ -177,7 +177,7 @@ def test_send_speed_writes_a_speed_only_file_and_advances_seq() -> None:
 def test_send_move_and_batch_pass_speed_through() -> None:
     repository = _Repository()
     service = OrderService(repository, clock=lambda: 50)
-    service.send_move(1, 1.0, 2.0, False, speed=0)
+    service.send_move(1, 1.0, 2.0, False, speed=0.1)
     service.send_batch(
         [
             MoveIntent(unit=3, x=60, z=0, run=True),
@@ -185,7 +185,7 @@ def test_send_move_and_batch_pass_speed_through() -> None:
         ],
         speed=1,
     )
-    assert repository.order_speeds == [0]
+    assert repository.order_speeds == [0.1]
     assert repository.batch_speeds == [1]
 
 

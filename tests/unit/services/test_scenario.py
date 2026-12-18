@@ -369,25 +369,27 @@ def test_speed_step_sends_speed_and_no_orders() -> None:
     assert saved[-1].results[0].kind == "speed"
 
 
-def test_speed_outside_0_to_1_is_rejected() -> None:
-    with pytest.raises(ValidationError):
-        Scenario.model_validate({"name": "x", "steps": [{"speed": 2}]})
-    with pytest.raises(ValidationError):
-        Scenario.model_validate({"name": "x", "steps": [{"speed": -0.1}]})
+def test_speed_outside_0_1_to_1_is_rejected() -> None:
+    for speed in (0, 0.05, 2, -0.1):
+        with pytest.raises(ValidationError):
+            Scenario.model_validate({"name": "x", "steps": [{"speed": speed}]})
+    accepted = Scenario.model_validate({"name": "x", "steps": [{"speed": 0.1}]})
+    assert isinstance(accepted.steps[0], SpeedStep)
+    assert accepted.steps[0].speed == 0.1
 
 
-def test_battle_speed_scenario_compares_half_speed_then_records_a_pause() -> None:
+def test_battle_speed_scenario_compares_half_speed_then_restores_it() -> None:
     scenario = ScenarioRepository(SCENARIOS).read("battle_speed")
     assert scenario.battle == "test1"
     speeds = [step.speed for step in scenario.steps if isinstance(step, SpeedStep)]
-    assert speeds == [0.5, 1.0, 0.0]
+    assert speeds == [0.5, 1.0]
     paces = [step for step in scenario.steps if isinstance(step, PaceCheck)]
+    assert len(paces) == 2
     assert paces[0].max_ratio == 0.7
     assert paces[0].from_mark == "half_start"
     assert paces[0].baseline_from == "full_start"
     assert paces[1].record is True
-    assert paces[2].record is True
-    assert paces[2].from_mark == "paused_start"
+    assert paces[1].from_mark == "restored_start"
 
 
 def test_progress_round_trips_through_json() -> None:

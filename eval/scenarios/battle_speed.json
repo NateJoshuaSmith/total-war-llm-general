@@ -1,7 +1,7 @@
 {
   "name": "battle_speed",
   "battle": "test1",
-  "description": "Walk unit 3 a long way south, away from the French. Measure how far it goes in 20 seconds, slow the battle to half speed and measure 20 seconds again. That second pace must be at most 70% of the first. Restore normal speed and measure once more, then try a pause and record whether the unit stopped. The pause is written down either way.",
+  "description": "Walk unit 3 a long way south, away from the French. Measure how far it goes in 20 seconds, slow the battle to half speed and measure 20 seconds again. That second pace must be at most 70% of the first. Restore normal speed and measure once more.",
   "steps": [
     {"order": {"action": "move", "unit": 3, "x": -120, "z": -900, "run": false}},
     {"wait": 6},
@@ -32,18 +32,6 @@
       "unit": "a2.1.3",
       "from": "restored_start",
       "to": "restored_end",
-      "record": true
-    },
-    {"speed": 0},
-    {"wait": 6},
-    {"mark": "paused_start"},
-    {"wait": 20},
-    {"mark": "paused_end"},
-    {
-      "check": "pace",
-      "unit": "a2.1.3",
-      "from": "paused_start",
-      "to": "paused_end",
       "record": true
     }
   ]

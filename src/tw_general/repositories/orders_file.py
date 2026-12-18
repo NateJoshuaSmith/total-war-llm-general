@@ -48,7 +48,7 @@ def _pairs(order: Order) -> str:
 
 
 def format_speed(speed: float) -> str:
-    """Text for a speed= line. 0.5 stays 0.5, 1 stays 1. Refuses anything outside 0 to 1."""
+    """Text for a speed= line. 0.5 stays 0.5, 1 stays 1. Refuses anything outside 0.1 to 1."""
     number = BattleSpeed(speed=speed).speed
     text = f"{number:.6f}".rstrip("0").rstrip(".")
     if text in {"", "-0"}:

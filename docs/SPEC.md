@@ -37,7 +37,7 @@ All three are plain ASCII text, one `key=value` per line, and **last line `end`*
 | `name` | Special ability for `ability` | Required for `ability`. One of `square_formation`, `fire_and_advance`, `wedge_formation`, `unlimber`, `rally`. Letters and `_` only |
 | `angle` | Facing in degrees for a `move`. 0 faces +z (north); the angle increases clockwise, the same convention as `bearing` in the state file | Optional. Both `angle` and `width`, or neither. Must be finite |
 | `width` | Line width in metres for a `move` | Optional. Both or neither. Finite and greater than 0. Order validation also requires 10 to 400 m |
-| `speed` | Battle speed for this new `seq` | Optional. Finite number from 0 to 1 inclusive. 1 is normal speed, 0 is a pause if the game allows it. Top-level only, not on an `o=` line. See "Battle speed" |
+| `speed` | Battle speed for this new `seq` | Optional. Finite number from 0.1 to 1 inclusive. 1 is normal speed. There is no pause. Top-level only, not on an `o=` line. See "Battle speed" |
 
 Unknown keys are ignored. `speed=` is not an unknown key. Python writes the file atomically (`.tmp` then rename, retrying if Windows has it locked). For the three mode orders, Lua calls `controller:fire_at_will(on)`, `controller:skirmish(on)` or `controller:melee(on)` with a boolean, and logs `order seq=... unit N fire_at_will=true` (and the same shape for skirmish and melee).
 
@@ -71,7 +71,11 @@ Python writes a batch with the same temp-file rename as one order. One valid ord
 
 ### Battle speed
 
-`speed=` is optional. Lua applies it once per new `seq`, before the orders in that file, in its own pcall. It calls `battle:modify_battle_speed(n)` and logs `battle speed=<n> applied` or `battle speed=<n> FAILED: <error>`. `<n>` is the text from the file. If the call is missing or throws, that line is logged once and the orders in the same file still run. The same `seq` is not applied again.
+`speed=` is optional. It is a finite number from 0.1 to 1 inclusive. 1 is normal speed. There is no pause. Speed 0 freezes the battle and this script's timer with it, because the timer runs on game time. The game then writes no more state, so nothing can tell it to start again.
+
+Lua applies it once per new `seq`, before the orders in that file, in its own pcall. It calls `battle:modify_battle_speed(n)` and logs `battle speed=<n> applied` or `battle speed=<n> FAILED: <error>`. `<n>` is the text from the file. If the call is missing or throws, that line is logged once and the orders in the same file still run. The same `seq` is not applied again.
+
+The script's timer runs on game time, so at speed s Lua reads the orders file every 3/s real seconds (6 s at 0.5).
 
 A file with only `seq`, `speed` and `end` is valid. It changes the speed and gives no order:
 
@@ -81,13 +85,13 @@ speed=0.5
 end
 ```
 
-An empty `speed=` is `orders rejected: missing speed`. Anything that is not a finite number from 0 to 1 (including NaN and infinity) is `orders rejected: bad speed`, and the orders in that file do not run. `speed` on an `o=` line is not the battle speed.
+An empty `speed=` is `orders rejected: missing speed`. Anything that is not a finite number from 0.1 to 1 (including 0, NaN and infinity) is `orders rejected: bad speed`, and the orders in that file do not run. `speed` on an `o=` line is not the battle speed.
 
-Python refuses a speed outside 0 to 1 before it writes the file. `send_order --speed 0.5` writes a speed-only file. `--speed` may also be added to an order, and the file then has both.
+Python refuses a speed outside 0.1 to 1 before it writes the file. `send_order --speed 0.5` writes a speed-only file. `--speed` may also be added to an order, and the file then has both. If that decision's orders were refused, the speed is still written on its own.
 
 ## Order validation
 
-The bridge checks every order against the live state before writing the orders file. An order that fails is not written. The bridge logs `order rejected: <reason>` and counts it in `invalid_orders`, plus one count per reason kind in `metrics.json` (`rejections`). The reason is short enough to show back to the general. Nothing else is written for a rejection.
+The bridge checks every order against the live state before writing the orders file. An order that fails is not written. The bridge logs `order rejected: <reason>` and counts it in `invalid_orders`, plus one count per reason kind in `metrics.json` (`rejections`). The reason is short enough to show back to the general. Nothing else is written for a rejection. A speed on the same decision is still written, with the orders that passed or on its own when every order was refused.
 
 - `unit` must be an index in our first army (our alliance, army 1). Example: `unit 7: no such unit (we have 6)`.
 - The unit must be alive (`men` > 0) and not shattered.
@@ -211,7 +215,7 @@ Steps run in order. An `order` step is one order per bridge tick (about 3 s), st
 | --- | --- |
 | `{"order": {...}}` | Sends one order. `unit` is our army's index, as in `send_order`. `action` is `move` (the default; optional `angle` in degrees and `width` in metres, both or neither), `release`, `halt`, `attack` (`target`, `run`), `fire_at_will`, `skirmish` or `melee` (`on` true or false), `camera`, or `ability` (`name` one of `square_formation`, `fire_and_advance`, `wedge_formation`, `unlimber`, `rally`); each new Phase 2 order adds its own. |
 | `{"orders": [ {...}, {...} ]}` | Sends every order in the list as one batch, in one tick. Each item is the same as an `order` step. |
-| `{"speed": 0.5}` | Sends a speed-only file. From 0 to 1 inclusive. 1 is normal speed, 0 is a pause if the game allows it. |
+| `{"speed": 0.5}` | Sends a speed-only file. From 0.1 to 1 inclusive. 1 is normal speed. There is no pause, because the script timer runs on game time. |
 | `{"wait": seconds}` | Waits, measured in bridge ticks, so to within about 3 s. |
 | `{"mark": "name"}` | Remembers the current state. `start` is set automatically to the first state. |
 | `{"screenshot": "label"}` | Saves `screenshots/label.png` (the whole screen, using Windows' own screen copy). A failed screenshot doesn't fail the run. Send a `camera` order first to look at one of our units up close. Otherwise the game camera stays on the player's army and our units are small in the picture. |

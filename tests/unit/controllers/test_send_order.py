@@ -407,14 +407,14 @@ def test_speed_only_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> 
 
 
 def test_speed_can_ride_with_an_order(tmp_path: Path) -> None:
-    main(["--unit", "1", "--halt", "--speed", "0", "--game-dir", str(tmp_path)])
+    main(["--unit", "1", "--halt", "--speed", "0.1", "--game-dir", str(tmp_path)])
     fields = _fields(tmp_path / "twllm_orders.txt")
-    assert fields["speed"] == "0"
+    assert fields["speed"] == "0.1"
     assert fields["action"] == "halt"
     assert fields["unit"] == "1"
 
 
-@pytest.mark.parametrize("speed", ["-0.1", "1.1", "nan", "inf", "nope"])
+@pytest.mark.parametrize("speed", ["0", "0.05", "-0.1", "1.1", "nan", "inf", "nope"])
 def test_bad_speed_is_an_error(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], speed: str
 ) -> None:

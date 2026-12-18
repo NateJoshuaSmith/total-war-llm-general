@@ -55,9 +55,9 @@ class ScreenshotStep(_Step):
 
 
 class SpeedStep(_Step):
-    """Set the battle speed and send no orders. 1 is normal, 0 is a pause if the game allows it."""
+    """Set the battle speed and send no orders. 1 is normal. The slowest is 0.1."""
 
-    speed: float = Field(ge=0, le=1, allow_inf_nan=False)
+    speed: float = Field(ge=0.1, le=1, allow_inf_nan=False)
 
 
 class _Check(_Step):

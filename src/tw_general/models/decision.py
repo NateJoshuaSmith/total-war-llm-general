@@ -110,8 +110,8 @@ class Decision(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     orders: list[OrderIntent] = Field(default_factory=list)
-    # 1 is normal speed, 0 is a pause if the game allows it. None leaves the speed alone.
-    speed: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    # 1 is normal speed. The slowest is 0.1. None leaves the speed alone.
+    speed: float | None = Field(default=None, ge=0.1, le=1, allow_inf_nan=False)
     note: str = ""
 
 

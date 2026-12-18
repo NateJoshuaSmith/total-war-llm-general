@@ -4,7 +4,8 @@
 -- to attack, switches fire at will, skirmish or melee, uses a special
 -- ability, points the camera at it, or hands it back to the game's AI.
 -- A file can carry several of those as o= lines under the one seq.
--- An optional speed= line (0 to 1) slows or pauses the battle. It may be
+-- An optional speed= line (0.1 to 1) slows the battle. 0 is rejected:
+-- this timer runs on game time, so a pause would freeze it. It may be
 -- the only line besides seq and end.
 -- Every tick rewrites twllm_state.txt.
 -- TWLLM_TEST loads the parser and returns before the game, the log, or any
@@ -240,12 +241,13 @@ local function single_batch(order, speed, speed_text)
   }
 end
 
--- Absent speed is fine. Empty, NaN, infinity, or outside 0..1 rejects the file.
+-- Absent speed is fine. Empty, NaN, infinity, or outside 0.1..1 rejects the file.
+-- 0 would pause the battle and freeze this timer, which runs on game time.
 local function parse_speed_value(raw)
   if raw == nil then return nil, nil end
   if trim(raw) == "" then return nil, "missing speed" end
   local n = finite_number(trim(raw))
-  if n == nil or n < 0 or n > 1 then return nil, "bad speed" end
+  if n == nil or n < 0.1 or n > 1 then return nil, "bad speed" end
   return n, nil
 end
 

@@ -14,11 +14,11 @@ def _speed_arg(value: str) -> float:
     try:
         number = float(value)
     except ValueError as exc:
-        raise argparse.ArgumentTypeError("speed must be a number from 0 to 1") from exc
+        raise argparse.ArgumentTypeError("speed must be a number from 0.1 to 1") from exc
     try:
         return BattleSpeed(speed=number).speed
     except ValidationError as exc:
-        raise argparse.ArgumentTypeError("speed must be a number from 0 to 1") from exc
+        raise argparse.ArgumentTypeError("speed must be a number from 0.1 to 1") from exc
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -86,7 +86,7 @@ def _parser() -> argparse.ArgumentParser:
         "--speed",
         type=_speed_arg,
         default=None,
-        help="Battle speed from 0 (pause) to 1 (normal). On its own, writes a speed-only file.",
+        help="Battle speed from 0.1 to 1. 1 is normal. On its own, writes a speed-only file.",
     )
     parser.add_argument(
         "--game-dir",

@@ -170,8 +170,8 @@ def test_speed_only_file(tmp_path: Path) -> None:
 
 def test_single_order_can_carry_speed(tmp_path: Path) -> None:
     destination = tmp_path / "twllm_orders.txt"
-    OrdersFileRepository(destination).write(HaltOrder(seq=5, unit=1), speed=0)
-    assert destination.read_bytes() == b"seq=5\nspeed=0\nunit=1\naction=halt\nend\n"
+    OrdersFileRepository(destination).write(HaltOrder(seq=5, unit=1), speed=0.1)
+    assert destination.read_bytes() == b"seq=5\nspeed=0.1\nunit=1\naction=halt\nend\n"
 
 
 def test_batch_can_carry_speed(tmp_path: Path) -> None:
@@ -180,8 +180,8 @@ def test_batch_can_carry_speed(tmp_path: Path) -> None:
     assert destination.read_bytes() == b"seq=9\nspeed=1\no=action=halt;unit=2\nend\n"
 
 
-@pytest.mark.parametrize("speed", [-0.1, 1.1, float("nan"), float("inf")])
-def test_speed_outside_0_to_1_is_refused(tmp_path: Path, speed: float) -> None:
+@pytest.mark.parametrize("speed", [0, 0.05, -0.1, 1.1, float("nan"), float("inf")])
+def test_speed_outside_0_1_to_1_is_refused(tmp_path: Path, speed: float) -> None:
     destination = tmp_path / "twllm_orders.txt"
     with pytest.raises(ValidationError):
         OrdersFileRepository(destination).write_speed(1, speed)

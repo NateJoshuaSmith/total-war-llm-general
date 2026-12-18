@@ -92,8 +92,8 @@ Order = (
 
 
 class BattleSpeed(BaseModel):
-    """Battle clock. 1 is normal, 0 is a pause if the game allows it."""
+    """Battle clock. 1 is normal. The slowest is 0.1. There is no pause."""
 
     model_config = ConfigDict(frozen=True)
 
-    speed: float = Field(ge=0, le=1, allow_inf_nan=False)
+    speed: float = Field(ge=0.1, le=1, allow_inf_nan=False)
