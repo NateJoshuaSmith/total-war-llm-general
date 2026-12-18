@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -22,6 +22,7 @@ DEFAULT_MAX_COORD_M = 1500.0
 
 ReasonKind = Literal[
     "no_such_unit",
+    "not_owner",
     "dead",
     "shattered",
     "routing",
@@ -70,6 +71,9 @@ class OrderValidator:
         state: BattleState,
         our_alliance: int,
         intents: Sequence[OrderIntent],
+        *,
+        owner: str | None = None,
+        owners: Mapping[int, str] | None = None,
     ) -> OrderValidation:
         ours = _our_first_army(state, our_alliance)
         enemies = _enemy_first_army(state, our_alliance)
@@ -81,7 +85,7 @@ class OrderValidator:
             if position >= MAX_ORDERS:
                 rejected.append(RejectedOrder(intent, f"more than {MAX_ORDERS} orders", "too_many"))
                 continue
-            problem = self._problem(intent, ours, enemies)
+            problem = self._problem(intent, ours, enemies, owner, owners)
             if problem is None and _is_movement(intent) and intent.unit in moved:
                 problem = RejectedOrder(
                     intent,
@@ -102,11 +106,17 @@ class OrderValidator:
         intent: OrderIntent,
         ours: dict[int, Unit],
         enemies: dict[int, Unit],
+        owner: str | None = None,
+        owners: Mapping[int, str] | None = None,
     ) -> RejectedOrder | None:
         unit = ours.get(intent.unit)
         if unit is None:
             reason = f"unit {intent.unit}: no such unit (we have {len(ours)})"
             return RejectedOrder(intent, reason, "no_such_unit")
+        if owner not in (None, "general"):
+            actual = (owners or {}).get(intent.unit, "general")
+            if actual != owner:
+                return RejectedOrder(intent, _owned_by(intent.unit, actual), "not_owner")
         if unit.men <= 0:
             return RejectedOrder(intent, f"unit {intent.unit}: dead", "dead")
         if unit.shattered:
@@ -157,6 +167,12 @@ class OrderValidator:
             f"unit {intent.unit}: no {intent.name} ability",
             "no_ability",
         )
+
+
+def _owned_by(unit: int, owner: str) -> str:
+    if owner == "general":
+        return f"unit {unit}: owned by the general"
+    return f"unit {unit}: owned by wing {owner}"
 
 
 def _our_first_army(state: BattleState, our_alliance: int) -> dict[int, Unit]:

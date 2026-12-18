@@ -107,9 +107,11 @@ class DecisionLog:
             handle.write(line)
             handle.flush()
 
-    def archive_path(self, request_id: int | None) -> Path:
+    def archive_path(self, request_id: int | None, wing: str | None = None) -> Path:
         folder = self._run_dir / "decisions"
         stem = "unreadable" if request_id is None else str(request_id)
+        if wing:
+            stem = f"{wing}-{stem}"
         path = folder / f"{stem}.json"
         suffix = 2
         while path.exists():

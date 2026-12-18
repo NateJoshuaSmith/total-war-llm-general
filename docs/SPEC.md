@@ -125,6 +125,7 @@ The bridge takes `--display plan|off`. The default is `plan`. `off` never writes
 The bridge checks every order against the live state before writing the orders file. An order that fails is not written. The bridge logs `order rejected: <reason>` and counts it in `invalid_orders`, plus one count per reason kind in `metrics.json` (`rejections`). The reason is short enough to show back to the general. Nothing else is written for a rejection. A speed on the same decision is still written, with the orders that passed or on its own when every order was refused. A plan is written the same way when the display is `plan`.
 
 - `unit` must be an index in our first army (our alliance, army 1). Example: `unit 7: no such unit (we have 6)`.
+- A wing may only order a unit it owns. The general may order any of our units. Example: `unit 7: owned by wing right`. A unit listed in no wing belongs to the general: `unit 7: owned by the general`. A missing unit is still `no such unit`.
 - The unit must be alive (`men` > 0) and not shattered.
 - A routing unit may get `release` or `camera`. It may also get `rally` when that unit's type has rally, or when the type is not in the ability table and this battle has not already refused rally for that unit. The reason names only what that unit may still do: `unit 1: routing (only release, camera, or rally)` or `unit 1: routing (only release or camera)`.
 - An ability the unit's type does not list is rejected: `unit 3: no rally ability`. A type with no table entry is allowed, and so is a unit whose type the battle file does not map. See Unit abilities.
@@ -133,7 +134,7 @@ The bridge checks every order against the live state before writing the orders f
 - At most one movement order per unit in a batch. Movement orders are `move`, `halt`, `attack` and `release`. The first that passes the checks above is kept; a later one is rejected. Toggles, abilities and `camera` may be combined with a movement order. A move that was itself rejected does not use up that one slot.
 - At most 30 orders in a batch, the same limit as Lua. Orders after the 30th are rejected. The first 30 are still checked against the rules above.
 
-Reason kinds: `no_such_unit`, `dead`, `shattered`, `routing`, `no_such_target`, `target_dead`, `target_shattered`, `off_map`, `bad_width`, `second_movement`, `too_many`, `no_ability`.
+Reason kinds: `no_such_unit`, `not_owner`, `dead`, `shattered`, `routing`, `no_such_target`, `target_dead`, `target_shattered`, `off_map`, `bad_width`, `second_movement`, `too_many`, `no_ability`.
 
 ## Unit abilities
 
@@ -436,4 +437,42 @@ Orders go through the same checks as every other order (see Order validation). `
 
 If no decision has been accepted for `--silence-s` real seconds (default 60), measured from the first request and then from the last accepted decision, the bridge sends `release` once for each unit it has ordered since that unit was last released, and logs `general silent: N units handed to the game AI`. A camera order does not count, because it does not take control. The next accepted decision takes the units back. This does not run after the battle is over.
 
-`runs/<run>/decisions.jsonl` has one JSON line per request (`id`, `tick`, `report_size` in characters) and one per decision, whatever happened to it (`id`, `plan`, `accepted`, `rejected` with reasons, `seconds` from when that request was written to when the decision was handled, and `report_chars`, the same request's length).
+`runs/<run>/decisions.jsonl` has one JSON line per request (`id`, `tick`, `report_size` in characters) and one per decision, whatever happened to it (`id`, `plan`, `accepted`, `rejected` with reasons, `seconds` from when that request was written to when the decision was handled, and `report_chars`, the same request's length). When the roster has wings, every line also has `wing`. See Wings.
+
+## Wings
+
+A full-size battle can run one decision loop per wing, plus the general. With no `roster.json`, or a roster with no wings, there is one loop and the files are exactly as above.
+
+The roster is `runs/commander/roster.json`, written by a temp file and a rename. The bridge reads it on every new state. A missing file means every unit belongs to the general. A file that does not parse is logged once (`roster not loaded`) and the previous roster is kept. The bridge still empties `runs/commander/` when it starts, so a roster from the previous battle is not kept.
+
+```json
+{
+  "wings": [
+    {"name": "left", "units": [1, 2], "intent": "Hold the flank"},
+    {"name": "centre", "units": [3, 4], "intent": "Advance"},
+    {"name": "right", "units": [5, 6], "intent": ""},
+    {"name": "reserve", "units": [7], "intent": "Wait"}
+  ]
+}
+```
+
+`name` is one word: a letter, then letters, digits, `_` or `-`, at most 32 characters, and not `general`. The usual names are `left`, `centre`, `right` and `reserve`. Any other word is allowed. `units` are indexes in our first army. A unit is in at most one wing. A unit in no wing belongs to the general. `intent` is one line, at most 200 characters, and may be empty. The roster service moves a unit from one owner to another, so it never has two. Giving a unit to `general` takes it off every wing.
+
+Each wing has its own folder, `runs/commander/<name>/`, with the same `request.json`, `decision.json` and `result.json` as the general. The general's files stay in `runs/commander/`. A wing's decision is kept as `runs/<run>/decisions/<name>-<request_id>.json`. The general's archive name is unchanged. The bridge logs `wings: left, centre, right` when the roster names a wing.
+
+A wing's `request.json` adds:
+
+- `wing`: the wing's name.
+- `intent`: the text from the roster.
+- `report`: that wing's own units in the same detail as the general's report (abilities, nearest enemy, within 150 m, cavalry, below half strength). The enemy block is left out.
+- `summary`: one line per other living unit. Our units are marked `wing <name>` or `general`. Enemy units are marked `enemy`.
+- `neighbours`: the wing on either side when wings are ordered by the average x of their living units, each with `x_min` and `x_max`. A wing with no living units has no edge. The same average x is ordered by name. A dead unit does not stretch the edge.
+- `our_units`: only the units this wing owns. `enemy_units` is still every enemy index in the first army, so the wing can name a target.
+
+The general's request stays as above. After a wing hands units back, the general's next request adds `returned` (one sentence per wing) and the same sentences at the end of `report`.
+
+Each tick the bridge takes the accepted orders from every loop and writes one orders file. The general's orders come first. A general order for a unit, other than `camera`, overrides that wing's orders for the same unit on that tick. After that, at most one movement order per unit: the general's, then the owning wing's. Toggles, abilities and `camera` from a wing stay when the general did not order that unit. The plan on the file is the general's plan. Wing plans stay in the decision log.
+
+`decisions.jsonl` has one request line and one decision line per loop. With wings, each line includes `wing` (`general`, or the wing's name). With no wings, the lines have no `wing` field.
+
+A wing that has not had a decision accepted for `--silence-s` real seconds (default 60) keeps its last orders. Nothing is released, and the bridge logs `wing <name> silent: units keep their orders` once. At twice that (default 120 s) its units go back to the general, the roster is saved, and the bridge logs `wing <name> silent: N units handed to the general`. The wing and its intent stay, with no units. The general's own silence is unchanged: the units the general ordered are released to the game's AI. A wing going quiet does not do that. An accepted decision, including a hold, starts the wing's silence clock again.

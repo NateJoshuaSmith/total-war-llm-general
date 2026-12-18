@@ -21,12 +21,12 @@ from tw_general.repositories.run_files import (
 from tw_general.repositories.state_file import StateFileRepository
 from tw_general.repositories.unit_abilities import UnitAbilitiesRepository, packaged_unit_abilities
 from tw_general.services.bridge_service import BridgeService, Decider
-from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.deciders import ScriptedDecider, VanillaDecider
 from tw_general.services.order_service import OrderService
 from tw_general.services.order_validator import OrderValidator
 from tw_general.services.scenario_decider import ScenarioDecider
 from tw_general.services.unit_abilities import AbilityBook, types_for_alliance
+from tw_general.services.wing_loops import WingLoops
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 SCENARIOS_DIR = _REPO_ROOT / "eval" / "scenarios"
@@ -82,7 +82,11 @@ def _parser() -> argparse.ArgumentParser:
         "--silence-s",
         type=float,
         default=60.0,
-        help="Hand units back to the game AI after this many real seconds without a decision.",
+        help=(
+            "After this many real seconds without a decision, release the general's "
+            "units to the game AI. A wing keeps its orders for this long, then gives "
+            "its units back to the general after twice as long."
+        ),
     )
     parser.add_argument(
         "--display",
@@ -173,14 +177,16 @@ def _make_decider(
             print("--decider commander does not use --scenario", file=sys.stderr)
             raise SystemExit(2)
         folder = Path(args.commander_dir) if args.commander_dir else default_commander_dir()
-        decider = CommanderDecider(
+        decider = WingLoops(
             folder,
             run_dir,
             our_alliance=our_alliance,
             max_decision_age_s=args.max_decision_age_s,
             silence_s=args.silence_s,
+            hand_back_s=args.silence_s * 2,
             logger=log,
             validator=OrderValidator(abilities=abilities),
+            abilities=abilities,
         )
         decider.prepare()
         log.info("commander folder: %s", folder)

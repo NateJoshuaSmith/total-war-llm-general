@@ -283,6 +283,35 @@ def test_thirty_orders_are_accepted() -> None:
     assert result.rejected == ()
 
 
+def test_a_wing_cannot_order_a_unit_another_wing_owns() -> None:
+    state = _state(_unit(2, 7), _unit(2, 1))
+    theirs = MoveIntent(unit=7, x=1, z=2)
+    result = OrderValidator().validate(
+        state, 2, [theirs], owner="left", owners={7: "right", 1: "left"}
+    )
+    assert result.accepted == ()
+    assert result.rejected[0].reason == "unit 7: owned by wing right"
+    assert result.rejected[0].kind == "not_owner"
+
+
+def test_the_general_may_order_a_unit_a_wing_owns() -> None:
+    state = _state(_unit(2, 7))
+    move = MoveIntent(unit=7, x=1, z=2)
+    result = OrderValidator().validate(state, 2, [move], owners={7: "right"})
+    assert result.accepted == (move,)
+    named = OrderValidator().validate(state, 2, [move], owner="general", owners={7: "right"})
+    assert named.accepted == (move,)
+
+
+def test_a_unit_with_no_wing_belongs_to_the_general() -> None:
+    state = _state(_unit(2, 7), _unit(2, 1))
+    move = MoveIntent(unit=7, x=1, z=2)
+    missing = MoveIntent(unit=9, x=0, z=0)
+    result = OrderValidator().validate(state, 2, [move, missing], owner="left", owners={1: "left"})
+    assert result.rejected[0].reason == "unit 7: owned by the general"
+    assert result.rejected[1].kind == "no_such_unit"
+
+
 def test_orders_past_thirty_are_rejected() -> None:
     orders = [CameraIntent(unit=1) for _ in range(31)]
     orders.append(MoveIntent(unit=99, x=0, z=0))
