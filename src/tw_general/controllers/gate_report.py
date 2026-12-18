@@ -18,7 +18,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--battles-dir",
         default=str(_REPO_ROOT / "eval" / "battles"),
-        help="Folder of battle JSON files. Each name gets a row, even at 0-0-0.",
+        help="Folder of battle JSON files. Each gate battle gets a row, even at 0-0-0.",
     )
     return parser
 
@@ -28,7 +28,12 @@ def main(argv: list[str] | None = None) -> None:
     metrics = Path(args.metrics)
     text = metrics.read_text(encoding="utf-8") if metrics.is_file() else ""
     folder = Path(args.battles_dir)
-    names = sorted(path.stem for path in folder.glob("*.json")) if folder.is_dir() else []
+    # Probe files live next to the gate battles. They are not part of the count.
+    names = []
+    if folder.is_dir():
+        names = sorted(
+            path.stem for path in folder.glob("*.json") if not path.stem.startswith("probe_")
+        )
     print(format_gate_report(text, names))
 
 

@@ -5,8 +5,7 @@ _G.TWLLM_TEST = true
 _G.TWLLM_OPPONENT = nil
 dofile("game/napoleon/lodi_battle.battle_script")
 
-describe("active opponent", function()
-  local calls
+describe("opponent position log", function()
   local saved_battle
 
   local function unit(x, z, men)
@@ -32,29 +31,12 @@ describe("active opponent", function()
     return { units = function() return collection(units) end }
   end
 
-  local function install(mode)
+  local function install()
     twllm_test_reset()
-    calls = {}
     local french = { unit(0, 450, 24), unit(250, 380, 60) }
-    local ours = { unit(10, -320, 0), unit(0, -450, 80) }
+    local ours = { unit(0, -450, 80) }
     local alliances = collection({
-      {
-        armies = function() return collection({ army(french) }) end,
-        create_ai_unit_planner = function()
-          calls[#calls + 1] = "create"
-          if mode == "fail" then error("no planner") end
-          return {
-            add_units = function()
-              calls[#calls + 1] = "add"
-              if mode == "add-fail" then error("no add") end
-            end,
-            attack_unit = function()
-              calls[#calls + 1] = "attack"
-              if mode == "attack-fail" then error("no attack") end
-            end,
-          }
-        end,
-      },
+      { armies = function() return collection({ army(french) }) end },
       { armies = function() return collection({ army(ours) }) end },
     })
     _G.battle = { alliances = function() return alliances end }
@@ -62,14 +44,6 @@ describe("active opponent", function()
 
   local function text()
     return table.concat(twllm_test_lines(), "\n")
-  end
-
-  local function count_calls(name)
-    local n = 0
-    for _, call in ipairs(calls) do
-      if call == name then n = n + 1 end
-    end
-    return n
   end
 
   before_each(function()
@@ -81,51 +55,41 @@ describe("active opponent", function()
     _G.TWLLM_OPPONENT = nil
   end)
 
-  it("leaves the player side alone when opponent is off", function()
-    install("ok")
+  it("stays quiet when the battle file does not ask", function()
+    install()
     _G.TWLLM_OPPONENT = nil
     twllm_start_opponent()
-    assert.are.equal(0, #calls)
     assert.is_not_nil(text():find("opponent: off", 1, true))
+    assert.is_nil(text():find("opponent: positions", 1, true))
+    assert.is_nil(text():find("planner", 1, true))
   end)
 
-  it("hands the player alliance to the planner", function()
-    install("ok")
+  it("stays quiet when the battle file says none", function()
+    install()
+    _G.TWLLM_OPPONENT = "none"
+    twllm_start_opponent()
+    assert.is_not_nil(text():find("opponent: off", 1, true))
+    assert.is_nil(text():find("positions", 1, true))
+  end)
+
+  it("logs positions when the battle file asks, and does not call a planner", function()
+    install()
     _G.TWLLM_OPPONENT = "ai"
     twllm_start_opponent()
-    assert.are.equal("create", calls[1])
-    assert.are.equal(2, count_calls("add"))
-    assert.are.equal(1, count_calls("attack"))
-    assert.is_not_nil(text():find("opponent: planner created", 1, true))
-    -- The first of our units is dead, so the attack goes to the living one.
-    assert.is_not_nil(text():find("opponent: attack unit 2=(0.0,-450.0)", 1, true))
+    assert.is_not_nil(text():find("opponent: ai", 1, true))
     assert.is_not_nil(text():find("opponent: positions 1=(0.0,450.0) 2=(250.0,380.0)", 1, true))
+    assert.is_nil(text():find("planner", 1, true))
+    assert.is_nil(text():find("attack", 1, true))
   end)
 
-  it("logs a failing planner and skips the attack", function()
-    install("fail")
+  it("logs positions again on an early tick, and skips the tick when logging is off", function()
+    install()
     _G.TWLLM_OPPONENT = "ai"
-    twllm_start_opponent()
-    assert.are.equal(1, #calls)
-    assert.is_not_nil(text():find("opponent: planner FAILED", 1, true))
-    assert.is_nil(text():find("opponent: attack", 1, true))
-    assert.is_not_nil(text():find("opponent: positions", 1, true))
-  end)
-
-  it("logs a failing attack and does not stop", function()
-    install("attack-fail")
-    _G.TWLLM_OPPONENT = "ai"
-    twllm_start_opponent()
-    assert.is_not_nil(text():find("opponent: attack FAILED", 1, true))
-    assert.is_not_nil(text():find("opponent: positions", 1, true))
-  end)
-
-  it("logs a failing add and still orders the attack", function()
-    install("add-fail")
-    _G.TWLLM_OPPONENT = "ai"
-    twllm_start_opponent()
-    assert.are.equal(2, count_calls("add"))
-    assert.are.equal(1, count_calls("attack"))
-    assert.is_not_nil(text():find("opponent: add unit 1 FAILED", 1, true))
+    twllm_log_opponent_positions()
+    assert.is_not_nil(text():find("opponent: positions 1=(0.0,450.0) 2=(250.0,380.0)", 1, true))
+    twllm_test_clear_lines()
+    _G.TWLLM_OPPONENT = "none"
+    twllm_log_opponent_positions()
+    assert.are.equal("", text())
   end)
 end)

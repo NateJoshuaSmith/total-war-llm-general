@@ -4,13 +4,13 @@ The gate is: the commander beats the vanilla AI more often than it loses.
 
 Each full battle (`test_run --full-battle`) adds a row to `eval/metrics.md`. Count only `vanilla` and `commander`. A win is Winner `ours`, a loss is `theirs`, and a draw is `none` (the time limit). A crash, or any other winner cell, is not counted. Draws are not wins and not losses.
 
-`python -m tw_general.controllers.gate_report` reads that table and prints wins-losses-draws for each battle in `eval/battles/`.
+`python -m tw_general.controllers.gate_report` reads that table and prints wins-losses-draws for each gate battle in `eval/battles/`. A file whose name starts with `probe_` is left out.
 
 - **vanilla** never writes an order, so our side stays with the game's AI.
 - **commander** is a live session.
-- The player side (the French) is sent in to attack when the battle file says `"opponent": "ai"`.
+- Napoleon has no AI planner. `"opponent": "ai"` only turns on position logging. Who the game's AI plays is the battle XML (`ai_alliances` and each side's aggression). test1–test4 still use today's defaults: the French are the player, and our side is the AI and holds. `probe_ai_both` and `probe_ai_french` are the two files to try before any of these battles change. They are not in the win/loss count.
 
-Battles, all on the flat map, all with that opponent:
+Battles, all on the flat map:
 
 - **test1** — the small battle we already had (6 French, 7 Austrian). The unit list is unchanged.
 - **test2** — the same size, with three French dragoon regiments.

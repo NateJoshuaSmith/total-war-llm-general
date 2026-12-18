@@ -25,13 +25,41 @@ def test_writes_xml_and_a_script_that_names_the_opponent(
     folder = tmp_path / "data" / "twllm_battles" / "test1"
     xml_path = folder / "test1.xml"
     script_path = folder / "test1.battle_script"
-    assert script_path.read_bytes() == b'TWLLM_OPPONENT = "ai"\n' + _SCRIPT.read_bytes()
+    assert script_path.read_bytes() == b'TWLLM_OPPONENT = "none"\n' + _SCRIPT.read_bytes()
     written = xml_path.read_text(encoding="utf-8")
     expected = _FIXTURE.read_text(encoding="utf-8")
     assert _signature(ET.fromstring(written)) == _signature(ET.fromstring(expected))
     message = capsys.readouterr().out
     assert str(xml_path) in message
     assert str(script_path) in message
+
+
+def _alliances(path: Path) -> list[ET.Element]:
+    return ET.fromstring(path.read_text(encoding="utf-8")).findall("alliance")
+
+
+def _aggression(alliance: ET.Element) -> str:
+    hints = alliance.find("./army/campaign_ai_battle_hints")
+    assert hints is not None
+    return hints.attrib["aggression"]
+
+
+def test_probe_battles_write_who_the_games_ai_plays(tmp_path: Path) -> None:
+    main(["--battle", "probe_ai_both", "--game-dir", str(tmp_path)])
+    both = tmp_path / "data" / "twllm_battles" / "probe_ai_both"
+    alliances = _alliances(both / "probe_ai_both.xml")
+    assert [alliance.find("non_playable") is not None for alliance in alliances] == [True, True]
+    assert [_aggression(alliance) for alliance in alliances] == ["1", "1"]
+    script = (both / "probe_ai_both.battle_script").read_bytes()
+    assert script.startswith(b'TWLLM_OPPONENT = "ai"\n')
+
+    main(["--battle", "probe_ai_french", "--game-dir", str(tmp_path)])
+    french = tmp_path / "data" / "twllm_battles" / "probe_ai_french"
+    alliances = _alliances(french / "probe_ai_french.xml")
+    assert [alliance.find("non_playable") is not None for alliance in alliances] == [True, False]
+    assert [_aggression(alliance) for alliance in alliances] == ["1", "0"]
+    script = (french / "probe_ai_french.battle_script").read_bytes()
+    assert script.startswith(b'TWLLM_OPPONENT = "ai"\n')
 
 
 def test_mismatched_name_exits_1_and_writes_nothing(

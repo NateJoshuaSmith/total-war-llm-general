@@ -34,6 +34,25 @@ def _battle(**overrides: object) -> dict[str, object]:
     return battle
 
 
+def test_ai_alliances_default_to_our_side() -> None:
+    battle = Battle.model_validate(_battle())
+    assert battle.ai_alliances == [1]
+    assert [side.aggression for side in battle.sides] == [None, None]
+
+
+@pytest.mark.parametrize("ids", [[2], [-1], [0, 0], [1, 1]])
+def test_rejects_a_bad_ai_alliance_list(ids: list[int]) -> None:
+    with pytest.raises(ValidationError) as caught:
+        Battle.model_validate(_battle(ai_alliances=ids))
+    assert "ai_alliances" in str(caught.value)
+
+
+def test_rejects_an_aggression_other_than_0_or_1() -> None:
+    with pytest.raises(ValidationError) as caught:
+        Battle.model_validate(_battle(sides=[_side(aggression=2), _side()]))
+    assert "aggression" in str(caught.value)
+
+
 def test_rejects_a_name_that_leaves_the_battle_folder() -> None:
     with pytest.raises(ValidationError) as caught:
         Battle.model_validate(_battle(name="../../escape"))

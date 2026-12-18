@@ -14,7 +14,7 @@ _CATALOGUE = UnitCatalogueRepository(
     _REPO / "src" / "tw_general" / "data" / "napoleon_units.json"
 ).read()
 
-# test1's units, unchanged apart from the new opponent field.
+# test1's units, the same list as on main.
 _TEST1_FRENCH = [
     "Gen_Early_Napoleon",
     "Cav_Heavy_French_Dragoons",
@@ -52,7 +52,11 @@ def test_gate_battles_parse_and_build() -> None:
     for name in ("test1", "test2", "test3", "test4"):
         battle, sides = _built(name)
         assert battle.name == name
-        assert battle.opponent == "ai"
+        # test1 matches main. The other three still ask for position logging only.
+        assert battle.opponent == ("none" if name == "test1" else "ai")
+        # Not a probe setting: our side is the AI, and aggression stays at today's default.
+        assert battle.ai_alliances == [1]
+        assert all(side.aggression is None for side in battle.sides)
         assert len(sides) == 2
         assert sides[0] and sides[1]
 
@@ -61,6 +65,20 @@ def test_test1_units_stay_as_they_were() -> None:
     _, sides = _built("test1")
     assert sides[0] == _TEST1_FRENCH
     assert sides[1] == _TEST1_AUSTRIAN
+
+
+def test_probe_battles_are_test1_with_an_ai_setting() -> None:
+    both, both_sides = _built("probe_ai_both")
+    assert both.opponent == "ai"
+    assert both.ai_alliances == [0, 1]
+    assert [side.aggression for side in both.sides] == [1, 1]
+    assert both_sides == [_TEST1_FRENCH, _TEST1_AUSTRIAN]
+
+    french, french_sides = _built("probe_ai_french")
+    assert french.opponent == "ai"
+    assert french.ai_alliances == [0]
+    assert [side.aggression for side in french.sides] == [1, None]
+    assert french_sides == [_TEST1_FRENCH, _TEST1_AUSTRIAN]
 
 
 def test_test2_is_small_and_cavalry_heavy() -> None:

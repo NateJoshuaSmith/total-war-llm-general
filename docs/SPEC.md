@@ -238,38 +238,37 @@ A failing `perform_special_ability` (a unit with no square, or the call throws) 
 
 If a side's unit count is not a finite number, the reflex skips that tick instead of stopping the battle. It logs `reflex: skipped, unit count unreadable` once per battle. The next tick logs `reflex: unit count readable again` when the count is a number, or `reflex: unit count still unreadable` when it is not. Positions are not updated on a skipped tick. The state file is still written.
 
-`eval/scenarios/cavalry_square.json` runs this on test1. Austrian grenadiers (unit 6, they can form square) run to about 110 m south of the French dragoons, face them and turn fire at will on. test1 asks the planner to attack, so the dragoons may move. Once the grenadiers have closed 500 m, the scenario waits up to 3 minutes for a charge. That wait is optional: if the dragoons do not charge, the run continues. It then writes `reflex_closing_m=0` with no move, so the square forms where the unit stands. It points the camera at the grenadiers, waits 3 s, and takes a screenshot. A unit in square ignores a move that arrives on the same tick. It writes `reflex_release_m=50` and `reflex_closing_m=15` in one file: the dragoons at about 112 m count as gone, and after the quiet ticks the reflex leaves square. Closing is 15 and nobody is moving, so the square does not form again. The camera returns to the grenadiers, waits 3 s, and a screenshot follows. It writes `reflex_release_m=200` and does not wait for another square. Forming square again after the cooldown is covered by the Lua tests. Then unit 6 walks 150 m south with `reflex_closing_m` set back to 15 on that same order, and must move at least 30 m within 60 s. That checks that a later move takes it out of square. The run needs `--total-seconds 900`.
+`eval/scenarios/cavalry_square.json` runs this on test1. Austrian grenadiers (unit 6, they can form square) run to about 110 m south of the French dragoons, face them and turn fire at will on. The French cavalry does not charge on its own. Once the grenadiers have closed 500 m, the scenario waits up to 3 minutes for a charge. That wait is optional: if the dragoons do not charge, the run continues. It then writes `reflex_closing_m=0` with no move, so the square forms where the unit stands. It points the camera at the grenadiers, waits 3 s, and takes a screenshot. A unit in square ignores a move that arrives on the same tick. It writes `reflex_release_m=50` and `reflex_closing_m=15` in one file: the dragoons at about 112 m count as gone, and after the quiet ticks the reflex leaves square. Closing is 15 and nobody is moving, so the square does not form again. The camera returns to the grenadiers, waits 3 s, and a screenshot follows. It writes `reflex_release_m=200` and does not wait for another square. Forming square again after the cooldown is covered by the Lua tests. Then unit 6 walks 150 m south with `reflex_closing_m` set back to 15 on that same order, and must move at least 30 m within 60 s. That checks that a later move takes it out of square. The run needs `--total-seconds 900`.
 
 ## Battles we generate
 
 The game's own Custom Battle menu can't run our script, so we make our own battles.
 
-- A battle is described in `eval/battles/<name>.json`: map preset, climate, `"opponent"` (`"ai"` or `"none"`, and `"none"` when the field is left out), and per side the faction, deployment zone, and units (type key and position). Python turns it into a battle XML. The four gate battles are test1, test2, test3 and test4. What each one is for, and how wins are counted, is in `eval/gate.md`.
+- A battle is described in `eval/battles/<name>.json`: map preset, climate, `"opponent"` (`"ai"` or `"none"`, and `"none"` when the field is left out), `"ai_alliances"` (which alliance ids get `<non_playable />`, `[1]` when left out), and per side the faction, deployment zone, units (type key and position), and `"aggression"` (`0` or `1`). Left out, the first side's aggression is 1 and the second side's is 0. Python turns it into a battle XML. The four gate battles are test1, test2, test3 and test4. What each one is for, and how wins are counted, is in `eval/gate.md`.
 - Output goes to `<game>\data\twllm_battles\<name>\`: `<name>.xml`, plus `<name>.battle_script`, a copy of `game/napoleon/lodi_battle.battle_script`. The copy's first line is `TWLLM_OPPONENT = "ai"` or `"none"`. The XML's `<battle_script>` is `<name>`. Loose files there load with no pack edit.
-- Alliance `id="0"` is the player (French), `id="1"` has `<non_playable />` and is ours. In Lua that's `alliances():item(2)`, the same as Lodi.
+- Alliance `id="0"` is the first side (the French) and `id="1"` is the second (ours). In Lua those are `alliances():item(1)` and `item(2)`, the same as Lodi. `<non_playable />` is written on each id in `ai_alliances`. The default, and test1 as on main, is alliance 1 only: the French are the player with aggression 1, and ours are the game's AI with aggression 0.
 - XML `<position x y>` maps to game x/z. The game nudges units at deploy, so the state file, not the XML, is the truth.
 - To play one, `user.script.txt` gets the line `game_startup_mode battle data/twllm_battles/<name>/<name>.xml;`. That file is UTF-16 LE with BOM and CRLF line endings. Every other line in it is kept, and a backup is made before the first change. Removing the line puts the game back to its normal menu.
 - Reference output: `tests/fixtures/battles/test1.xml`, the file that worked in game on 2026-11-01 (script renamed from `twllm_test` to `test1`).
 
 ### Active opponent
 
-When the deployed script's first line says `TWLLM_OPPONENT = "ai"`, the `Deployed` phase hands the player alliance (the French, alliance 1) to the game's AI planner. The calls are the ones in CA's battle-script docs: `alliance:create_ai_unit_planner()`, then `add_units` once per unit, then `attack_unit` on the first living unit of our army. `defend_position` would hold them on their start line, so it is not used. `"none"`, or a script with no setting, logs `opponent: off` and leaves the French as they were.
+Napoleon has no AI planner. `create_ai_unit_planner` is nil, so the script does not call it. A side fights on its own only when the battle XML says so: `<non_playable />` on that alliance, and that side's `campaign_ai_battle_hints` aggression. `make_battle` writes both from the battle file.
 
-A planner call that fails is logged and skipped. The battle keeps going. The lines to read in `lua_log.txt`:
+`"opponent": "ai"` does not move anyone. It asks the deployed script to log the first side's positions (alliance id 0, the French). `"none"`, or a script with no setting, logs `opponent: off` and writes no positions. The lines in `lua_log.txt`:
 
 ```
 opponent: ai
-opponent: planner created
-opponent: added 6 units
-opponent: attack unit 1=(0.0,-450.0)
 opponent: positions 1=(0.0,450.0) 2=(250.0,380.0)
-opponent: planner FAILED: ...
-opponent: attack FAILED: ...
+opponent: off
 ```
 
-`opponent: positions` is written at deploy, then on every tick for about a minute (20 ticks of the 3 s timer), then once a minute. Compare the first of those lines with the one about a minute later. If a French coordinate has moved more than a few metres, they advanced. The same coordinates, with no `FAILED` line, means the planner ran and they stood still. A `FAILED` line means that call does not work in Napoleon.
+`opponent: positions` is written at deploy, then on every tick for about a minute (20 ticks of the 3 s timer), then once a minute, and only when the battle file asks. Compare the first of those lines with the one about a minute later. A coordinate that has moved more than a few metres means that unit advanced.
 
-Our side is not given to this planner. `vanilla` leaves it to the game's own AI. `scripted` and `commander` still take control when they send an order.
+Two copies of test1, same units, are there to probe which XML setting gives an opponent. Both ask for the position log. test1–test4 are not on either setting yet. test1 matches main.
+
+- `probe_ai_both`: `ai_alliances` is `[0, 1]` and both sides have aggression 1. Does the game load with no player side, and do both AIs fight? If yes, our script still takes the Austrians, and the French are a vanilla-AI opponent. `vanilla` is then AI against AI.
+- `probe_ai_french`: `ai_alliances` is `[0]`, so the Austrians are playable, and the French have aggression 1. Does the French AI attack, and can our script still take the Austrians (the player's side)? The `unit_moved` smoke check answers the second.
 
 ## Phase 0: bridge (done, 2026-10-31)
 

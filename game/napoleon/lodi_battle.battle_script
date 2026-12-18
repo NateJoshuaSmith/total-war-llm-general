@@ -17,9 +17,9 @@
 -- reflex_release_m (0 to 1000) is a test setting for how far cavalry must be
 -- before a square is left. Absent leaves that distance at 200.
 -- TWLLM_OPPONENT is set on the first line when this script is deployed.
--- "ai" hands the player alliance to the game's planner so they attack us.
--- Anything else leaves them as they are. A planner call that fails is logged
--- and skipped. The battle goes on.
+-- "ai" logs the player side's positions so a probe can see whether they moved.
+-- Anything else logs "opponent: off". Napoleon has no AI planner, so this
+-- script never creates one.
 -- TWLLM_TEST loads the parser and returns before the game, the log, or any
 -- other file is touched.
 -- Log lines start "YYYY-MM-DD HH:MM:SS"; the test runner lines them up with
@@ -1084,7 +1084,7 @@ local function apply_square_reflex()
   remember_positions(1, enemies)
 end
 
--- "ai" is the only mode that drives the player side. Deploy writes the global.
+-- "ai" is the only mode that logs positions. Deploy writes the global.
 local function opponent_on()
   return TWLLM_OPPONENT == "ai"
 end
@@ -1117,74 +1117,12 @@ local function log_opponent_positions()
   log("opponent: positions " .. table.concat(parts, " "))
 end
 
-local function create_opponent_planner()
-  local ok, planner = pcall(function()
-    return battle:alliances():item(1):create_ai_unit_planner()
-  end)
-  if not ok or planner == nil then
-    log("opponent: planner FAILED: " .. tostring(planner))
-    return nil
-  end
-  log("opponent: planner created")
-  return planner
-end
-
-local function add_opponent_units(planner)
-  local units = player_army():units()
-  local count = units:count()
-  if type(count) ~= "number" then
-    log("opponent: add units FAILED: count unreadable")
-    return
-  end
-  local added = 0
-  for index = 1, count do
-    local unit = units:item(index)
-    local ok, err = pcall(function() planner:add_units(unit) end)
-    if ok then
-      added = added + 1
-    else
-      log("opponent: add unit " .. index .. " FAILED: " .. tostring(err))
-    end
-  end
-  log("opponent: added " .. added .. " units")
-end
-
--- attack_unit, not defend_position: defend would hold them on their start line.
-local function order_opponent_attack(planner)
-  local units = enemy_army():units()
-  local count = units:count()
-  if type(count) ~= "number" or count < 1 then
-    log("opponent: attack skipped: no target")
-    return
-  end
-  local index, target = 1, units:item(1)
-  for i = 1, count do
-    local unit = units:item(i)
-    local men = try(unit, "number_of_men_alive")
-    if finite_number(men) ~= nil and men > 0 then
-      index, target = i, unit
-      break
-    end
-  end
-  local ok, err = pcall(function() planner:attack_unit(target) end)
-  if not ok then
-    log("opponent: attack FAILED: " .. tostring(err))
-    return
-  end
-  log("opponent: attack unit " .. format_unit_pos(index, target))
-end
-
 function twllm_start_opponent()
   if not opponent_on() then
     log("opponent: off")
     return
   end
   log("opponent: ai")
-  local planner = create_opponent_planner()
-  if planner ~= nil then
-    add_opponent_units(planner)
-    order_opponent_attack(planner)
-  end
   -- The start line is the baseline. Later lines show whether they advanced.
   log_opponent_positions()
 end

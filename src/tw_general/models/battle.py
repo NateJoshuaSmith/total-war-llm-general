@@ -45,6 +45,9 @@ class BattleSide(BaseModel):
     faction: str = Field(min_length=1)
     zone: DeploymentZone
     facing: float = Field(allow_inf_nan=False)
+    # 0 or 1. Omit to keep that side's value from the battle that already works:
+    # 1 on the first side, 0 on the second.
+    aggression: Literal[0, 1] | None = None
     units: list[BattleUnit]
 
     @model_validator(mode="after")
@@ -55,16 +58,32 @@ class BattleSide(BaseModel):
 
 
 class Battle(BaseModel):
-    """Side 1 is the player (alliance 0). Side 2 is the army we command (alliance 1)."""
+    """Alliance 0 is the first side and alliance 1 is the second, the army we command.
+
+    Who the game's AI plays is ``ai_alliances``. The default is alliance 1.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str = Field(min_length=1)
     map: str = Field(min_length=1)
     climate: str = Field(min_length=1)
-    # "ai" hands the player side to the game's planner. "none" leaves them standing.
+    # "ai" asks the script to log the player side's positions. "none" logs that
+    # logging is off. Napoleon has no AI planner, so this does not move anyone.
     opponent: Literal["none", "ai"] = "none"
+    # Alliance ids that get <non_playable />, so the game's AI plays that side.
+    # [1] is today's file: the second side is the AI, the first is the player.
+    ai_alliances: list[int] = Field(default_factory=lambda: [1])
     sides: list[BattleSide]
+
+    @field_validator("ai_alliances")
+    @classmethod
+    def _alliance_ids(cls, ids: list[int]) -> list[int]:
+        if any(alliance_id not in (0, 1) for alliance_id in ids):
+            raise ValueError("ai_alliances ids must be 0 or 1")
+        if len(ids) != len(set(ids)):
+            raise ValueError("ai_alliances ids must not repeat")
+        return ids
 
     @field_validator("name")
     @classmethod
