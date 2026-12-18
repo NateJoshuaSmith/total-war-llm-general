@@ -15,16 +15,32 @@ class BridgeProcess:
         game_dir: Path,
         decider: str = "scripted",
         scenario: str | None = None,
+        commander_dir: Path | None = None,
+        max_decision_age_s: float | None = None,
+        silence_s: float | None = None,
     ) -> None:
         self._run_dir = Path(run_dir)
         self._game_dir = Path(game_dir)
         self._decider = decider
         self._scenario = scenario
+        self._commander_dir = None if commander_dir is None else Path(commander_dir)
+        self._max_decision_age_s = max_decision_age_s
+        self._silence_s = silence_s
         self._process: subprocess.Popen[bytes] | None = None
 
     def start(self) -> None:
         self._run_dir.mkdir(parents=True, exist_ok=True)
         output = (self._run_dir / "bridge_stdout.txt").open("wb")
+        try:
+            self._process = subprocess.Popen(
+                self._command(),
+                stdout=output,
+                stderr=subprocess.STDOUT,
+            )
+        finally:
+            output.close()
+
+    def _command(self) -> list[str]:
         command = [
             sys.executable,
             "-m",
@@ -38,11 +54,13 @@ class BridgeProcess:
         ]
         if self._scenario:
             command += ["--scenario", self._scenario]
-        self._process = subprocess.Popen(
-            command,
-            stdout=output,
-            stderr=subprocess.STDOUT,
-        )
+        if self._decider == "commander" and self._commander_dir is not None:
+            command += ["--commander-dir", str(self._commander_dir)]
+        if self._decider == "commander" and self._max_decision_age_s is not None:
+            command += ["--max-decision-age-s", str(self._max_decision_age_s)]
+        if self._decider == "commander" and self._silence_s is not None:
+            command += ["--silence-s", str(self._silence_s)]
+        return command
 
     def is_running(self) -> bool:
         return self._process is not None and self._process.poll() is None

@@ -1,0 +1,320 @@
+import json
+import logging
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+
+from tw_general.models.battle_state import BattleState, Unit
+from tw_general.models.decision import MoveIntent, ReleaseIntent
+from tw_general.services.commander_decider import CommanderDecider
+
+_SRC = Path(__file__).resolve().parents[3] / "src" / "tw_general"
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _unit(
+    alliance: int,
+    index: int,
+    *,
+    army: int = 1,
+    men: int = 100,
+    routing: bool = False,
+    shattered: bool = False,
+) -> Unit:
+    return Unit(
+        alliance=alliance,
+        army=army,
+        index=index,
+        x=0.0,
+        z=0.0,
+        men=men,
+        routing=routing,
+        shattered=shattered,
+    )
+
+
+def _battle(tick: int) -> BattleState:
+    # Army 1 is who we can order. Army 2 is on the field but not in the index lists.
+    return BattleState(
+        tick=tick,
+        units=[
+            _unit(2, 1),
+            _unit(2, 2),
+            _unit(2, 3),
+            _unit(2, 5, army=2),
+            _unit(1, 2),
+            _unit(1, 1),
+            _unit(1, 4, army=2),
+        ],
+    )
+
+
+def _decider(
+    tmp_path: Path,
+    *,
+    clock: Callable[[], float] | None = None,
+    silence_s: float = 60.0,
+) -> CommanderDecider:
+    folder = tmp_path / "commander"
+    run = tmp_path / "run"
+    if clock is None:
+        return CommanderDecider(folder, run, silence_s=silence_s)
+    return CommanderDecider(folder, run, silence_s=silence_s, clock=clock)
+
+
+def _move(unit: int, x: float = 10, z: float = 0) -> dict[str, object]:
+    return {"action": "move", "unit": unit, "x": x, "z": z, "run": True}
+
+
+def _drop(
+    tmp_path: Path,
+    request_id: int,
+    orders: list[dict[str, object]],
+    plan: str = "Advance",
+) -> None:
+    folder = tmp_path / "commander"
+    folder.mkdir(parents=True, exist_ok=True)
+    payload = {"request_id": request_id, "plan": plan, "orders": orders}
+    (folder / "decision.json").write_text(json.dumps(payload), encoding="utf-8")
+
+
+def _request(tmp_path: Path) -> dict[str, object]:
+    return json.loads((tmp_path / "commander" / "request.json").read_text(encoding="utf-8"))
+
+
+def _result(tmp_path: Path) -> dict[str, object]:
+    return json.loads((tmp_path / "commander" / "result.json").read_text(encoding="utf-8"))
+
+
+def _lines(tmp_path: Path) -> list[dict[str, object]]:
+    text = (tmp_path / "run" / "decisions.jsonl").read_text(encoding="utf-8")
+    return [json.loads(line) for line in text.splitlines()]
+
+
+def test_a_new_state_writes_a_request_and_sends_nothing(tmp_path: Path) -> None:
+    decision = _decider(tmp_path).decide(_battle(4), "report")
+    assert decision.orders == []
+    body = _request(tmp_path)
+    assert body["request_id"] == 4
+    datetime.fromisoformat(str(body["written_at"]))
+    assert body["battle_over"] is False
+    assert body["report"] == "report"
+    assert body["our_units"] == [1, 2, 3]
+    assert body["enemy_units"] == [1, 2]
+    assert body["plan"] == ""
+    assert body["last_result"] is None
+    assert not (tmp_path / "commander" / "result.json").exists()
+    assert _lines(tmp_path) == [{"kind": "request", "id": 4, "tick": 4, "report_size": 6}]
+    assert not list((tmp_path / "commander").glob("*.tmp"))
+
+
+def test_a_valid_decision_is_sent_and_recorded(tmp_path: Path) -> None:
+    clock = _Clock()
+    decider = _decider(tmp_path, clock=clock)
+    assert decider.decide(_battle(1), "the report").orders == []
+    clock.now = 2.5
+    _drop(tmp_path, 1, [_move(1, x=30, z=-4)], plan="Hold the ridge")
+    sent = decider.decide(_battle(2), "the report")
+    assert sent.orders == [MoveIntent(unit=1, x=30, z=-4, run=True)]
+    assert sent.note == "Hold the ridge"
+    result = _result(tmp_path)
+    assert result["request_id"] == 1
+    assert result["accepted"] == [{"action": "move", "unit": 1, "x": 30.0, "z": -4.0, "run": True}]
+    assert result["rejected"] == []
+    archive = tmp_path / "run" / "decisions" / "1.json"
+    assert json.loads(archive.read_text(encoding="utf-8"))["plan"] == "Hold the ridge"
+    assert not (tmp_path / "commander" / "decision.json").exists()
+    lines = _lines(tmp_path)
+    assert lines[0] == {"kind": "request", "id": 1, "tick": 1, "report_size": len("the report")}
+    assert lines[1]["kind"] == "request" and lines[1]["id"] == 2
+    assert lines[2]["kind"] == "decision"
+    assert lines[2]["id"] == 1
+    assert lines[2]["plan"] == "Hold the ridge"
+    assert lines[2]["seconds"] == 2.5
+    assert lines[2]["accepted"][0]["unit"] == 1
+    assert lines[2]["rejected"] == []
+    decider.decide(_battle(3), "next")
+    later = _request(tmp_path)
+    assert later["plan"] == "Hold the ridge"
+    assert later["last_result"]["accepted"][0]["unit"] == 1
+    assert later["battle_over"] is False
+
+
+def test_an_empty_order_list_is_a_hold(tmp_path: Path) -> None:
+    decider = _decider(tmp_path)
+    _drop(tmp_path, 1, [], plan="Hold")
+    decision = decider.decide(_battle(1), "r")
+    assert decision.orders == []
+    assert decision.note == "Hold"
+    assert _result(tmp_path)["accepted"] == []
+    assert _result(tmp_path)["rejected"] == []
+    decider.decide(_battle(2), "r")
+    assert _request(tmp_path)["plan"] == "Hold"
+
+
+def test_bad_json_is_not_sent(tmp_path: Path) -> None:
+    folder = tmp_path / "commander"
+    folder.mkdir()
+    (folder / "decision.json").write_text("{", encoding="utf-8")
+    decision = _decider(tmp_path).decide(_battle(1), "r")
+    assert decision.orders == []
+    result = _result(tmp_path)
+    assert result["request_id"] is None
+    assert result["accepted"] == []
+    assert result["rejected"][0]["order"] is None
+    assert "could not be read" in result["rejected"][0]["reason"]
+    assert not (folder / "decision.json").exists()
+    assert (tmp_path / "run" / "decisions" / "unreadable.json").is_file()
+    logged = [line for line in _lines(tmp_path) if line["kind"] == "decision"]
+    assert "could not be read" in logged[0]["rejected"][0]["reason"]
+
+
+def test_a_plan_must_be_one_line_of_at_most_120_characters(tmp_path: Path) -> None:
+    decider = _decider(tmp_path)
+    _drop(tmp_path, 1, [_move(1)], plan="a" * 121)
+    assert decider.decide(_battle(1), "r").orders == []
+    assert "could not be read" in _result(tmp_path)["rejected"][0]["reason"]
+
+    _drop(tmp_path, 2, [_move(1)], plan="two\nlines")
+    assert decider.decide(_battle(2), "r").orders == []
+    assert "one line" in _result(tmp_path)["rejected"][0]["reason"]
+
+    plan = "b" * 120
+    _drop(tmp_path, 3, [_move(1)], plan=plan)
+    sent = decider.decide(_battle(3), "r")
+    assert sent.orders == [MoveIntent(unit=1, x=10, z=0, run=True)]
+    assert sent.note == plan
+
+
+def test_a_stale_decision_is_refused(tmp_path: Path) -> None:
+    decider = _decider(tmp_path)
+    _drop(tmp_path, 1, [_move(1)], plan="Too late")
+    assert decider.decide(_battle(17), "r").orders == []
+    result = _result(tmp_path)
+    assert result["request_id"] == 1
+    assert result["accepted"] == []
+    assert result["rejected"][0]["reason"] == (
+        "stale: request 1 is 48 s behind the battle (limit 45 s)"
+    )
+    assert result["rejected"][0]["order"]["unit"] == 1
+    decider.decide(_battle(18), "r")
+    assert _request(tmp_path)["plan"] == ""
+    logged = [line for line in _lines(tmp_path) if line["kind"] == "decision"]
+    assert logged[0]["rejected"][0]["reason"].startswith("stale:")
+
+
+def test_a_decision_at_the_age_limit_is_still_accepted(tmp_path: Path) -> None:
+    _drop(tmp_path, 1, [_move(1)])
+    decision = _decider(tmp_path).decide(_battle(16), "r")
+    assert decision.orders == [MoveIntent(unit=1, x=10, z=0, run=True)]
+
+
+def test_invalid_orders_keep_the_validator_reason(tmp_path: Path) -> None:
+    _drop(tmp_path, 3, [_move(1, x=4, z=5), _move(9)])
+    sent = _decider(tmp_path).decide(_battle(3), "r")
+    assert sent.orders == [MoveIntent(unit=1, x=4, z=5, run=True)]
+    result = _result(tmp_path)
+    assert result["accepted"][0]["unit"] == 1
+    assert result["rejected"] == [
+        {
+            "order": {"action": "move", "unit": 9, "x": 10.0, "z": 0.0, "run": True},
+            "reason": "unit 9: no such unit (we have 3)",
+        }
+    ]
+
+
+def test_silence_releases_only_the_units_we_ordered_and_only_once(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    clock = _Clock()
+    decider = _decider(tmp_path, clock=clock, silence_s=60)
+    decider.decide(_battle(1), "r")
+    clock.now = 1
+    _drop(
+        tmp_path,
+        1,
+        [_move(1), _move(3, x=20), {"action": "camera", "unit": 2}],
+        plan="Take the hill",
+    )
+    sent = decider.decide(_battle(2), "r")
+    assert [order.unit for order in sent.orders if isinstance(order, MoveIntent)] == [1, 3]
+    clock.now = 60  # 59 s after the decision: still their orders
+    assert decider.decide(_battle(3), "r").orders == []
+    clock.now = 61
+    released = decider.decide(_battle(4), "r")
+    assert released.orders == [ReleaseIntent(unit=1), ReleaseIntent(unit=3)]
+    assert released.note == "general silent: 2 units handed to the game AI"
+    assert "general silent: 2 units handed to the game AI" in caplog.text
+    clock.now = 121
+    assert decider.decide(_battle(5), "r").orders == []
+
+    clock.now = 200
+    _drop(tmp_path, 20, [_move(2)], plan="Bring up the guns")
+    took = decider.decide(_battle(20), "r")
+    assert [order.unit for order in took.orders] == [2]
+    clock.now = 259
+    assert decider.decide(_battle(21), "r").orders == []
+    clock.now = 260
+    again = decider.decide(_battle(22), "r")
+    assert again.orders == [ReleaseIntent(unit=2)]
+
+
+def test_a_finished_battle_sends_no_orders(tmp_path: Path) -> None:
+    clock = _Clock()
+    decider = _decider(tmp_path, clock=clock, silence_s=60)
+    decider.decide(_battle(1), "r")
+    clock.now = 1
+    _drop(tmp_path, 1, [_move(1)])
+    assert decider.decide(_battle(2), "r").orders
+    clock.now = 100
+    over = BattleState(tick=3, units=[_unit(2, 1), _unit(1, 1, men=0)])
+    decision = decider.decide(over, "r")
+    assert decision.orders == []
+    assert decision.note == "commander: battle over"
+    assert _request(tmp_path)["battle_over"] is True
+
+    _drop(tmp_path, 4, [_move(1)], plan="Keep going")
+    refused = decider.decide(_battle(4), "r")
+    assert refused.orders == []
+    assert _result(tmp_path)["rejected"][0]["reason"] == "battle is over"
+    decider.decide(_battle(5), "r")
+    assert _request(tmp_path)["plan"] == "Advance"
+    assert _request(tmp_path)["battle_over"] is True
+
+
+def test_prepare_empties_the_commander_folder(tmp_path: Path) -> None:
+    folder = tmp_path / "commander"
+    folder.mkdir()
+    (folder / "decision.json").write_text("old", encoding="utf-8")
+    nested = folder / "old"
+    nested.mkdir()
+    (nested / "x.txt").write_text("x", encoding="utf-8")
+    _decider(tmp_path).prepare()
+    assert list(folder.iterdir()) == []
+
+
+def test_prepare_refuses_to_empty_a_project_folder(tmp_path: Path) -> None:
+    folder = tmp_path / "repo"
+    folder.mkdir()
+    (folder / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
+    (folder / "keep.txt").write_text("keep", encoding="utf-8")
+    with pytest.raises(RuntimeError):
+        CommanderDecider(folder, tmp_path / "run").prepare()
+    assert (folder / "keep.txt").read_text(encoding="utf-8") == "keep"
+
+
+def test_the_package_does_not_import_anthropic() -> None:
+    for path in _SRC.rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        assert "import anthropic" not in text
+        assert "from anthropic" not in text

@@ -2,7 +2,8 @@
 
 Snapshots come from runs/<run>/snapshots/ (saved by the bridge during test_run) and are
 copied into tests/fixtures/replay/<battle>/. Each test feeds them, in tick order,
-through the real BridgeService and orders file, with a fake decider in place of Claude.
+through the real BridgeService and orders file. Deciders are fakes, including a fake
+general that writes decision.json for the commander decider. No test calls an API.
 """
 
 import json
@@ -17,6 +18,7 @@ from tw_general.models.decision import Decision, MoveIntent
 from tw_general.repositories.orders_file import OrdersFileRepository
 from tw_general.repositories.run_files import MetricsRepository
 from tw_general.services.bridge_service import BridgeService
+from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.deciders import ScriptedDecider
 from tw_general.services.order_service import OrderService
 from tw_general.services.state_parser import parse_state
@@ -130,6 +132,53 @@ def test_unparseable_reply_does_not_stop_the_bridge(tmp_path: Path) -> None:
     service, written = _run(folder, _CannedReplyDecider("not json"), tmp_path)
     assert written == []
     assert service.metrics.errors == len(_Replay(folder).texts)
+
+
+def test_commander_decider_reads_a_decision_written_between_ticks(tmp_path: Path) -> None:
+    folder = BATTLES[0]
+    replay = _Replay(folder)
+    commander_dir = tmp_path / "commander"
+    run_dir = tmp_path / "run"
+    decider = CommanderDecider(commander_dir, run_dir)
+    decider.prepare()
+    orders_path = tmp_path / "twllm_orders.txt"
+    service = BridgeService(
+        replay,
+        OrderService(OrdersFileRepository(orders_path)),
+        decider,
+        logging.getLogger("replay.commander"),
+        metrics_file=MetricsRepository(tmp_path / "metrics.json"),
+    )
+
+    service.tick()
+    assert not orders_path.exists()
+    request = json.loads((commander_dir / "request.json").read_text(encoding="utf-8"))
+    decision = {
+        "request_id": request["request_id"],
+        "plan": "Move the cavalry up",
+        "orders": [{"action": "move", "unit": 1, "x": 10, "z": -20, "run": True}],
+    }
+    (commander_dir / "decision.json").write_text(json.dumps(decision), encoding="utf-8")
+
+    service.tick()
+    order = _read_orders_file(orders_path)
+    assert order["unit"] == "1"
+    assert float(order["x"]) == 10
+    assert float(order["z"]) == -20
+    assert order["run"] == "1"
+    kept = orders_path.read_bytes()
+    assert not (commander_dir / "decision.json").exists()
+    result = json.loads((commander_dir / "result.json").read_text(encoding="utf-8"))
+    assert result["accepted"][0]["unit"] == 1
+    assert result["rejected"] == []
+
+    service.tick()
+    assert orders_path.read_bytes() == kept
+    later = json.loads((commander_dir / "request.json").read_text(encoding="utf-8"))
+    assert later["plan"] == "Move the cavalry up"
+    assert later["last_result"]["request_id"] == request["request_id"]
+    assert service.metrics.orders_sent == 1
+    assert max(service.metrics.decision_ms) < DECISION_LIMIT_MS
 
 
 def test_moveintent_rejects_nan() -> None:

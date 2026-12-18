@@ -33,6 +33,19 @@ def _parser() -> argparse.ArgumentParser:
         "--scenario",
         help="Run eval/scenarios/NAME.json instead of the one-order smoke test.",
     )
+    parser.add_argument(
+        "--decider",
+        choices=["scripted", "commander"],
+        default="scripted",
+        help="scripted moves one unit by itself. commander reads a live session's decision file.",
+    )
+    parser.add_argument(
+        "--commander-dir",
+        default=None,
+        help="Folder the live session reads and writes. Defaults to runs/commander.",
+    )
+    parser.add_argument("--max-decision-age-s", type=float, default=None)
+    parser.add_argument("--silence-s", type=float, default=None)
     parser.add_argument("--runs-dir", default=str(_REPO_ROOT / "runs"))
     parser.add_argument("--game-dir", default=None)
     parser.add_argument("--scripts-dir", default=None)
@@ -55,8 +68,24 @@ def _summary(result: RunResult) -> str:
     return "\n".join(lines)
 
 
+def _bridge(args: argparse.Namespace, run_dir: Path, game_dir: Path) -> BridgeProcess:
+    if args.scenario:
+        return BridgeProcess(run_dir, game_dir, "scenario", args.scenario)
+    return BridgeProcess(
+        run_dir,
+        game_dir,
+        args.decider,
+        commander_dir=Path(args.commander_dir) if args.commander_dir else None,
+        max_decision_age_s=args.max_decision_age_s,
+        silence_s=args.silence_s,
+    )
+
+
 def main(argv: list[str] | None = None) -> None:
     args = _parser().parse_args(argv)
+    if args.scenario and args.decider != "scripted":
+        print("Use either --scenario or --decider commander, not both.", file=sys.stderr)
+        raise SystemExit(2)
     if args.scenario:
         scenarios = ScenarioRepository(_REPO_ROOT / "eval" / "scenarios")
         if not scenarios.path(args.scenario).is_file():
@@ -85,11 +114,10 @@ def main(argv: list[str] | None = None) -> None:
 
     game = NapoleonClient()
     if args.scenario:
-        bridge = BridgeProcess(run_dir, game_dir, "scenario", args.scenario)
         read_scenario = ProgressRepository(run_dir / "scenario.json").read
     else:
-        bridge = BridgeProcess(run_dir, game_dir)
         read_scenario = None
+    bridge = _bridge(args, run_dir, game_dir)
     metrics = MetricsRepository(run_dir / "metrics.json")
     service = RunService(
         game,
