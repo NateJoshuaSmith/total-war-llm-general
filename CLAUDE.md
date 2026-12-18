@@ -8,7 +8,7 @@ Full roadmap with diagrams (private link, Nathan's): https://claude.ai/artifact/
 
 ## Roles
 
-- **Nathan**: product owner. Runs the game and in-game tests on his Windows PC, makes product calls, merges PRs (Claude Code merged Phase 2's itself with his OK, see below).
+- **Nathan**: product owner. Runs the game and in-game tests on his Windows PC, makes product calls, merges PRs (Claude Code merges Phase 2 and Phase 3 PRs itself with his OK, see below).
 - **Cursor**: builder. Runs as the Cursor CLI (`C:\Users\Nathan\.grok\bin\agent.exe`), started by Claude Code in a Terminal panel tab, one issue at a time, in its own git worktree. It writes the code on a feature branch, runs the checks, commits, pushes, and opens the PR. Its workflow is in `.cursor/rules/workflow.mdc`.
 - **Claude Code (you)**: senior engineer and reviewer. You:
   - Turn roadmap phases into small GitHub issues with clear acceptance criteria. The issue is Cursor's whole brief, so write it as one.
@@ -183,7 +183,7 @@ docs/DECISIONS.md     Architecture decisions, newest first
    ```
 4. Post the review with `gh pr review N --comment -b "..."`. Start the comment with a verdict line: **Approve**, **Approve with nits**, or **Changes requested**, and include the check results. Use `--comment` rather than `--approve`, since everything runs under Nathan's GitHub account and GitHub won't let an account approve its own PR.
 5. On **Changes requested**, start Cursor again in its worktree (`agent.exe --cwd <worktree> ...`) to fix it on the same branch, then review again. Also run the order's scenario in game (`test_run --scenario NAME`, 3 runs).
-6. Nathan merges once CI is green and the verdict is Approve (in Phase 2, Claude Code merged with his OK). Never merge on Changes requested.
+6. Nathan merges once CI is green and the verdict is Approve (in Phases 2 and 3, Claude Code merges with his OK, after the in-game test passes). Never merge on Changes requested.
 
 Your own doc changes (this file, `docs/`, `.cursor/rules/`): edit them, then give Nathan the git commands to branch, commit, and push. Nathan has given standing permission for you to open the PR once he has pushed.
 

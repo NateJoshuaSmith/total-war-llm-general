@@ -32,7 +32,7 @@ Consequences:
 
 **Cursor runs from the CLI, started by Claude Code.** The Cursor app gave Claude Code no way to see whether a ticket was being worked on. The Cursor CLI (`agent.exe`, installed from x.ai's Grok Build installer, signed in with Nathan's Cursor account) runs in a Terminal panel tab Claude Code can read. Each ticket gets its own git worktree (`--worktree issue-N`), so Nathan's main folder stays on `main`.
 
-**Claude Code merged Phase 2's PRs itself,** with Nathan's OK (2026-12-17), only when CI was green, its review said Approve, and the order's scenario passed 3 runs in a row in game. To make that safe, `main` is now branch-protected: a PR and the `python` and `lua` checks are required, admins included, and force-pushes are off. Cursor runs with `--always-approve`. Beyond Phase 2, Nathan merges again unless he says otherwise.
+**Claude Code merged Phase 2's PRs itself,** with Nathan's OK (2026-12-17), only when CI was green, its review said Approve, and the order's scenario passed 3 runs in a row in game. To make that safe, `main` is now branch-protected: a PR and the `python` and `lua` checks are required, admins included, and force-pushes are off. Cursor runs with `--always-approve`. Nathan extended this to Phase 3 (2026-12-17): Claude Code merges every Phase 3 PR on the same terms and reports to him when the phase gate is reached. The gate battle itself is run with him.
 
 **Lua checks run locally on Lua 5.1 (WSL Ubuntu).** busted on Windows needs a C compiler, so Cursor had been testing with Lua 5.4. Two review rounds on #41 were lost to a 5.1-only difference. Ubuntu in WSL runs the same versions as CI.
 
