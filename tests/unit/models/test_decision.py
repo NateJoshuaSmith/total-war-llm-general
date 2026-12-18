@@ -3,7 +3,7 @@ import math
 import pytest
 from pydantic import ValidationError
 
-from tw_general.models.decision import MoveIntent
+from tw_general.models.decision import AbilityIntent, Decision, MoveIntent
 
 
 def test_move_intent_with_angle_and_width() -> None:
@@ -37,3 +37,16 @@ def test_move_intent_rejects_non_finite_facing(bad: float) -> None:
         MoveIntent(unit=1, x=0.0, z=0.0, angle=bad, width=80.0)
     with pytest.raises(ValidationError):
         MoveIntent(unit=1, x=0.0, z=0.0, angle=0.0, width=bad)
+
+
+def test_ability_intent_round_trip() -> None:
+    decision = Decision.model_validate(
+        {"orders": [{"action": "ability", "unit": 3, "name": "square_formation"}]}
+    )
+    assert decision.orders == [AbilityIntent(unit=3, name="square_formation")]
+
+
+@pytest.mark.parametrize("name", ["inspire_unit", "square formation", "wedge", ""])
+def test_ability_intent_rejects_unknown_names(name: str) -> None:
+    with pytest.raises(ValidationError):
+        AbilityIntent(unit=3, name=name)  # type: ignore[arg-type]

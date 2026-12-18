@@ -5,6 +5,8 @@ import pytest
 
 import tw_general.repositories.orders_file as orders_file
 from tw_general.models.order import (
+    AbilityName,
+    AbilityOrder,
     AttackOrder,
     CameraOrder,
     HaltOrder,
@@ -72,6 +74,19 @@ def test_toggle_renders_on_as_one_or_zero(
     destination = tmp_path / "twllm_orders.txt"
     OrdersFileRepository(destination).write(order)
     assert destination.read_bytes() == expected
+    assert not Path(str(destination) + ".tmp").exists()
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["square_formation", "fire_and_advance", "wedge_formation", "unlimber", "rally"],
+)
+def test_ability_renders_name(tmp_path: Path, name: AbilityName) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write(AbilityOrder(seq=8, unit=3, name=name))
+    assert destination.read_bytes() == f"seq=8\nunit=3\naction=ability\nname={name}\nend\n".encode(
+        "ascii"
+    )
     assert not Path(str(destination) + ".tmp").exists()
 
 

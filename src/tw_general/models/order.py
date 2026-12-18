@@ -4,6 +4,15 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ToggleAction = Literal["fire_at_will", "skirmish", "melee"]
 
+# Names CA's scripts pass to perform_special_ability, and the ones in our battle XML.
+AbilityName = Literal[
+    "square_formation",
+    "fire_and_advance",
+    "wedge_formation",
+    "unlimber",
+    "rally",
+]
+
 
 class MoveOrder(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -65,3 +74,13 @@ class CameraOrder(BaseModel):
 
     seq: int = Field(gt=0)
     unit: int = Field(ge=1)
+
+
+class AbilityOrder(BaseModel):
+    """Form square, fire and advance, wedge, unlimber artillery, or rally."""
+
+    model_config = ConfigDict(frozen=True)
+
+    seq: int = Field(gt=0)
+    unit: int = Field(ge=1)
+    name: AbilityName

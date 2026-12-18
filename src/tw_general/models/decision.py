@@ -2,6 +2,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
 
+from tw_general.models.order import AbilityName
+
 
 class MoveIntent(BaseModel):
     """A move a decider wants. The bridge gives it a seq when it is sent."""
@@ -72,6 +74,16 @@ class CameraIntent(BaseModel):
     unit: int = Field(ge=1)
 
 
+class AbilityIntent(BaseModel):
+    """Form square, fire and advance, wedge, unlimber artillery, or rally."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: Literal["ability"] = "ability"
+    unit: int = Field(ge=1)
+    name: AbilityName
+
+
 def _action_of(value: Any) -> str:
     if isinstance(value, dict):
         return str(value.get("action", "move"))
@@ -88,7 +100,8 @@ OrderIntent = Annotated[
     | Annotated[ToggleIntent, Tag("fire_at_will")]
     | Annotated[ToggleIntent, Tag("skirmish")]
     | Annotated[ToggleIntent, Tag("melee")]
-    | Annotated[CameraIntent, Tag("camera")],
+    | Annotated[CameraIntent, Tag("camera")]
+    | Annotated[AbilityIntent, Tag("ability")],
     Discriminator(_action_of),
 ]
 

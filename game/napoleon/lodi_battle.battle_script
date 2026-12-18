@@ -1,8 +1,9 @@
 -- Lodi battle script. Pack path:
 --   napoleon_historical_battles\lodi\lodi_battle.battle_script
 -- A new seq in twllm_orders.txt moves one Austrian unit, halts it, sends it
--- to attack, switches fire at will, skirmish or melee, points the camera at
--- it, or hands it back to the game's AI. Every tick rewrites twllm_state.txt.
+-- to attack, switches fire at will, skirmish or melee, uses a special
+-- ability, points the camera at it, or hands it back to the game's AI.
+-- Every tick rewrites twllm_state.txt.
 -- TWLLM_TEST loads the parser and returns before the game, the log, or any
 -- other file is touched.
 -- Log lines start "YYYY-MM-DD HH:MM:SS"; the test runner lines them up with
@@ -75,6 +76,12 @@ local ACTION_KEYS = {
   skirmish = { "seq", "unit", "on" },
   melee = { "seq", "unit", "on" },
   camera = { "seq", "unit" },
+  ability = { "seq", "unit", "name" },
+}
+
+-- name is text. Every other required key is a number.
+local STRING_KEYS = {
+  name = true,
 }
 
 local TOGGLE_ACTIONS = {
@@ -111,8 +118,13 @@ function twllm_parse_orders(text)
   local parsed = {}
   for _, key in ipairs(keys) do
     if values[key] == nil then return nil, "missing " .. key end
-    parsed[key] = finite_number(values[key])
-    if parsed[key] == nil then return nil, "bad " .. key end
+    if STRING_KEYS[key] then
+      if values[key] == "" then return nil, "missing " .. key end
+      parsed[key] = values[key]
+    else
+      parsed[key] = finite_number(values[key])
+      if parsed[key] == nil then return nil, "bad " .. key end
+    end
   end
   if parsed.seq % 1 ~= 0 or parsed.seq < 1 then return nil, "bad seq" end
   if parsed.unit % 1 ~= 0 or parsed.unit < 1 then return nil, "bad unit" end
@@ -124,6 +136,10 @@ function twllm_parse_orders(text)
   end
   if TOGGLE_ACTIONS[action] and parsed.on ~= 0 and parsed.on ~= 1 then
     return nil, "bad on"
+  end
+  -- Lua does not keep the ability list. Python does. Letters and underscores only.
+  if action == "ability" and parsed.name:match("^[%a_]+$") == nil then
+    return nil, "bad name"
   end
   -- angle and width are optional on a move, and only as a pair. width is metres.
   if action == "move" and (values.angle ~= nil or values.width ~= nil) then
@@ -154,6 +170,8 @@ function twllm_parse_orders(text)
     order.run = (parsed.run == 1)
   elseif TOGGLE_ACTIONS[action] then
     order.on = (parsed.on == 1)
+  elseif action == "ability" then
+    order.name = parsed.name
   end
   return order
 end
@@ -344,6 +362,11 @@ local order_handlers = {
   fire_at_will = make_toggle("fire_at_will"),
   skirmish = make_toggle("skirmish"),
   melee = make_toggle("melee"),
+  ability = function(order, unit, controller) -- luacheck: ignore 212
+    log("order seq=" .. order.seq_text .. " unit " .. order.unit
+      .. " ability=" .. order.name)
+    controller:perform_special_ability(order.name)
+  end,
   -- Looks at the unit. Never takes control; the caller skips that step.
   camera = function(order, unit, controller) -- luacheck: ignore 212
     local target = unit:position()

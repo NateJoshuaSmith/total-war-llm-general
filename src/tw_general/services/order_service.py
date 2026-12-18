@@ -2,6 +2,8 @@ import time
 from collections.abc import Callable
 
 from tw_general.models.order import (
+    AbilityName,
+    AbilityOrder,
     AttackOrder,
     CameraOrder,
     HaltOrder,
@@ -73,6 +75,13 @@ class OrderService:
     def send_camera(self, unit: int) -> CameraOrder:
         seq = max(self._clock(), self._last_seq + 1)
         order = CameraOrder(seq=seq, unit=unit)
+        self._repository.write(order)
+        self._last_seq = seq
+        return order
+
+    def send_ability(self, unit: int, name: AbilityName) -> AbilityOrder:
+        seq = max(self._clock(), self._last_seq + 1)
+        order = AbilityOrder(seq=seq, unit=unit, name=name)
         self._repository.write(order)
         self._last_seq = seq
         return order

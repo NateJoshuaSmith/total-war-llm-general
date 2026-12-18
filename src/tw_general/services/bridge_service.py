@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from tw_general.models.battle_state import BattleState
 from tw_general.models.decision import (
+    AbilityIntent,
     AttackIntent,
     BridgeMetrics,
     CameraIntent,
@@ -18,6 +19,7 @@ from tw_general.models.decision import (
     ToggleIntent,
 )
 from tw_general.models.order import (
+    AbilityOrder,
     AttackOrder,
     CameraOrder,
     HaltOrder,
@@ -161,7 +163,15 @@ class BridgeService:
 
     def _write(
         self, intent: OrderIntent
-    ) -> MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder | CameraOrder:
+    ) -> (
+        MoveOrder
+        | ReleaseOrder
+        | HaltOrder
+        | AttackOrder
+        | ToggleOrder
+        | CameraOrder
+        | AbilityOrder
+    ):
         if isinstance(intent, ReleaseIntent):
             return self._orders.send_release(intent.unit)
         if isinstance(intent, HaltIntent):
@@ -172,6 +182,8 @@ class BridgeService:
             return self._orders.send_toggle(intent.unit, intent.action, intent.on)
         if isinstance(intent, CameraIntent):
             return self._orders.send_camera(intent.unit)
+        if isinstance(intent, AbilityIntent):
+            return self._orders.send_ability(intent.unit, intent.name)
         if isinstance(intent, MoveIntent):
             return self._orders.send_move(
                 intent.unit,
@@ -189,7 +201,13 @@ class BridgeService:
 
 
 def _describe(
-    order: MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder | CameraOrder,
+    order: MoveOrder
+    | ReleaseOrder
+    | HaltOrder
+    | AttackOrder
+    | ToggleOrder
+    | CameraOrder
+    | AbilityOrder,
 ) -> str:
     if isinstance(order, ReleaseOrder):
         return f"release unit {order.unit}"
@@ -202,6 +220,8 @@ def _describe(
         return f"unit {order.unit} {order.action} {state}"
     if isinstance(order, CameraOrder):
         return f"camera on unit {order.unit}"
+    if isinstance(order, AbilityOrder):
+        return f"unit {order.unit} ability={order.name}"
     text = f"unit {order.unit} -> ({order.x:.1f}, {order.z:.1f}) run={order.run}"
     if order.angle is not None and order.width is not None:
         text += f" angle={order.angle:.1f} width={order.width:.1f}"
