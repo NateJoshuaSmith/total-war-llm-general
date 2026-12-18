@@ -8,8 +8,8 @@ Full roadmap with diagrams (private link, Nathan's): https://claude.ai/artifact/
 
 ## Roles
 
-- **Nathan**: product owner. Runs the game and in-game tests on his Windows PC, makes product calls, starts each ticket in Cursor, merges PRs.
-- **Cursor**: builder. Takes one issue at a time, writes the code on a feature branch, runs the checks, commits, pushes, and opens the PR. Its workflow is in `.cursor/rules/workflow.mdc`.
+- **Nathan**: product owner. Runs the game and in-game tests on his Windows PC, makes product calls, merges PRs (Claude Code merged Phase 2's itself with his OK, see below).
+- **Cursor**: builder. Runs as the Cursor CLI (`C:\Users\Nathan\.grok\bin\agent.exe`), started by Claude Code in a Terminal panel tab, one issue at a time, in its own git worktree. It writes the code on a feature branch, runs the checks, commits, pushes, and opens the PR. Its workflow is in `.cursor/rules/workflow.mdc`.
 - **Claude Code (you)**: senior engineer and reviewer. You:
   - Turn roadmap phases into small GitHub issues with clear acceptance criteria. The issue is Cursor's whole brief, so write it as one.
   - Review every Cursor PR when Nathan asks (see Review workflow). You never write the code you review.
@@ -70,7 +70,19 @@ The docs are Shogun 2 era, so every function must be confirmed in Napoleon durin
 - **`release_control()` works (2026-11-01, #20/#23):** after `--release` the general stopped heading for the church and the game's AI moved him elsewhere. A later move order took control again (new controller) and he headed back toward the church, though his path went around the town first, so judge progress over a longer window than one tick.
 - **Never call `vfs.exists` or `package.loaders[i]` directly.** Both crashed the game natively, where pcall can't catch it.
 - **Custom battles come from our own battle XML (2026-11-01).** The advice/trigger events fire in custom battles but run in a separate Lua state with no `empire_battle`, and their `effect` table can't give orders, so there's no hook into the game's own Custom Battle menu. Instead, `game_startup_mode battle data/<path>.xml;` in `user.script.txt` boots the game straight into any battle XML. A loose XML in `data\twllm_battles\test1\` (map `nap_mp_grassy_flatlands`, 6 French vs 7 Austrian units, `<battle_script>` = a copy of our Lodi script) loaded with no pack edit, and `send_order` moved Beaulieu from (-1.5, -366) to (-1.6, -8.7). The game moves units a little at deploy, so read real positions from the state file. XML `<position x y>` is game x/z. Probe: `game/napoleon/phase0_probe4_hooks.lua`.
-- Still open: whether controlled units still fight on their own.
+- Controlled units fire on their own once an enemy is in range (attack test, #42), unless fire at will is off.
+
+## Phase 2 findings (confirmed in game, 2026-12-17)
+
+Every order has a scenario in `eval/scenarios/` that passed 3 runs in a row: `move_then_halt`, `attack_unit`, `fire_at_will`, `facing_and_width`, `abilities`, `camera`.
+
+- **`halt()` only pauses a unit.** It resumes its last `goto_location` about 15 s later. Our halt also sends `goto_location` to the unit's own position (#49), so it stays put. A running general overshoots about 8 m, and his horsemen keep shuffling a few metres while standing.
+- **Attack:** `attack_unit(target, true, run)` marches the unit in; it opens fire at about 90 m. At 100 m nobody fires.
+- **Ammo is the unit's total rounds,** so it falls when men die (about 10 rounds per man in test1). "Did it fire?" checks compare rounds per living man.
+- **Fire at will off** holds fire even while the unit is being shot. Skirmish and melee apply without errors (not visible in the state file).
+- **Facing:** `goto_location_angle_width` takes degrees, 0 = towards +z, clockwise: the same as `bearing` in the state file. Width is passed as CA's scripts do but is not yet confirmed by eye.
+- **`square_formation` is a toggle:** ordering it again takes the unit out of square. `unlimber` looks right in screenshots (Nathan to confirm).
+- **Camera:** `battle:camera():move_to(target, camera_position, seconds)` works from our script and doesn't affect control.
 
 ## Test loop: running the game without Nathan (2026-12-17, PR #39)
 
@@ -82,6 +94,7 @@ The docs are Shogun 2 era, so every function must be confirmed in Napoleon durin
 - **Before each run,** an old `twllm_state.txt` is moved into the run folder. Otherwise the bridge would act on the last battle and write an order that Lua then treats as the deploy baseline and ignores.
 - **Scenarios (#46):** `test_run --scenario NAME` plays `eval/scenarios/NAME.json`: orders, waits, marks, screenshots and checks against the state file. Format in `docs/SPEC.md`, "Scenarios". Each Phase 2 order gets a scenario; Phase 2's gate is all of them passing in game.
 - **Replay tests:** copy a run's `snapshots/*.txt` into `tests/fixtures/replay/<name>/` and `tests/integration/test_replay.py` picks them up.
+- **Lua checks run locally** on Lua 5.1 in WSL Ubuntu, the same as CI: `wsl -d Ubuntu -e bash -c 'cd /mnt/c/<repo path> && busted tests/lua && luacheck game/'`. On Lua 5.1, busted gives each spec file its own environment, so globals a spec sets for the battle script must go on `_G`.
 - Follow-ups and known problems: `docs/issues-log.md`. Metrics per batch of runs: `eval/metrics.md`.
 
 ## Phases and gates
@@ -98,7 +111,7 @@ We move on when the gate passes, not on a date.
 | 5 Port to Empire | Same bridge, Empire's function names | Same test battles run in Empire |
 | 6 Ship it | Public repo, README, demo video | Anyone can install it from the README |
 
-**Current status:** Phase 0 gate passed (2026-10-31, #17). Phase 1 gate passed (2026-12-17): Nathan paused test1 at tick 21 and the report matched the screen (unit counts, types, positions, distances, strength). Saved as `tests/fixtures/state_v1_test1_tick21_gate.txt`. Not yet checked in a fight (casualties, routing). Automated in-game test loop built (PR #39, 2026-12-17): the smoke test runs without Nathan. Next: Phase 2 (every order in the menu works), using the test loop to check each order.
+**Current status:** Phase 0 gate passed (2026-10-31, #17). Phase 1 gate passed (2026-12-17, Nathan checked the report against the screen at tick 21 of test1). **Phase 2 gate passed (2026-12-17):** every order in the menu (move, release, halt, attack, fire at will, skirmish, melee, facing and width, special abilities) has an in-game scenario that passed 3 runs in a row. Claude Code ran Phase 2 unattended with Nathan's OK: it started each Cursor ticket, reviewed it, tested it in game and merged it. Open for Nathan: confirm the unlimber screenshot; line width isn't confirmed by eye. Next: Phase 3 (Claude takes command). First decide the several-orders-per-tick format (see Open decisions).
 
 ## Decisions made
 
@@ -155,8 +168,8 @@ docs/DECISIONS.md     Architecture decisions, newest first
 ## Review workflow
 
 1. You write the ticket as a GitHub issue: goal, files/area, acceptance criteria (the exact checks that must pass), and what's out of scope.
-2. Nathan tells Cursor "do issue #N". Cursor follows `.cursor/rules/workflow.mdc`: branch, build, run checks, commit, push, open the PR with `Closes #N`.
-3. Nathan asks you to review PR #N. You run:
+2. You start Cursor in a Terminal tab: `agent.exe --worktree issue-N --worktree-ref origin/main --always-approve "do issue #N ..."` (Nathan can still start one himself). Cursor follows `.cursor/rules/workflow.mdc`: branch, build, run checks, commit, push, open the PR with `Closes #N`.
+3. When the PR is open, you review it. You run (in a temporary worktree, never by switching Nathan's main folder):
    ```
    gh pr view N
    gh pr diff N
@@ -164,8 +177,8 @@ docs/DECISIONS.md     Architecture decisions, newest first
    gh pr checkout N && ruff check . && ruff format --check . && lint-imports && pytest && luacheck game/ && busted tests/lua
    ```
 4. Post the review with `gh pr review N --comment -b "..."`. Start the comment with a verdict line: **Approve**, **Approve with nits**, or **Changes requested**, and include the check results. Use `--comment` rather than `--approve`, since everything runs under Nathan's GitHub account and GitHub won't let an account approve its own PR.
-5. On **Changes requested**, Cursor fixes it on the same branch and Nathan asks you to review again.
-6. Nathan merges once CI is green and the verdict is Approve. Never merge on Changes requested.
+5. On **Changes requested**, start Cursor again in its worktree (`agent.exe --cwd <worktree> ...`) to fix it on the same branch, then review again. Also run the order's scenario in game (`test_run --scenario NAME`, 3 runs).
+6. Nathan merges once CI is green and the verdict is Approve (in Phase 2, Claude Code merged with his OK). Never merge on Changes requested.
 
 Your own doc changes (this file, `docs/`, `.cursor/rules/`): edit them, then give Nathan the git commands to branch, commit, and push. Nathan has given standing permission for you to open the PR once he has pushed.
 

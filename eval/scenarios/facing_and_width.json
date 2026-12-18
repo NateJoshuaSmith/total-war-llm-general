@@ -1,0 +1,18 @@
+{
+  "name": "facing_and_width",
+  "battle": "test1",
+  "description": "Infantry unit 3 moves a short way with angle 90 (facing east), then 60 m east with angle 0 (facing north, towards the French). Each move heads one way and must end facing the other, so the check only passes once the order's facing is taken: its bearing in the state file must follow. Screenshots of a narrow (60 m) and a wide (120 m) line for the width.",
+  "steps": [
+    {"order": {"action": "move", "unit": 3, "x": -100, "z": -320, "run": true, "angle": 90, "width": 60}},
+    {"check": "facing", "unit": "a2.1.3", "degrees": 90, "within_s": 45},
+    {"order": {"action": "camera", "unit": 3}},
+    {"wait": 3},
+    {"screenshot": "angle90_width60"},
+    {"order": {"action": "move", "unit": 3, "x": -40, "z": -320, "run": true, "angle": 0, "width": 120}},
+    {"check": "facing", "unit": "a2.1.3", "degrees": 0, "within_s": 45},
+    {"order": {"action": "camera", "unit": 3}},
+    {"wait": 3},
+    {"screenshot": "angle0_width120"},
+    {"order": {"action": "release", "unit": 3}}
+  ]
+}

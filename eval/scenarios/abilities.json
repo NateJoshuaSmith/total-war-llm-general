@@ -1,0 +1,30 @@
+{
+  "name": "abilities",
+  "battle": "test1",
+  "description": "Infantry unit 3 forms square, then gets square again (does a second call leave square?); artillery unit 2 unlimbers. Formations aren't in the state file, so each step is a screenshot with the camera on the unit, for a person to check.",
+  "steps": [
+    {"order": {"action": "camera", "unit": 3}},
+    {"wait": 3},
+    {"screenshot": "inf_before"},
+    {"order": {"action": "ability", "unit": 3, "name": "square_formation"}},
+    {"wait": 12},
+    {"order": {"action": "camera", "unit": 3}},
+    {"wait": 3},
+    {"screenshot": "inf_square"},
+    {"order": {"action": "ability", "unit": 3, "name": "square_formation"}},
+    {"wait": 12},
+    {"order": {"action": "camera", "unit": 3}},
+    {"wait": 3},
+    {"screenshot": "inf_square_again"},
+    {"order": {"action": "camera", "unit": 2}},
+    {"wait": 3},
+    {"screenshot": "art_before"},
+    {"order": {"action": "ability", "unit": 2, "name": "unlimber"}},
+    {"wait": 12},
+    {"order": {"action": "camera", "unit": 2}},
+    {"wait": 3},
+    {"screenshot": "art_unlimber"},
+    {"order": {"action": "release", "unit": 3}},
+    {"order": {"action": "release", "unit": 2}}
+  ]
+}

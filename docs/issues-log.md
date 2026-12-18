@@ -13,6 +13,10 @@ Ideas to make the test loop better, most useful first:
 5. **Better replay fixtures.** The checked-in snapshots cover only the first 9 s of test1. Save some from fighting and routing.
 6. **Start Battle click position** is fixed for 1920x1080. Check it with a screenshot if the resolution changes.
 
+7. **Line width isn't confirmed by eye.** The camera sits 80 m behind and 40 m up, too far to tell a 60 m line from a 120 m one, and the first camera shot of a run sometimes shows empty ground. A closer camera option, or reading unit width from the game, would settle it.
+8. **Confirm unlimber** from `abilities` screenshots (`runs/<run>/screenshots/art_unlimber.png`).
+9. **`unit_has_ability` opens the unit catalogue itself** instead of taking a repository like other services. Tidy it when the bridge uses it (Phase 3).
+
 Known problems:
 
 - The report marks units with no guns (generals) as `ammo-low`, because their ammo is 0. It should only flag units that started with ammo.
