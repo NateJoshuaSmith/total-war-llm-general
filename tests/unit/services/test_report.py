@@ -108,6 +108,7 @@ def test_each_state_fixture_matches_its_snapshot() -> None:
     assert [path.name for path in paths] == [
         "state_v0_test1_tick20.txt",
         "state_v1_handwritten.txt",
+        "state_v1_test1_tick21_gate.txt",
     ]
     for path in paths:
         report = build_report(parse_state(path.read_bytes().decode("ascii")))
