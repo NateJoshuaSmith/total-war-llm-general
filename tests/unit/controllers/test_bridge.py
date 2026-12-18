@@ -1,9 +1,11 @@
+import json
 from pathlib import Path
 
 import pytest
 
 from tw_general.clients.bridge_process import BridgeProcess
 from tw_general.controllers import bridge, test_run
+from tw_general.models.run_result import RunResult
 
 
 def test_default_commander_folder_is_under_runs() -> None:
@@ -181,3 +183,102 @@ def test_parser_default_decider_is_scripted() -> None:
     assert args.battle == "test1"
     assert args.max_decision_age_s == 45
     assert args.silence_s == 60
+    assert not hasattr(args, "our_alliance")
+
+
+def test_bridge_takes_our_side_from_the_battle_file(tmp_path: Path) -> None:
+    game = tmp_path / "game"
+    game.mkdir()
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "stop").write_text("stop\n", encoding="ascii")
+    bridge.main(["--run-dir", str(run), "--game-dir", str(game), "--battle", "test2"])
+    text = (run / "bridge_log.txt").read_text(encoding="utf-8")
+    assert "our side: xml 0 (lua alliance 1)" in text
+
+
+def test_a_missing_battle_still_commands_lua_alliance_2(tmp_path: Path) -> None:
+    game = tmp_path / "game"
+    game.mkdir()
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "stop").write_text("stop\n", encoding="ascii")
+    bridge.main(["--run-dir", str(run), "--game-dir", str(game), "--battle", "missing_battle"])
+    text = (run / "bridge_log.txt").read_text(encoding="utf-8")
+    assert "commanding lua alliance 2" in text
+
+
+def test_commander_request_uses_the_battle_file_side(tmp_path: Path) -> None:
+    game = tmp_path / "game"
+    game.mkdir()
+    (game / "twllm_state.txt").write_text(
+        "tick=1\n"
+        "u=1,1,1,0,0,100,100,0,inf,0,0,10\n"
+        "u=1,1,2,1,0,100,100,0,inf,0,0,10\n"
+        "u=2,1,1,2,0,80,80,0,cav,0,0,0\n"
+        "end\n",
+        encoding="ascii",
+    )
+    run = tmp_path / "run"
+    commander = tmp_path / "commander"
+    bridge.main(
+        [
+            "--run-dir",
+            str(run),
+            "--game-dir",
+            str(game),
+            "--decider",
+            "commander",
+            "--commander-dir",
+            str(commander),
+            "--battle",
+            "test2",
+            "--max-seconds",
+            "2",
+            "--interval",
+            "0.1",
+        ]
+    )
+    request = json.loads((commander / "request.json").read_text(encoding="utf-8"))
+    assert request["our_units"] == [1, 2]
+    assert request["enemy_units"] == [1]
+    assert "ours a1 " in request["report"]
+
+
+def test_test_run_uses_the_battle_file_side(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, int] = {}
+
+    class _Run:
+        pid = None
+        lua_lines = ["ok"]
+
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            alliance = kwargs["our_alliance"]
+            assert isinstance(alliance, int)
+            seen["our_alliance"] = alliance
+
+        def run(self) -> RunResult:
+            return RunResult(passed=True, step="unit_moved")
+
+    monkeypatch.setattr(test_run, "RunService", _Run)
+    game = tmp_path / "game"
+    game.mkdir()
+    with pytest.raises(SystemExit) as caught:
+        test_run.main(
+            [
+                "--battle",
+                "test2",
+                "--game-dir",
+                str(game),
+                "--scripts-dir",
+                str(tmp_path / "scripts"),
+                "--runs-dir",
+                str(tmp_path / "runs"),
+            ]
+        )
+    assert caught.value.code == 0
+    assert seen["our_alliance"] == 1
+    script = game / "data" / "twllm_battles" / "test2" / "test2.battle_script"
+    assert script.read_text(encoding="utf-8").startswith("TWLLM_OUR_ALLIANCE = 1\n")

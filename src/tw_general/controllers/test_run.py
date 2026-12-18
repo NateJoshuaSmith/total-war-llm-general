@@ -10,6 +10,7 @@ from tw_general.controllers.bridge import default_commander_dir
 from tw_general.controllers.deploy import deploy_battle
 from tw_general.controllers.game_dir import resolve_game_dir, resolve_scripts_dir
 from tw_general.models.run_result import RunResult
+from tw_general.repositories.battle_files import BattleRepository
 from tw_general.repositories.game_files import LogTail
 from tw_general.repositories.run_files import (
     FullBattleTable,
@@ -197,6 +198,7 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Commander folder: {folder}")
         print("The general runs: python -m tw_general.controllers.commander wait")
 
+    battle = BattleRepository().read(_REPO_ROOT / "eval" / "battles" / f"{args.battle}.json")
     for path in deploy_battle(args.battle, game_dir):
         print(f"Deployed {path}")
     state_path = game_dir / "twllm_state.txt"
@@ -227,6 +229,7 @@ def main(argv: list[str] | None = None) -> None:
         metrics.read,
         timeouts,
         read_scenario=read_scenario,
+        our_alliance=battle.our_alliance,
         full_battle=args.full_battle,
         record_unsupported=scenario is not None and scenario.record_unsupported,
     )

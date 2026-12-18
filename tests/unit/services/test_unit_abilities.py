@@ -38,6 +38,12 @@ _PROBE_TABLE = {
     "Inf_Light_Austrian_Grenzers": (),
     "Inf_Gren_Austrian_German_Grenadiers": ("square_formation", "fire_and_advance"),
     "Inf_Militia_Austrian_Landwehr": (),
+    "Gen_Early_Napoleon": ("rally",),
+    "Cav_Heavy_French_Dragoons": ("wedge_formation",),
+    "Inf_Gren_French_Grenadiers": ("square_formation", "fire_and_advance"),
+    "Inf_Line_French_Fusiliers": ("square_formation", "fire_and_advance"),
+    "Inf_Line_French_Revolutionary_Infantry": ("square_formation",),
+    "Art_Horse_French_6_lber": ("unlimber",),
 }
 
 
@@ -270,6 +276,38 @@ def test_ability_probe_orders_every_ability_and_records_refusals() -> None:
         else:
             raise AssertionError(type(step))
     indexes = list(range(1, len(battle.sides[1].units) + 1))
+    assert list(by_unit) == indexes
+    assert all(names == expected for names in by_unit.values())
+    assert saw_release
+
+
+def test_french_ability_probe_orders_every_ability_on_the_player_side() -> None:
+    scenario = ScenarioRepository(_REPO / "eval" / "scenarios").read("french_ability_probe")
+    battle = BattleRepository().read(_REPO / "eval" / "battles" / "french_probe.json")
+    assert scenario.battle == "french_probe"
+    assert battle.our_side == 0
+    assert scenario.record_unsupported is True
+    expected = []
+    for name in MENU_ABILITIES:
+        expected.append(name)
+        if name in _TOGGLES:
+            expected.append(name)
+    by_unit: dict[int, list[str]] = {}
+    saw_release = False
+    for step in scenario.steps:
+        if isinstance(step, OrderStep):
+            assert step.order.action == "ability"
+            by_unit.setdefault(step.order.unit, []).append(step.order.name)
+        elif isinstance(step, WaitStep):
+            assert step.wait == 1
+        elif isinstance(step, OrdersStep):
+            saw_release = True
+            released = [order.unit for order in step.orders]
+            assert [order.action for order in step.orders] == ["release"] * len(released)
+            assert released == list(range(1, len(battle.sides[0].units) + 1))
+        else:
+            raise AssertionError(type(step))
+    indexes = list(range(1, len(battle.sides[0].units) + 1))
     assert list(by_unit) == indexes
     assert all(names == expected for names in by_unit.values())
     assert saw_release

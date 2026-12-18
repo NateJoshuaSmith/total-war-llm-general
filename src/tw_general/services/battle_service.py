@@ -196,4 +196,11 @@ class BattleService:
 
     def write(self, battle: Battle, script_source: Path, output_dir: Path) -> tuple[Path, Path]:
         xml_text = build_battle_xml(battle, self._catalogue.read())
-        return self._output.write(output_dir, battle.name, xml_text, script_source, battle.opponent)
+        return self._output.write(
+            output_dir,
+            battle.name,
+            xml_text,
+            script_source,
+            battle.opponent,
+            battle.our_alliance,
+        )

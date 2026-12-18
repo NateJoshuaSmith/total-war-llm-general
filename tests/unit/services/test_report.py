@@ -117,6 +117,20 @@ def test_each_state_fixture_matches_its_snapshot() -> None:
         assert b"\r" not in snapshot
 
 
+def test_our_side_0_titles_alliance_1_as_ours() -> None:
+    state = BattleState(
+        tick=3,
+        units=[
+            _unit(1, 1, 0, 10),
+            _unit(2, 1, 0, -10, kind=UnitType.cav, men=80),
+        ],
+    )
+    report = build_report(state, our_alliance=1)
+    lines = report.splitlines()
+    assert lines[1].startswith("ours a1 ")
+    assert any(line.startswith("enemy a2 ") for line in lines)
+
+
 def test_forty_unit_report_stays_under_8000_characters() -> None:
     units: list[Unit] = []
     for index in range(1, 21):

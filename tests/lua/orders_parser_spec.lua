@@ -1034,7 +1034,9 @@ describe("order dispatch", function()
         local lines = twllm_test_lines()
         local places = string.format(
           "at (10.0, 20.0) -> target 3 at (100.0, 200.0) run=%s", tostring(run))
-        assert.is_truthy(lines[1]:find(places, 1, true))
+        -- The first touch of our side logs which alliance we command, so the
+        -- attack line is not always the first line.
+        assert.is_truthy(table.concat(lines, "\n"):find(places, 1, true))
         assert.are.equal("order seq=7 applied", lines[#lines])
       end
       once(true)

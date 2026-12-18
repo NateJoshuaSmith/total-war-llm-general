@@ -53,6 +53,17 @@ def _check(orders: list[OrderIntent], state: BattleState | None = None, max_coor
     return OrderValidator(max_coord=max_coord).validate(state or _ours(), 2, orders)
 
 
+def test_our_side_0_orders_alliance_1_and_attacks_alliance_2() -> None:
+    # Attack is a movement, so it has to be a different unit from the move.
+    state = _state(_unit(1, 1), _unit(1, 2), _unit(2, 4, men=80))
+    move = MoveIntent(unit=1, x=10, z=0)
+    attack = AttackIntent(unit=2, target=4, run=False)
+    theirs = MoveIntent(unit=4, x=0, z=0)
+    result = OrderValidator().validate(state, 1, [move, attack, theirs])
+    assert result.accepted == (move, attack)
+    assert [item.kind for item in result.rejected] == ["no_such_unit"]
+
+
 def test_a_unit_in_our_first_army_is_accepted() -> None:
     move = MoveIntent(unit=1, x=10, z=-20)
     result = _check([move])

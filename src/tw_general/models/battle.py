@@ -70,12 +70,15 @@ class Battle(BaseModel):
     name: str = Field(min_length=1)
     map: str = Field(min_length=1)
     climate: str = Field(min_length=1)
-    # "ai" asks the script to log the player side's positions. "none" logs that
+    # "ai" asks the script to log the other side's positions. "none" logs that
     # logging is off. Napoleon has no AI planner, so this does not move anyone.
     opponent: Literal["none", "ai"] = "none"
     # Alliance that wins when the clock runs out. 1 is today's file: alliance 1
     # wins by waiting, so the AI can hold. 0 gives the clock to the player side.
     timeout_winner: Literal[0, 1] = 1
+    # Which side we command, as the XML alliance id. 0 is the first side (the
+    # player, Lua alliance 1). 1 is the second side (Lua alliance 2), today's default.
+    our_side: Literal[0, 1] = 1
     sides: list[BattleSide]
 
     @field_validator("name")
@@ -90,3 +93,8 @@ class Battle(BaseModel):
         if len(self.sides) != 2:
             raise ValueError("a battle needs exactly two sides")
         return self
+
+    @property
+    def our_alliance(self) -> int:
+        """Lua alliance index. ``alliances():item`` is one more than the XML id."""
+        return self.our_side + 1

@@ -28,6 +28,8 @@ stds.napoleon = {
     "twllm_log_opponent_positions",
     "TWLLM_TEST",
     "TWLLM_OPPONENT",
+    "TWLLM_OUR_ALLIANCE",
+    "twllm_note_our_side",
   },
   read_globals = {
     "_G",
