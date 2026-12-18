@@ -6,7 +6,7 @@ from typing import Protocol
 from pydantic import ValidationError
 
 from tw_general.models.battle_state import BattleState
-from tw_general.models.decision import AttackIntent, BridgeMetrics, Decision, OrderIntent
+from tw_general.models.decision import BridgeMetrics, Decision, OrderIntent
 from tw_general.models.order import (
     AbilityOrder,
     AttackOrder,
@@ -19,6 +19,7 @@ from tw_general.models.order import (
 from tw_general.repositories.run_files import MetricsRepository, SnapshotRepository
 from tw_general.repositories.state_file import StateFileRepository
 from tw_general.services.order_service import OrderService
+from tw_general.services.order_validator import OrderValidator, RejectedOrder
 from tw_general.services.report import build_report
 from tw_general.services.state_parser import parse_state
 
@@ -51,6 +52,7 @@ class BridgeService:
         self._metrics_file = metrics_file
         self._our_alliance = our_alliance
         self._clock = clock
+        self._validator = OrderValidator()
         self._last_text: str | None = None
         self._waiting_logged = False
         self.metrics = BridgeMetrics()
@@ -83,8 +85,6 @@ class BridgeService:
             return
         self.metrics.states_read += 1
         ours = [u for u in state.units if u.alliance == self._our_alliance]
-        # Attack targets index the enemy's first army, as Lua does.
-        theirs = [u for u in state.units if u.alliance != self._our_alliance and u.army == 1]
         self._log.info(
             "state read: tick=%d units=%d ours=%d skipped_lines=%d last_seq=%s",
             state.tick,
@@ -111,33 +111,19 @@ class BridgeService:
             len(decision.orders),
             decision.note,
         )
-        self._send(decision.orders, len(ours), len(theirs))
+        self._send(decision.orders, state)
         self._save_metrics()
 
-    def _send(self, intents: list[OrderIntent], our_unit_count: int, their_unit_count: int) -> None:
-        valid = []
-        for intent in intents:
-            if intent.unit > our_unit_count:
-                self.metrics.invalid_orders += 1
-                self._log.warning(
-                    "order dropped: unit %d out of range (%d units)", intent.unit, our_unit_count
-                )
-                continue
-            if isinstance(intent, AttackIntent) and intent.target > their_unit_count:
-                self.metrics.invalid_orders += 1
-                self._log.warning(
-                    "order dropped: target %d out of range (%d enemy units)",
-                    intent.target,
-                    their_unit_count,
-                )
-                continue
-            valid.append(intent)
-        if not valid:
+    def _send(self, intents: list[OrderIntent], state: BattleState) -> None:
+        result = self._validator.validate(state, self._our_alliance, intents)
+        for rejection in result.rejected:
+            self._count_rejection(rejection)
+        if not result.accepted:
             return
         try:
-            written = self._orders.send_batch(valid)
+            written = self._orders.send_batch(result.accepted)
         except ValidationError as exc:
-            self.metrics.invalid_orders += len(valid)
+            self.metrics.invalid_orders += len(result.accepted)
             self._log.warning("order dropped: %s", exc)
             return
         self.metrics.orders_sent += len(written)
@@ -146,6 +132,13 @@ class BridgeService:
         for index, order in enumerate(written, start=1):
             label = str(order.seq) if len(written) == 1 else f"{order.seq}/{index}"
             self._log.info("order written: seq=%s %s", label, _describe(order))
+
+    def _count_rejection(self, rejection: RejectedOrder) -> None:
+        self.metrics.invalid_orders += 1
+        counts = dict(self.metrics.rejections)
+        counts[rejection.kind] = counts.get(rejection.kind, 0) + 1
+        self.metrics.rejections = counts
+        self._log.warning("order rejected: %s", rejection.reason)
 
     def _save_metrics(self) -> None:
         if self._metrics_file is not None:

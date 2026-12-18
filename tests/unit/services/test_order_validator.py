@@ -1,0 +1,282 @@
+from pathlib import Path
+
+import pytest
+
+from tw_general.models.battle_state import BattleState, Unit
+from tw_general.models.decision import (
+    AbilityIntent,
+    AttackIntent,
+    CameraIntent,
+    HaltIntent,
+    MoveIntent,
+    OrderIntent,
+    ReleaseIntent,
+    ToggleIntent,
+)
+from tw_general.services.order_validator import OrderValidator
+from tw_general.services.state_parser import parse_state
+
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
+STATE = (FIXTURES / "state_v1_handwritten.txt").read_text(encoding="ascii")
+
+
+def _unit(
+    alliance: int,
+    index: int,
+    *,
+    army: int = 1,
+    men: int = 100,
+    routing: bool = False,
+    shattered: bool = False,
+) -> Unit:
+    return Unit(
+        alliance=alliance,
+        army=army,
+        index=index,
+        x=0.0,
+        z=0.0,
+        men=men,
+        routing=routing,
+        shattered=shattered,
+    )
+
+
+def _state(*units: Unit) -> BattleState:
+    return BattleState(tick=1, units=list(units))
+
+
+def _ours() -> BattleState:
+    return _state(_unit(2, 1), _unit(1, 1, men=80))
+
+
+def _check(orders: list[OrderIntent], state: BattleState | None = None, max_coord: float = 1500):
+    return OrderValidator(max_coord=max_coord).validate(state or _ours(), 2, orders)
+
+
+def test_a_unit_in_our_first_army_is_accepted() -> None:
+    move = MoveIntent(unit=1, x=10, z=-20)
+    result = _check([move])
+    assert result.accepted == (move,)
+    assert result.rejected == ()
+
+
+def test_a_missing_unit_is_rejected() -> None:
+    units = [_unit(2, index) for index in range(1, 7)]
+    units.append(_unit(2, 8, army=2))
+    missing = MoveIntent(unit=7, x=0, z=0)
+    other_army = MoveIntent(unit=8, x=0, z=0)
+    result = _check([missing, other_army], _state(*units))
+    assert result.accepted == ()
+    assert [item.kind for item in result.rejected] == ["no_such_unit", "no_such_unit"]
+    assert result.rejected[0].reason == "unit 7: no such unit (we have 6)"
+    assert result.rejected[1].reason == "unit 8: no such unit (we have 6)"
+
+
+def test_fixture_keeps_a_high_index_and_rejects_a_gap() -> None:
+    # Handwritten fixture: our first army is units 1, 3 and 7.
+    state = parse_state(STATE)
+    present = MoveIntent(unit=7, x=0, z=0)
+    gap = MoveIntent(unit=2, x=0, z=0)
+    result = _check([present, gap], state)
+    assert result.accepted == (present,)
+    assert result.rejected[0].reason == "unit 2: no such unit (we have 3)"
+
+
+def test_a_living_unit_is_accepted() -> None:
+    move = MoveIntent(unit=1, x=1, z=1)
+    result = _check([move], _state(_unit(2, 1, men=1)))
+    assert result.accepted == (move,)
+
+
+def test_a_dead_unit_is_rejected() -> None:
+    state = _state(_unit(2, 1, men=0, routing=True))
+    orders = [MoveIntent(unit=1, x=0, z=0), ReleaseIntent(unit=1)]
+    result = _check(orders, state)
+    assert result.accepted == ()
+    assert [item.kind for item in result.rejected] == ["dead", "dead"]
+    assert result.rejected[0].reason == "unit 1: dead"
+
+
+def test_a_shattered_unit_is_rejected() -> None:
+    state = _state(_unit(2, 1, men=40, shattered=True, routing=True))
+    rally = AbilityIntent(unit=1, name="rally")
+    result = _check([rally], state)
+    assert result.accepted == ()
+    assert result.rejected[0].kind == "shattered"
+    assert result.rejected[0].reason == "unit 1: shattered"
+
+
+def test_a_routing_unit_may_be_released_rallied_or_shown() -> None:
+    state = _state(_unit(2, 1, routing=True))
+    orders = [
+        ReleaseIntent(unit=1),
+        CameraIntent(unit=1),
+        AbilityIntent(unit=1, name="rally"),
+    ]
+    result = _check(orders, state)
+    assert result.accepted == tuple(orders)
+    assert result.rejected == ()
+
+
+def test_a_routing_unit_rejects_other_orders() -> None:
+    state = _state(_unit(2, 1, routing=True), _unit(1, 1, men=80))
+    orders: list[OrderIntent] = [
+        MoveIntent(unit=1, x=0, z=0),
+        HaltIntent(unit=1),
+        AttackIntent(unit=1, target=1),
+        ToggleIntent(action="fire_at_will", unit=1, on=False),
+        AbilityIntent(unit=1, name="square_formation"),
+    ]
+    result = _check(orders, state)
+    assert result.accepted == ()
+    assert [item.kind for item in result.rejected] == ["routing"] * len(orders)
+    assert result.rejected[0].reason == "unit 1: routing (only release, camera, or rally)"
+
+
+def test_attack_on_a_living_enemy_is_accepted() -> None:
+    attack = AttackIntent(unit=1, target=1, run=False)
+    result = _check([attack])
+    assert result.accepted == (attack,)
+
+
+def test_attack_on_a_missing_enemy_is_rejected() -> None:
+    state = _state(_unit(2, 1), _unit(1, 1, men=80), _unit(1, 4, army=2, men=80))
+    attack = AttackIntent(unit=1, target=4)
+    result = _check([attack], state)
+    assert result.accepted == ()
+    assert result.rejected[0].kind == "no_such_target"
+    assert result.rejected[0].reason == "unit 1: target 4 does not exist (enemy has 1)"
+
+
+def test_attack_on_a_dead_enemy_is_rejected() -> None:
+    state = _state(_unit(2, 1), _unit(1, 2, men=0))
+    attack = AttackIntent(unit=1, target=2)
+    result = _check([attack], state)
+    assert result.rejected[0].kind == "target_dead"
+    assert result.rejected[0].reason == "unit 1: target 2 is dead"
+
+
+def test_attack_on_a_shattered_enemy_is_rejected() -> None:
+    state = _state(_unit(2, 1), _unit(1, 2, men=40, shattered=True))
+    attack = AttackIntent(unit=1, target=2)
+    result = _check([attack], state)
+    assert result.rejected[0].kind == "target_shattered"
+    assert result.rejected[0].reason == "unit 1: target 2 is shattered"
+
+
+def test_a_move_on_the_map_is_accepted() -> None:
+    state = _state(_unit(2, 1), _unit(2, 2), _unit(2, 3))
+    orders = [
+        MoveIntent(unit=1, x=1500, z=-1500, angle=0, width=10),
+        MoveIntent(unit=2, x=0, z=0, angle=90, width=400),
+        MoveIntent(unit=3, x=10, z=-20),
+    ]
+    result = _check(orders, state)
+    assert result.accepted == tuple(orders)
+    assert result.rejected == ()
+
+
+def test_a_move_off_the_map_is_rejected() -> None:
+    state = _state(_unit(2, 1), _unit(2, 2), _unit(2, 3), _unit(2, 4))
+    orders = [
+        MoveIntent(unit=1, x=1501, z=0),
+        MoveIntent(unit=2, x=0, z=-1501),
+        MoveIntent(unit=3, x=1600, z=-1700),
+        MoveIntent(unit=4, x=1500.5, z=0),
+    ]
+    result = _check(orders, state)
+    assert result.accepted == ()
+    assert [item.kind for item in result.rejected] == ["off_map"] * 4
+    assert result.rejected[0].reason == "unit 1: x 1501 is more than 1500 m from the map centre"
+    assert result.rejected[1].reason == "unit 2: z -1501 is more than 1500 m from the map centre"
+    assert result.rejected[2].reason == (
+        "unit 3: (1600, -1700) is more than 1500 m from the map centre"
+    )
+    assert result.rejected[3].reason == "unit 4: x 1500.5 is more than 1500 m from the map centre"
+
+
+def test_max_coord_is_a_setting() -> None:
+    inside = MoveIntent(unit=1, x=100, z=-100)
+    outside = MoveIntent(unit=1, x=101, z=0)
+    assert _check([inside], max_coord=100).accepted == (inside,)
+    result = _check([outside], max_coord=100)
+    assert result.rejected[0].kind == "off_map"
+    assert result.rejected[0].reason == "unit 1: x 101 is more than 100 m from the map centre"
+
+
+def test_a_line_width_from_10_to_400_is_accepted() -> None:
+    state = _state(_unit(2, 1), _unit(2, 2))
+    orders = [
+        MoveIntent(unit=1, x=0, z=0, angle=0, width=10),
+        MoveIntent(unit=2, x=0, z=0, angle=0, width=400),
+    ]
+    result = _check(orders, state)
+    assert result.accepted == tuple(orders)
+
+
+def test_a_line_width_outside_10_to_400_is_rejected() -> None:
+    state = _state(_unit(2, 1), _unit(2, 2))
+    orders = [
+        MoveIntent(unit=1, x=0, z=0, angle=0, width=9),
+        MoveIntent(unit=2, x=0, z=0, angle=0, width=401),
+    ]
+    result = _check(orders, state)
+    assert [item.kind for item in result.rejected] == ["bad_width", "bad_width"]
+    assert result.rejected[0].reason == "unit 1: width 9 is outside 10 to 400 m"
+    assert result.rejected[1].reason == "unit 2: width 401 is outside 10 to 400 m"
+
+
+def test_other_orders_may_share_a_batch_with_one_move() -> None:
+    state = _state(_unit(2, 1), _unit(2, 2))
+    orders = [
+        MoveIntent(unit=1, x=1, z=2),
+        ToggleIntent(action="skirmish", unit=1, on=True),
+        AbilityIntent(unit=1, name="square_formation"),
+        CameraIntent(unit=1),
+        MoveIntent(unit=2, x=3, z=4),
+    ]
+    result = _check(orders, state)
+    assert result.accepted == tuple(orders)
+    assert result.rejected == ()
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        MoveIntent(unit=1, x=5, z=5),
+        HaltIntent(unit=1),
+        AttackIntent(unit=1, target=1),
+        ReleaseIntent(unit=1),
+    ],
+)
+def test_a_second_movement_order_for_the_same_unit_is_rejected(second: OrderIntent) -> None:
+    first = MoveIntent(unit=1, x=1, z=2)
+    result = _check([first, second])
+    assert result.accepted == (first,)
+    assert result.rejected[0].kind == "second_movement"
+    assert result.rejected[0].reason == "unit 1: already has a movement order"
+
+
+def test_a_rejected_move_does_not_use_up_the_movement_order() -> None:
+    off_map = MoveIntent(unit=1, x=2000, z=0)
+    halt = HaltIntent(unit=1)
+    result = _check([off_map, halt])
+    assert result.accepted == (halt,)
+    assert result.rejected[0].kind == "off_map"
+
+
+def test_thirty_orders_are_accepted() -> None:
+    orders = [CameraIntent(unit=1) for _ in range(30)]
+    result = _check(orders)
+    assert result.accepted == tuple(orders)
+    assert result.rejected == ()
+
+
+def test_orders_past_thirty_are_rejected() -> None:
+    orders = [CameraIntent(unit=1) for _ in range(31)]
+    orders.append(MoveIntent(unit=99, x=0, z=0))
+    result = _check(orders)
+    assert result.accepted == tuple(orders[:30])
+    assert [item.kind for item in result.rejected] == ["too_many", "too_many"]
+    assert result.rejected[0].reason == "more than 30 orders"
+    assert result.rejected[1].intent == orders[31]

@@ -110,10 +110,11 @@ def test_valid_order_is_written(tmp_path: Path) -> None:
 
 
 def test_halt_order_is_written() -> None:
-    decider = _FixedDecider(Decision(orders=[HaltIntent(unit=2)]))
+    # The fixture's first army is units 1, 3 and 7.
+    decider = _FixedDecider(Decision(orders=[HaltIntent(unit=7)]))
     service, orders = _service(_States(STATE), decider)
     service.tick()
-    assert orders.orders == [HaltOrder(seq=1000, unit=2)]
+    assert orders.orders == [HaltOrder(seq=1000, unit=7)]
     assert service.metrics.orders_sent == 1
 
 
@@ -125,12 +126,15 @@ def test_same_state_is_decided_once() -> None:
     assert decider.calls == 1
 
 
-def test_out_of_range_unit_is_dropped_and_counted() -> None:
+def test_missing_unit_is_rejected_and_counted(caplog) -> None:
     decider = _FixedDecider(Decision(orders=[MoveIntent(unit=99, x=0.0, z=0.0)]))
     service, orders = _service(_States(STATE), decider)
-    service.tick()
+    with caplog.at_level(logging.WARNING, logger="test"):
+        service.tick()
     assert orders.orders == []
     assert service.metrics.invalid_orders == 1
+    assert service.metrics.rejections == {"no_such_unit": 1}
+    assert "order rejected: unit 99: no such unit (we have 3)" in caplog.text
 
 
 def test_ability_order_is_written() -> None:
@@ -160,10 +164,10 @@ def test_toggle_order_is_written() -> None:
 
 
 def test_attack_order_is_written() -> None:
-    decider = _FixedDecider(Decision(orders=[AttackIntent(unit=1, target=2, run=False)]))
+    decider = _FixedDecider(Decision(orders=[AttackIntent(unit=1, target=1, run=False)]))
     service, orders = _service(_States(STATE), decider)
     service.tick()
-    assert orders.orders == [AttackOrder(seq=1000, unit=1, target=2, run=False)]
+    assert orders.orders == [AttackOrder(seq=1000, unit=1, target=1, run=False)]
 
 
 def test_attack_on_a_missing_enemy_unit_is_dropped_and_counted() -> None:
@@ -173,13 +177,14 @@ def test_attack_on_a_missing_enemy_unit_is_dropped_and_counted() -> None:
     service.tick()
     assert orders.orders == []
     assert service.metrics.invalid_orders == 1
+    assert service.metrics.rejections == {"no_such_target": 1}
 
 
 def test_every_valid_order_goes_out_in_one_batch() -> None:
     intents = [
         MoveIntent(unit=1, x=1.0, z=1.0),
         MoveIntent(unit=99, x=0.0, z=0.0),
-        HaltIntent(unit=2),
+        HaltIntent(unit=3),
     ]
     service, orders = _service(_States(STATE), _FixedDecider(Decision(orders=intents)))
     service.tick()
@@ -189,12 +194,13 @@ def test_every_valid_order_goes_out_in_one_batch() -> None:
             1000,
             [
                 MoveOrder(seq=1000, unit=1, x=1.0, z=1.0, run=True),
-                HaltOrder(seq=1000, unit=2),
+                HaltOrder(seq=1000, unit=3),
             ],
         )
     ]
     assert service.metrics.orders_sent == 2
     assert service.metrics.invalid_orders == 1
+    assert service.metrics.rejections == {"no_such_unit": 1}
     assert service.metrics.dropped_orders == 0
     assert service.metrics.first_order_seq == "1000"
 
@@ -207,6 +213,7 @@ def test_one_valid_order_stays_a_single_write() -> None:
     assert orders.orders == [MoveOrder(seq=1000, unit=1, x=5.0, z=-7.0, run=True)]
     assert service.metrics.orders_sent == 1
     assert service.metrics.invalid_orders == 1
+    assert service.metrics.rejections == {"no_such_unit": 1}
 
 
 def test_decider_crash_is_logged_not_raised(tmp_path: Path) -> None:

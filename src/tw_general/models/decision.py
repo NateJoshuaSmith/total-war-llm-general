@@ -121,6 +121,8 @@ class BridgeMetrics(BaseModel):
     decision_ms: list[float] = Field(default_factory=list)
     orders_sent: int = 0
     invalid_orders: int = 0
+    # How many orders the validator turned down, by reason kind (no_such_unit, dead, ...).
+    rejections: dict[str, int] = Field(default_factory=dict)
     dropped_orders: int = 0
     errors: int = 0
     first_order_seq: str | None = None
