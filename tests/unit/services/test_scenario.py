@@ -82,6 +82,22 @@ def test_closer_check_reports_the_gap() -> None:
     assert "closed 66 m" in detail
 
 
+def test_ammo_check_ignores_rounds_lost_with_dead_men() -> None:
+    # test1, fire at will off: 16 men die and take about 10 rounds each.
+    before = _state(1, (0, 0), men=160, ammo=1560)
+    shot_at = _state(5, (0, 0), men=144, ammo=1400)
+    unchanged = CountCheck(check="ammo", unit="a2.1.1", expect="unchanged")
+    dropped = CountCheck(check="ammo", unit="a2.1.1", expect="dropped")
+    assert evaluate(unchanged, shot_at, before)[0]
+    assert not evaluate(dropped, shot_at, before)[0]
+    # Two volleys: two rounds per man gone.
+    fired = _state(9, (0, 0), men=144, ammo=1116)
+    ok, detail = evaluate(dropped, fired, before)
+    assert ok
+    assert "9.75 -> 7.75 rounds per man" in detail
+    assert not evaluate(unchanged, fired, before)[0]
+
+
 def test_count_checks() -> None:
     before = _state(1, (0, 0), men=160, ammo=30)
     after = _state(5, (0, 0), men=150, ammo=30)
