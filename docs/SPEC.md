@@ -29,9 +29,10 @@ All three are plain ASCII text, one `key=value` per line, and **last line `end`*
 | --- | --- | --- |
 | `seq` | Order ID | Positive integer, written as text. Lua acts when the text **differs** from the last one it handled. Python makes it from the clock in ms, always increasing. |
 | `unit` | Enemy unit index (1-based) into `alliances():item(2):armies():item(1):units()` | Positive integer, ≤ live unit count (checked in the tick) |
-| `action` | `move`, `release` (#20) or `halt` (#41) | Optional; missing means `move` |
+| `action` | `move`, `release` (#20), `halt` (#41) or `attack` (#42) | Optional; missing means `move` |
 | `x`, `z` | Target, meters from map center | Finite numbers; required for `move` |
-| `run` | `1` run, `0` walk | Required for `move` |
+| `target` | Enemy unit index (1-based) into `alliances():item(1):armies():item(1):units()` | Positive whole number; required for `attack`. Same numbering as `a1.1.N` in the report |
+| `run` | `1` run, `0` walk | Required for `move` and `attack` |
 
 Unknown keys are ignored. Python writes the file atomically (`.tmp` then rename, retrying if Windows has it locked).
 

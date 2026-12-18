@@ -1,7 +1,7 @@
 import time
 from collections.abc import Callable
 
-from tw_general.models.order import HaltOrder, MoveOrder, ReleaseOrder
+from tw_general.models.order import AttackOrder, HaltOrder, MoveOrder, ReleaseOrder
 from tw_general.repositories.orders_file import OrdersFileRepository
 
 
@@ -36,6 +36,13 @@ class OrderService:
     def send_halt(self, unit: int) -> HaltOrder:
         seq = max(self._clock(), self._last_seq + 1)
         order = HaltOrder(seq=seq, unit=unit)
+        self._repository.write(order)
+        self._last_seq = seq
+        return order
+
+    def send_attack(self, unit: int, target: int, run: bool) -> AttackOrder:
+        seq = max(self._clock(), self._last_seq + 1)
+        order = AttackOrder(seq=seq, unit=unit, target=target, run=run)
         self._repository.write(order)
         self._last_seq = seq
         return order

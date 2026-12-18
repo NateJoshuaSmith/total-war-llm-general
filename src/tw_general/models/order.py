@@ -23,3 +23,12 @@ class HaltOrder(BaseModel):
 
     seq: int = Field(gt=0)
     unit: int = Field(ge=1)
+
+
+class AttackOrder(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    seq: int = Field(gt=0)
+    unit: int = Field(ge=1)
+    target: int = Field(ge=1)
+    run: bool

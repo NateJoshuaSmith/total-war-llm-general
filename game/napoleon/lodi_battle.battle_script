@@ -1,7 +1,7 @@
 -- Lodi battle script. Pack path:
 --   napoleon_historical_battles\lodi\lodi_battle.battle_script
--- A new seq in twllm_orders.txt moves one Austrian unit, halts it, or hands
--- it back to the game's AI. Every tick rewrites twllm_state.txt. TWLLM_TEST loads the
+-- A new seq in twllm_orders.txt moves one Austrian unit, halts it, sends it
+-- to attack, or hands it back to the game's AI. Every tick rewrites twllm_state.txt. TWLLM_TEST loads the
 -- parser and returns before the game, the log, or any other file is touched.
 -- Log lines start "YYYY-MM-DD HH:MM:SS"; the test runner lines them up with
 -- the bridge log and treats 60 s without a new line as a freeze.
@@ -68,6 +68,7 @@ local ACTION_KEYS = {
   move = { "seq", "unit", "x", "z", "run" },
   release = { "seq", "unit" },
   halt = { "seq", "unit" },
+  attack = { "seq", "unit", "target", "run" },
 }
 
 function twllm_parse_orders(text)
@@ -103,7 +104,12 @@ function twllm_parse_orders(text)
   end
   if parsed.seq % 1 ~= 0 or parsed.seq < 1 then return nil, "bad seq" end
   if parsed.unit % 1 ~= 0 or parsed.unit < 1 then return nil, "bad unit" end
-  if action == "move" and parsed.run ~= 0 and parsed.run ~= 1 then return nil, "bad run" end
+  if action == "attack" and (parsed.target % 1 ~= 0 or parsed.target < 1) then
+    return nil, "bad target"
+  end
+  if (action == "move" or action == "attack") and parsed.run ~= 0 and parsed.run ~= 1 then
+    return nil, "bad run"
+  end
   local seq_text = values.seq:match("^%s*(.-)%s*$")
   local order = {
     seq = parsed.seq,
@@ -114,6 +120,9 @@ function twllm_parse_orders(text)
   if action == "move" then
     order.x = parsed.x
     order.z = parsed.z
+    order.run = (parsed.run == 1)
+  elseif action == "attack" then
+    order.target = parsed.target
     order.run = (parsed.run == 1)
   end
   return order
@@ -228,11 +237,29 @@ local function write_state()
   log("tick " .. tick_count .. " state written (" .. unit_count .. " units)")
 end
 
+local function player_army()
+  return battle:alliances():item(1):armies():item(1)
+end
+
 local function enemy_army()
   return battle:alliances():item(2):armies():item(1)
 end
 
+-- The player's army, alliance 1. Nil when target is past the end; the log line
+-- is the whole result, and the caller must not order the unit.
+local function attack_target_unit(order)
+  local targets = player_army():units()
+  local count = targets:count()
+  if order.target > count then
+    log("order seq=" .. order.seq_text .. " target " .. order.target
+      .. " is out of range (" .. tostring(count) .. " units)")
+    return nil
+  end
+  return targets:item(order.target)
+end
+
 -- Each handler is function(order, unit, controller). A new order adds one.
+-- Return false after logging when the order was not applied.
 local order_handlers = {
   move = function(order, unit, controller)
     local position = unit:position()
@@ -248,6 +275,17 @@ local order_handlers = {
   end,
   halt = function(order, unit, controller) -- luacheck: ignore 212
     controller:halt()
+  end,
+  attack = function(order, unit, controller)
+    local target_unit = attack_target_unit(order)
+    if target_unit == nil then return false end
+    local position = unit:position()
+    local target_position = target_unit:position()
+    log("order seq=" .. order.seq_text .. " unit " .. order.unit
+      .. string.format(" at (%.1f, %.1f) -> target %d at (%.1f, %.1f) run=%s",
+        position:get_x(), position:get_z(), order.target,
+        target_position:get_x(), target_position:get_z(), tostring(order.run)))
+    controller:attack_unit(target_unit, true, order.run)
   end,
 }
 
@@ -267,14 +305,22 @@ local function finish_order(order, ok, err)
   end
 end
 
+-- false means the handler already logged why the order was not applied.
+local function finish_unless_skipped(order, ok, err)
+  if ok and err == false then
+    return false
+  end
+  finish_order(order, ok, err)
+  return ok
+end
+
 -- One pcall around the handler, then the applied or FAILED line. The tick
 -- uses the same handlers and the same lines, after taking control (except release).
 function twllm_perform_order(order, unit, controller)
   local ok, err = pcall(function()
-    order_handlers[order.action](order, unit, controller)
+    return order_handlers[order.action](order, unit, controller)
   end)
-  finish_order(order, ok, err)
-  return ok
+  return finish_unless_skipped(order, ok, err)
 end
 
 local function apply_order()
@@ -301,6 +347,11 @@ local function apply_order()
     return
   end
 
+  -- A missing enemy is logged and skipped before we take control.
+  if order.action == "attack" and attack_target_unit(order) == nil then
+    return
+  end
+
   local controller = controllers[order.unit]
   -- Release only gives back a unit we already command. Every other action
   -- takes control the first time, inside the same pcall as the handler.
@@ -321,12 +372,12 @@ local function apply_order()
         log("took control of unit " .. order.unit)
       end
     end
-    order_handlers[order.action](order, unit, controller)
+    return order_handlers[order.action](order, unit, controller)
   end)
   if order.action == "release" then
     controllers[order.unit] = nil
   end
-  finish_order(order, ok, err)
+  finish_unless_skipped(order, ok, err)
 end
 
 local function log_tick_error(err)

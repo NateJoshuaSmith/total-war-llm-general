@@ -1,12 +1,12 @@
-from tw_general.models.order import HaltOrder, MoveOrder, ReleaseOrder
+from tw_general.models.order import AttackOrder, HaltOrder, MoveOrder, ReleaseOrder
 from tw_general.services.order_service import OrderService
 
 
 class _Repository:
     def __init__(self) -> None:
-        self.orders: list[MoveOrder | ReleaseOrder | HaltOrder] = []
+        self.orders: list[MoveOrder | ReleaseOrder | HaltOrder | AttackOrder] = []
 
-    def write(self, order: MoveOrder | ReleaseOrder | HaltOrder) -> None:
+    def write(self, order: MoveOrder | ReleaseOrder | HaltOrder | AttackOrder) -> None:
         self.orders.append(order)
 
 
@@ -57,3 +57,15 @@ def test_send_halt_gives_an_increasing_seq() -> None:
     assert released.seq == 1000
     assert halted == HaltOrder(seq=1001, unit=2)
     assert repository.orders == [released, halted]
+
+
+def test_send_attack_gives_an_increasing_seq() -> None:
+    repository = _Repository()
+    service = OrderService(repository, clock=lambda: 1000)
+    halted = service.send_halt(1)
+    running = service.send_attack(2, 4, True)
+    walking = service.send_attack(3, 1, False)
+    assert halted.seq == 1000
+    assert running == AttackOrder(seq=1001, unit=2, target=4, run=True)
+    assert walking == AttackOrder(seq=1002, unit=3, target=1, run=False)
+    assert repository.orders == [halted, running, walking]
