@@ -1,0 +1,13 @@
+{
+  "name": "move_and_back",
+  "battle": "test1",
+  "description": "Our general rides forward, then is sent back: checks two move orders in a row both work.",
+  "steps": [
+    {"order": {"action": "move", "unit": 1, "x": 0, "z": -200, "run": true}},
+    {"check": "moved", "unit": "a2.1.1", "since": "start", "min_m": 15, "within_s": 20},
+    {"mark": "forward"},
+    {"order": {"action": "move", "unit": 1, "x": 0, "z": -400, "run": true}},
+    {"check": "moved", "unit": "a2.1.1", "since": "forward", "min_m": 15, "within_s": 20},
+    {"order": {"action": "release", "unit": 1}}
+  ]
+}

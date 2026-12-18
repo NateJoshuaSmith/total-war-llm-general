@@ -123,6 +123,38 @@ It fails fast when Napoleon.exe or the bridge exits, a Lua line contains `tick E
 - Lua: `YYYY-MM-DD HH:MM:SS message` (whole seconds; `os.date` is all the game's Lua has).
 - Bridge: `YYYY-MM-DD HH:MM:SS.mmm LEVEL message`. Events: `state read`, `decision requested`, `decision received in N ms`, `order written`, `order dropped`, `tick error`.
 
+### Scenarios (#46)
+
+`test_run --scenario NAME` runs `eval/scenarios/NAME.json` instead of the one-order smoke test. The bridge plays the scenario's steps with a `scenario` decider, writes progress to `scenario.json` in the run folder after every state, and the run passes when every step has passed **and** Lua has logged `applied` for every order the bridge sent. Any `FAILED` order line fails the run.
+
+```json
+{
+  "name": "infantry_advance",
+  "battle": "test1",
+  "description": "...",
+  "steps": [
+    {"screenshot": "before"},
+    {"order": {"action": "move", "unit": 3, "x": 60, "z": 0, "run": false}},
+    {"check": "closer", "unit": "a2.1.3", "to": "a1.1.5", "since": "start", "min_m": 40, "within_s": 45},
+    {"check": "men", "unit": "a2.1.3", "since": "start", "expect": "unchanged"}
+  ]
+}
+```
+
+Steps run in order, at most one order per bridge tick (about 3 s):
+
+| Step | Does |
+| --- | --- |
+| `{"order": {...}}` | Sends one order. `unit` is our army's index, as in `send_order`. `action` is `move` (the default) or `release`; each new Phase 2 order adds its own. |
+| `{"wait": seconds}` | Waits, measured in bridge ticks, so to within about 3 s. |
+| `{"mark": "name"}` | Remembers the current state. `start` is set automatically to the first state. |
+| `{"screenshot": "label"}` | Saves `screenshots/label.png` (the whole screen, using Windows' own screen copy). A failed screenshot doesn't fail the run. The game camera looks at the player's army, so our units are small in the picture. |
+| `{"check": "moved", "unit", "since", "min_m"?, "max_m"?, "within_s"?}` | Distance the unit has moved since the mark. |
+| `{"check": "closer", "unit", "to", "since", "min_m", "within_s"?}` | The gap between two units shrank by at least `min_m`. |
+| `{"check": "men" or "ammo", "unit", "since", "expect": "dropped" or "unchanged", "within_s"?}` | Compares with the mark. |
+
+Units in checks use the report's IDs: `a2.1.3` = alliance 2, army 1, unit 3. A check with `within_s` is retried on every state until it passes or the time is up; without it, it's checked once. A failed check stops the scenario and reports the values it saw.
+
 ### Replay tests
 
 `tests/fixtures/replay/<battle>/` holds snapshots copied from a run's `snapshots/` folder (kept byte for byte, CRLF). `tests/integration/test_replay.py` feeds them through the real bridge and orders file with fake deciders and checks orders are valid, bad ones are dropped and counted, and every decision takes under 5 s. A live version (real Claude) comes with the Claude client in Phase 3 and is marked `live`.

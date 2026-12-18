@@ -36,8 +36,13 @@ class NapoleonClient:
     def is_running(self, pid: int) -> bool:
         return pid in self.pids()
 
-    def kill(self, pid: int) -> None:
+    def kill(self, pid: int, wait_s: float = 30.0) -> None:
+        """Stop the game and wait until it has really gone, so the next run starts clean."""
         subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, check=False)
+        deadline = time.monotonic() + wait_s
+        while self.pids() and time.monotonic() < deadline:
+            time.sleep(1.0)
+        time.sleep(3.0)  # give Steam a moment to notice the game has closed
 
     def click_start_battle(self) -> bool:
         """Bring the game to the front and click Start Battle. Returns False if no window."""

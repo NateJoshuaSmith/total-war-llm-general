@@ -10,7 +10,11 @@ from tw_general.controllers.deploy import deploy_battle
 from tw_general.controllers.game_dir import resolve_game_dir, resolve_scripts_dir
 from tw_general.models.run_result import RunResult
 from tw_general.repositories.game_files import LogTail
-from tw_general.repositories.run_files import MetricsRepository
+from tw_general.repositories.run_files import (
+    MetricsRepository,
+    ProgressRepository,
+    ScenarioRepository,
+)
 from tw_general.repositories.state_file import StateFileRepository
 from tw_general.repositories.user_script import UserScriptRepository
 from tw_general.services.run_service import RunService, Timeouts
@@ -25,7 +29,10 @@ def _parser() -> argparse.ArgumentParser:
         "check one order moves a unit, then close everything and save the logs."
     )
     parser.add_argument("--battle", default="test1")
-    parser.add_argument("--decider", choices=["scripted"], default="scripted")
+    parser.add_argument(
+        "--scenario",
+        help="Run eval/scenarios/NAME.json instead of the one-order smoke test.",
+    )
     parser.add_argument("--runs-dir", default=str(_REPO_ROOT / "runs"))
     parser.add_argument("--game-dir", default=None)
     parser.add_argument("--scripts-dir", default=None)
@@ -36,7 +43,8 @@ def _parser() -> argparse.ArgumentParser:
 def _summary(result: RunResult) -> str:
     verdict = "PASS" if result.passed else "FAIL"
     lines = [
-        f"{verdict} at step '{result.step}' after {result.seconds:.0f} s",
+        f"{verdict} at step '{result.step}' after {result.seconds:.0f} s"
+        + (f" (scenario {result.scenario})" if result.scenario else ""),
         f"error: {result.error or '-'}",
         f"decisions: {result.decisions}, p50 {result.decision_ms_p50} ms, "
         f"p95 {result.decision_ms_p95} ms, max {result.decision_ms_max} ms",
@@ -49,12 +57,19 @@ def _summary(result: RunResult) -> str:
 
 def main(argv: list[str] | None = None) -> None:
     args = _parser().parse_args(argv)
+    if args.scenario:
+        scenarios = ScenarioRepository(_REPO_ROOT / "eval" / "scenarios")
+        if not scenarios.path(args.scenario).is_file():
+            print(f"No scenario file: {scenarios.path(args.scenario)}", file=sys.stderr)
+            raise SystemExit(2)
+        args.battle = scenarios.read(args.scenario).battle  # the scenario names its battle
     game_dir = resolve_game_dir(args.game_dir)
     if not game_dir.is_dir():
         print(f"Game directory does not exist: {game_dir}", file=sys.stderr)
         raise SystemExit(2)
     started_at = time.strftime("%Y-%m-%d %H:%M:%S")
-    run_dir = Path(args.runs_dir) / f"{time.strftime('%Y%m%d-%H%M%S')}-{args.battle}"
+    label = args.scenario or args.battle
+    run_dir = Path(args.runs_dir) / f"{time.strftime('%Y%m%d-%H%M%S')}-{label}"
     run_dir.mkdir(parents=True, exist_ok=True)
     print(f"Run folder: {run_dir}")
 
@@ -69,7 +84,12 @@ def main(argv: list[str] | None = None) -> None:
     user_script.write_lines(edit_startup_lines(original, args.battle))
 
     game = NapoleonClient()
-    bridge = BridgeProcess(run_dir, game_dir, args.decider)
+    if args.scenario:
+        bridge = BridgeProcess(run_dir, game_dir, "scenario", args.scenario)
+        read_scenario = ProgressRepository(run_dir / "scenario.json").read
+    else:
+        bridge = BridgeProcess(run_dir, game_dir)
+        read_scenario = None
     metrics = MetricsRepository(run_dir / "metrics.json")
     service = RunService(
         game,
@@ -78,6 +98,7 @@ def main(argv: list[str] | None = None) -> None:
         StateFileRepository(state_path).read,
         metrics.read,
         Timeouts(total_s=args.total_seconds),
+        read_scenario=read_scenario,
     )
     try:
         result = service.run()
@@ -92,6 +113,7 @@ def main(argv: list[str] | None = None) -> None:
 
     result.started_at = started_at
     result.run_dir = str(run_dir)
+    result.scenario = args.scenario
     (run_dir / "result.json").write_text(result.model_dump_json(indent=2), encoding="utf-8")
     summary = _summary(result)
     (run_dir / "summary.txt").write_text(summary + "\n", encoding="utf-8")

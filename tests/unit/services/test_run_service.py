@@ -168,3 +168,93 @@ def test_percentile() -> None:
     assert percentile(values, 0.5) == 50.0
     assert percentile(values, 0.95) == 95.0
     assert percentile([], 0.5) is None
+
+
+# -- scenario mode ------------------------------------------------------------
+
+from tw_general.models.scenario import ScenarioProgress  # noqa: E402
+
+
+class _Lines:
+    """Lua log lines released one per poll, in order."""
+
+    def __init__(self, lines: list[str]) -> None:
+        self._lines = list(lines)
+
+    def skip_existing(self) -> None:
+        pass
+
+    def read_new(self) -> list[str]:
+        return [self._lines.pop(0)] if self._lines else []
+
+
+def _scenario_service(lines, progress, metrics, clock, game=None) -> RunService:
+    return RunService(
+        game or _Game(),
+        _Bridge(),
+        _Lines(lines),
+        lambda: None,
+        lambda: metrics,
+        Timeouts(),
+        clock=clock,
+        sleep=clock.sleep,
+        say=lambda _: None,
+        read_scenario=lambda: progress,
+    )
+
+
+_STARTED = ["battle script loaded", "phase: Deployment", "phase: Deployed", "tick 1 state written"]
+
+
+def test_scenario_passes_only_after_every_order_is_applied() -> None:
+    clock = _Clock()
+    progress = ScenarioProgress(name="s", status="passed")
+    metrics = BridgeMetrics(orders_sent=2)
+    lines = [*_STARTED, "order seq=1 applied", "tick 2 state written", "order seq=2 applied"]
+    service = _scenario_service(lines, progress, metrics, clock)
+    result = service.run()
+    assert result.passed
+    assert result.step == "scenario_passed"
+    assert service.lua_lines[-1] == "order seq=2 applied"
+
+
+def test_failed_scenario_fails_the_run_with_its_message() -> None:
+    clock = _Clock()
+    progress = ScenarioProgress(name="s", status="failed", message="step 1 (moved) failed: 3 m")
+    result = _scenario_service(_STARTED, progress, BridgeMetrics(), clock).run()
+    assert not result.passed
+    assert "step 1 (moved) failed" in (result.error or "")
+
+
+def test_any_failed_order_fails_a_scenario_run() -> None:
+    clock = _Clock()
+    progress = ScenarioProgress(name="s")
+    lines = [*_STARTED, "order seq=9 FAILED: attempt to call nil"]
+    result = _scenario_service(lines, progress, BridgeMetrics(), clock).run()
+    assert "FAILED" in (result.error or "")
+
+
+class _RelaunchingGame(_Game):
+    """Napoleon.exe vanishes once at t=3 s and comes back under a new ID at t=5 s."""
+
+    def __init__(self, clock: _Clock) -> None:
+        super().__init__()
+        self._clock = clock
+
+    def pids(self) -> list[int]:
+        if not self.launched:
+            return []
+        if 3 <= self._clock.now < 5:
+            return []
+        return [42] if self._clock.now < 3 else [43]
+
+
+def test_a_relaunched_game_is_followed_not_treated_as_a_crash() -> None:
+    clock = _Clock()
+    game = _RelaunchingGame(clock)
+    progress = ScenarioProgress(name="s", status="passed")
+    lines = ["", "", "", "", "", "", *_STARTED]
+    service = _scenario_service(lines, progress, BridgeMetrics(), clock, game=game)
+    result = service.run()
+    assert result.passed, result.error
+    assert service.pid == 43

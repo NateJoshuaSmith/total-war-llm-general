@@ -7,7 +7,7 @@ What broke, why, and how we fixed it. Newest first. Open follow-ups are listed f
 Ideas to make the test loop better, most useful first:
 
 1. **Run the Lua checks locally.** `luacheck` and `busted` only run in CI, so a Lua typo shows up after a 45 s game launch or a push. Install them on Nathan's PC and run them before every `test_run`.
-2. **Scenario tests for each order type (Phase 2 gate).** Let `test_run` take a short scenario (send order X, expect Y in the state file: attacked, halted, formation changed) instead of only "unit moved 10 m".
+2. ~~Scenario tests for each order type~~: done in #46. Still to add: one scenario per Phase 2 order as each lands (#41-#45), and a camera step so screenshots show our units (CA scripts use `battle:camera()`).
 3. **Stop relaunching the game.** About 33 s of each 45 s run is loading. Probe whether the battle script can be reloaded in a running game (`system.ClearRequiredFiles`, `reload_battle_script` appears in the exe) or a battle restarted without quitting.
 4. **Fast full battles for Phase 4.** CA scripts use `battle:modify_battle_speed`. A full-battle mode would play to the end at high speed and log the winner, losses on each side, API cost and decision times into `eval/metrics.md`.
 5. **Better replay fixtures.** The checked-in snapshots cover only the first 9 s of test1. Save some from fighting and routing.
@@ -19,6 +19,11 @@ Known problems:
 - `is_shattered` fails in our generated battle (`attempt to call field '?'`), so that column is always empty. Logged once per battle.
 - One order per tick (see DECISIONS and CLAUDE.md "Open decisions").
 
+
+## 2026-12-17: scenario tests (#46)
+
+- **A run failed 1 s after launch.** The second of two back-to-back runs said "Napoleon.exe exited". The previous game was still shutting down, so Steam started and dropped the new one (or restarted it under a new process ID). Fix: after closing the game, wait until the process is really gone, plus 3 s for Steam. While watching, if the game process vanishes and a new one appears within 10 s, follow the new one instead of calling it a crash. After the fix, 4 runs in a row passed.
+- **A scenario passed before its last order reached the game.** The scenario counted as passed as soon as the bridge wrote its last order, so the run closed the game before Lua had read it. Fix: a scenario run passes only once Lua has logged `applied` for every order the bridge sent.
 
 ## 2026-12-17: building the automated test loop
 

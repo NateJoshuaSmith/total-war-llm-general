@@ -1,0 +1,190 @@
+import json
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from tw_general.models.battle_state import BattleState, Unit
+from tw_general.models.decision import MoveIntent, ReleaseIntent
+from tw_general.models.scenario import (
+    CloserCheck,
+    CountCheck,
+    MovedCheck,
+    Scenario,
+    ScenarioProgress,
+    parse_unit_id,
+)
+from tw_general.repositories.run_files import ScenarioRepository
+from tw_general.services.scenario_checks import evaluate
+from tw_general.services.scenario_decider import ScenarioDecider
+
+SCENARIOS = Path(__file__).resolve().parents[3] / "eval" / "scenarios"
+
+
+def _state(
+    tick: int, ours: tuple[float, float], men: int = 160, ammo: int | None = 30
+) -> BattleState:
+    return BattleState(
+        tick=tick,
+        units=[
+            Unit(alliance=2, army=1, index=1, x=ours[0], z=ours[1], men=men, ammo=ammo),
+            Unit(alliance=1, army=1, index=4, x=0.0, z=400.0, men=160),
+        ],
+    )
+
+
+# -- format -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("path", sorted(SCENARIOS.glob("*.json")), ids=lambda p: p.stem)
+def test_every_scenario_file_loads_and_is_named_after_its_file(path: Path) -> None:
+    scenario = ScenarioRepository(SCENARIOS).read(path.stem)
+    assert scenario.name == path.stem
+
+
+def test_unit_ids_follow_the_report() -> None:
+    assert parse_unit_id("a2.1.13") == (2, 1, 13)
+    with pytest.raises(ValueError):
+        parse_unit_id("2.1.1")
+
+
+def test_unknown_step_or_order_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        Scenario.model_validate({"name": "x", "steps": [{"fly": 1}]})
+    with pytest.raises(ValidationError):
+        Scenario.model_validate({"name": "x", "steps": [{"order": {"action": "fly", "unit": 1}}]})
+    with pytest.raises(ValidationError):
+        Scenario.model_validate({"name": "x", "steps": [{"check": "moved", "unit": "general"}]})
+
+
+def test_order_without_action_is_a_move() -> None:
+    scenario = Scenario.model_validate(
+        {"name": "x", "steps": [{"order": {"unit": 1, "x": 0, "z": 0}}]}
+    )
+    assert isinstance(scenario.steps[0].order, MoveIntent)
+
+
+# -- checks -----------------------------------------------------------------
+
+
+def test_moved_check_min_and_max() -> None:
+    before, after = _state(1, (0, -366)), _state(3, (0, -330))
+    assert evaluate(MovedCheck(check="moved", unit="a2.1.1", min_m=30), after, before)[0]
+    assert not evaluate(MovedCheck(check="moved", unit="a2.1.1", max_m=2), after, before)[0]
+
+
+def test_closer_check_reports_the_gap() -> None:
+    before, after = _state(1, (0, -366)), _state(3, (0, -300))
+    ok, detail = evaluate(
+        CloserCheck(check="closer", unit="a2.1.1", to="a1.1.4", min_m=50), after, before
+    )
+    assert ok
+    assert "closed 66 m" in detail
+
+
+def test_count_checks() -> None:
+    before = _state(1, (0, 0), men=160, ammo=30)
+    after = _state(5, (0, 0), men=150, ammo=30)
+    assert evaluate(CountCheck(check="men", unit="a2.1.1", expect="dropped"), after, before)[0]
+    assert evaluate(CountCheck(check="ammo", unit="a2.1.1", expect="unchanged"), after, before)[0]
+    blank = _state(5, (0, 0), ammo=None)
+    assert not evaluate(CountCheck(check="ammo", unit="a2.1.1", expect="unchanged"), blank, before)[
+        0
+    ]
+
+
+def test_missing_unit_fails_the_check() -> None:
+    ok, detail = evaluate(
+        MovedCheck(check="moved", unit="a2.1.9", min_m=1), _state(1, (0, 0)), _state(1, (0, 0))
+    )
+    assert not ok
+    assert "not in the state file" in detail
+
+
+# -- decider ----------------------------------------------------------------
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _decider(steps: list[dict], clock: _Clock) -> tuple[ScenarioDecider, list[ScenarioProgress]]:
+    saved: list[ScenarioProgress] = []
+    scenario = Scenario.model_validate({"name": "t", "steps": steps})
+    decider = ScenarioDecider(
+        scenario,
+        lambda p: saved.append(p.model_copy(deep=True)),
+        lambda label: Path(f"{label}.png"),
+        clock=clock,
+    )
+    return decider, saved
+
+
+def test_one_order_per_tick_then_check_passes_later() -> None:
+    clock = _Clock()
+    decider, saved = _decider(
+        [
+            {"order": {"action": "move", "unit": 1, "x": 0, "z": -200}},
+            {"order": {"action": "release", "unit": 1}},
+            {"check": "moved", "unit": "a2.1.1", "min_m": 20, "within_s": 10},
+        ],
+        clock,
+    )
+    first = decider.decide(_state(1, (0, -366)), "")
+    assert [type(o) for o in first.orders] == [MoveIntent]
+    clock.now = 3
+    second = decider.decide(_state(2, (0, -360)), "")
+    assert [type(o) for o in second.orders] == [ReleaseIntent]
+    assert saved[-1].status == "running"  # moved 6 m so far, still inside within_s
+    clock.now = 6
+    decider.decide(_state(3, (0, -330)), "")
+    assert saved[-1].status == "passed"
+
+
+def test_check_fails_when_its_time_runs_out() -> None:
+    clock = _Clock()
+    decider, saved = _decider(
+        [{"check": "moved", "unit": "a2.1.1", "min_m": 20, "within_s": 5}], clock
+    )
+    decider.decide(_state(1, (0, 0)), "")
+    clock.now = 6
+    decider.decide(_state(3, (0, 1)), "")
+    assert saved[-1].status == "failed"
+    assert "moved 1.0 m" in saved[-1].message
+
+
+def test_wait_mark_and_screenshot() -> None:
+    clock = _Clock()
+    decider, saved = _decider(
+        [
+            {"wait": 5},
+            {"mark": "later"},
+            {"screenshot": "shot"},
+            {"check": "moved", "unit": "a2.1.1", "since": "later", "max_m": 1},
+        ],
+        clock,
+    )
+    decider.decide(_state(1, (0, 0)), "")
+    assert saved[-1].step == 0
+    clock.now = 6
+    decider.decide(_state(3, (50, 0)), "")
+    assert saved[-1].status == "passed"
+    assert saved[-1].results[2].detail == "shot.png"
+
+
+def test_unknown_mark_fails() -> None:
+    decider, saved = _decider(
+        [{"check": "moved", "unit": "a2.1.1", "since": "nope", "min_m": 1}], _Clock()
+    )
+    decider.decide(_state(1, (0, 0)), "")
+    assert saved[-1].status == "failed"
+
+
+def test_progress_round_trips_through_json() -> None:
+    progress = ScenarioProgress(name="t", status="passed", total=2)
+    assert ScenarioProgress.model_validate_json(progress.model_dump_json()) == progress
+    assert json.loads(progress.model_dump_json())["status"] == "passed"
