@@ -25,6 +25,101 @@ def test_writes_the_orders_file(tmp_path: Path, capsys: pytest.CaptureFixture[st
     assert f"Sent order {fields['seq']}: unit 1 -> (536.0, 363.0), running." in message
 
 
+def test_angle_and_width_are_written(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    main(
+        [
+            "--unit",
+            "3",
+            "--x",
+            "0",
+            "--z",
+            "-200",
+            "--angle",
+            "0",
+            "--width",
+            "80",
+            "--game-dir",
+            str(tmp_path),
+        ]
+    )
+    fields = _fields(tmp_path / "twllm_orders.txt")
+    assert fields["unit"] == "3"
+    assert fields["x"] == "0.0"
+    assert fields["z"] == "-200.0"
+    assert fields["run"] == "1"
+    assert fields["angle"] == "0.0"
+    assert fields["width"] == "80.0"
+    assert "action" not in fields
+    message = capsys.readouterr().out
+    assert (
+        f"Sent order {fields['seq']}: unit 3 -> (0.0, -200.0), running, "
+        "facing 0.0 deg, line 80.0 m."
+    ) in message
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--angle", "0"],
+        ["--width", "80"],
+    ],
+)
+def test_angle_or_width_alone_is_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["--unit", "3", "--x", "0", "--z", "-200", *extra, "--game-dir", str(tmp_path)])
+    assert caught.value.code == 2
+    assert "--angle and --width" in capsys.readouterr().err
+    assert not (tmp_path / "twllm_orders.txt").exists()
+
+
+@pytest.mark.parametrize("width", ["0", "-5"])
+def test_width_that_is_not_positive_is_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], width: str
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(
+            [
+                "--unit",
+                "3",
+                "--x",
+                "0",
+                "--z",
+                "-200",
+                "--angle",
+                "0",
+                "--width",
+                width,
+                "--game-dir",
+                str(tmp_path),
+            ]
+        )
+    assert caught.value.code == 2
+    assert "--width" in capsys.readouterr().err
+    assert not (tmp_path / "twllm_orders.txt").exists()
+
+
+def test_angle_with_halt_is_an_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(
+            [
+                "--unit",
+                "3",
+                "--halt",
+                "--angle",
+                "0",
+                "--width",
+                "80",
+                "--game-dir",
+                str(tmp_path),
+            ]
+        )
+    assert caught.value.code == 2
+    assert "only for a move" in capsys.readouterr().err
+    assert not (tmp_path / "twllm_orders.txt").exists()
+
+
 def test_walk_flag_writes_run_zero(tmp_path: Path) -> None:
     main(["--unit", "1", "--x", "283.5", "--z", "212.7", "--walk", "--game-dir", str(tmp_path)])
     fields = _fields(tmp_path / "twllm_orders.txt")

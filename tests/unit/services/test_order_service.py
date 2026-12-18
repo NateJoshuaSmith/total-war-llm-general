@@ -45,6 +45,15 @@ def test_repository_receives_the_arguments() -> None:
     assert repository.orders == [MoveOrder(seq=50, unit=2, x=-10.5, z=4.0, run=False)]
 
 
+def test_send_move_passes_angle_and_width() -> None:
+    repository = _Repository()
+    service = OrderService(repository, clock=lambda: 50)
+    service.send_move(3, 0.0, -200.0, True, angle=0.0, width=80.0)
+    assert repository.orders == [
+        MoveOrder(seq=50, unit=3, x=0.0, z=-200.0, run=True, angle=0.0, width=80.0)
+    ]
+
+
 def test_send_release_gives_an_increasing_seq() -> None:
     repository = _Repository()
     service = OrderService(repository, clock=lambda: 1000)

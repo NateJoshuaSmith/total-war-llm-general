@@ -35,6 +35,55 @@ def test_rejects_unit_zero() -> None:
         MoveOrder(seq=1, unit=0, x=0.0, z=0.0, run=False)
 
 
+def test_move_with_angle_and_width() -> None:
+    order = MoveOrder(seq=1, unit=3, x=0.0, z=-200.0, run=True, angle=0.0, width=80.0)
+    assert order.angle == 0.0
+    assert order.width == 80.0
+    turned = MoveOrder(seq=1, unit=3, x=0.0, z=-200.0, run=False, angle=-89.07, width=40.0)
+    assert turned.angle == pytest.approx(-89.07)
+
+
+def test_move_without_facing_leaves_both_unset() -> None:
+    order = MoveOrder(seq=1, unit=1, x=1.0, z=2.0, run=True)
+    assert order.angle is None
+    assert order.width is None
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"angle": 0.0},
+        {"width": 80.0},
+    ],
+)
+def test_move_rejects_angle_or_width_alone(extra: dict[str, float]) -> None:
+    with pytest.raises(ValidationError):
+        MoveOrder(seq=1, unit=1, x=0.0, z=0.0, run=True, **extra)
+
+
+@pytest.mark.parametrize("width", [0.0, -1.0])
+def test_move_rejects_width_that_is_not_positive(width: float) -> None:
+    with pytest.raises(ValidationError):
+        MoveOrder(seq=1, unit=1, x=0.0, z=0.0, run=True, angle=0.0, width=width)
+
+
+@pytest.mark.parametrize("field", ["angle", "width"])
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_move_rejects_non_finite_facing(field: str, bad: float) -> None:
+    values: dict[str, object] = {
+        "seq": 1,
+        "unit": 1,
+        "x": 0.0,
+        "z": 0.0,
+        "run": True,
+        "angle": 0.0,
+        "width": 80.0,
+    }
+    values[field] = bad
+    with pytest.raises(ValidationError):
+        MoveOrder(**values)
+
+
 @pytest.mark.parametrize("field", ["x", "z"])
 @pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
 def test_rejects_non_finite_coordinates(field: str, bad: float) -> None:
