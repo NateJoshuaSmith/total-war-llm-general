@@ -8,7 +8,7 @@ Full roadmap with diagrams (private link, Nathan's): https://claude.ai/artifact/
 
 ## Roles
 
-- **Nathan**: product owner. Runs the game and in-game tests on his Windows PC, makes product calls, merges PRs (Claude Code merged Phase 2's itself with his OK, see below).
+- **Nathan**: product owner. Runs the game and in-game tests on his Windows PC, makes product calls, merges PRs (Claude Code merges Phase 2 and Phase 3 PRs itself with his OK, see below).
 - **Cursor**: builder. Runs as the Cursor CLI (`C:\Users\Nathan\.grok\bin\agent.exe`), started by Claude Code in a Terminal panel tab, one issue at a time, in its own git worktree. It writes the code on a feature branch, runs the checks, commits, pushes, and opens the PR. Its workflow is in `.cursor/rules/workflow.mdc`.
 - **Claude Code (you)**: senior engineer and reviewer. You:
   - Turn roadmap phases into small GitHub issues with clear acceptance criteria. The issue is Cursor's whole brief, so write it as one.
@@ -21,16 +21,18 @@ Full roadmap with diagrams (private link, Nathan's): https://claude.ai/artifact/
 ## Architecture (one tick, every ~3 s)
 
 ```
-Lua battle script (in game)          Python (on Nathan's PC)              Claude API
-reads units on a repeating timer --> state file --> bridge builds report + playbook --> claude-haiku-5-5 / claude-sonnet-5-5
-UnitController executes orders  <--  orders file <-- validator drops bad orders  <--  orders JSON (plan + unit orders)
-                                                 \-> prompt viewer + log file (every prompt and reply)
+Lua battle script (in game)          Python bridge (on Nathan's PC)              Live Claude session (the general)
+reads units on a repeating timer --> state file --> bridge writes a decision request -->  `commander wait` prints report + playbook
+UnitController executes orders  <--  orders file <-- validator drops bad orders  <--  `commander send` (plan + unit orders, JSON)
+                                                 \-> decision log (every request and decision)
 ```
+
+- **No paid Claude API (Nathan, 2026-12-17).** The general is a live Claude session (Claude Code, like the one that builds this project), using the user's own Claude plan. It talks to the bridge through a small command-line tool and files, like everything else here. Never add a paid API client.
 
 - Lua and Python only talk through files. Either side can be swapped without touching the other.
 - Claude never sends free-form commands. It picks from a fixed order menu, and Python validates every order against a schema and the live unit list before Lua sees it.
-- Instant reflexes (e.g. form square when cavalry charges) run in Lua with no API call.
-- If a Claude call fails or times out, units keep their last orders or go to the game's AI planner. The battle must never stall or crash because of us.
+- Instant reflexes (e.g. form square when cavalry charges) run in Lua without waiting for the general.
+- If the general is slow or silent, units keep their last orders, and after a longer silence they go back to the game's AI. The battle must never stall or crash because of us.
 
 ## Battle scripting API (from CA's Battle Script Documentation)
 
@@ -88,7 +90,7 @@ Every order has a scenario in `eval/scenarios/` that passed 3 runs in a row: `mo
 
 - **One command runs a smoke test in the real game:** `.venv/Scripts/python -m tw_general.controllers.test_run --battle test1`. With Steam open and Napoleon closed, it deploys the battle, starts the bridge, sets the startup line, launches the game, clicks Start Battle, waits until the bridge's order moves our unit 1 at least 10 m, then kills the game, removes the startup line, and writes PASS/FAIL. It takes about 45 s, about 33 s of which is the game loading. It passed 4/4. Use it to check any change in the real game.
 - **Output:** `runs/<date-time>-<battle>/` (git-ignored): `summary.txt`, `result.json`, `lua_log.txt`, `bridge_log.txt`, `metrics.json`, `snapshots/`. Read `summary.txt` first, then the two logs side by side (both have full timestamps). Steps, timeouts and failure rules are in `docs/SPEC.md`, "Test loop".
-- **The bridge** (`controllers/bridge.py`, `services/bridge_service.py`) is the tick loop Phase 3 builds on. Its decider is a stand-in (`ScriptedDecider`, no API). Claude goes in as another decider with the same `decide(state, report) -> Decision` shape.
+- **The bridge** (`controllers/bridge.py`, `services/bridge_service.py`) is the tick loop Phase 3 builds on. Its decider is a stand-in (`ScriptedDecider`, no API). The live-session general goes in as another decider with the same `decide(state, report) -> Decision` shape.
 - **Start Battle needs a real click.** No script call ends deployment, and background UI clicks are refused (the game window only takes real mouse input). `clients/game_client.py` taps Alt, brings the `Napoleon`-class window to the front (not `D3DProxyWindow`), and clicks at (0.5, 0.178) of the client area. That position was measured at 1920x1080. The game takes the screen during a run.
 - **No packs in the loop.** RPFM on this PC has no `rpfm_cli`. Test battles are loose files, so `controllers/deploy.py` just copies them, backing up anything it replaces to `<game>\twllm_backups\`.
 - **Before each run,** an old `twllm_state.txt` is moved into the run folder. Otherwise the bridge would act on the last battle and write an order that Lua then treats as the deploy baseline and ignores.
@@ -106,27 +108,30 @@ We move on when the gate passes, not on a date.
 | 0 Bridge spike | Lua reads units, files go in and out | A Python file makes one unit move in battle |
 | 1 Read the battlefield | Full state every tick, parsed in Python | Report matches what's on screen |
 | 2 Remote control | Hand-written orders, no AI | Every order in the menu works |
-| 3 Claude takes command | Prompt loop, validator, prompt viewer | Claude finishes a full battle without a crash |
+| 3 Claude takes command | A live Claude session commands through files, validator, decision log | Claude finishes a full battle without a crash |
 | 4 Make it good | Playbook, Lua reflexes, test battles | Beats vanilla AI more often than it loses |
 | 5 Port to Empire | Same bridge, Empire's function names | Same test battles run in Empire |
 | 6 Ship it | Public repo, README, demo video | Anyone can install it from the README |
 
-**Current status:** Phase 0 gate passed (2026-10-31, #17). Phase 1 gate passed (2026-12-17, Nathan checked the report against the screen at tick 21 of test1). **Phase 2 gate passed (2026-12-17):** every order in the menu (move, release, halt, attack, fire at will, skirmish, melee, facing and width, special abilities) has an in-game scenario that passed 3 runs in a row. Claude Code ran Phase 2 unattended with Nathan's OK: it started each Cursor ticket, reviewed it, tested it in game and merged it. Open for Nathan: confirm the unlimber screenshot; line width isn't confirmed by eye. Next: Phase 3 (Claude takes command). The orders file can carry several orders in one tick (one `seq`, many `o=` lines; see Decisions made).
+**Current status:** Phase 0 gate passed (2026-10-31, #17). Phase 1 gate passed (2026-12-17, Nathan checked the report against the screen at tick 21 of test1). **Phase 2 gate passed (2026-12-17):** every order in the menu (move, release, halt, attack, fire at will, skirmish, melee, facing and width, special abilities) has an in-game scenario that passed 3 runs in a row. Claude Code ran Phase 2 unattended with Nathan's OK: it started each Cursor ticket, reviewed it, tested it in game and merged it. Open for Nathan: confirm the unlimber screenshot; line width isn't confirmed by eye. **Phase 3 started (2026-12-17):** decisions recorded (a live Claude session is the general, no paid API), issues #64-#71 written, #64 (several orders in one file, PR #72) merged.
 
 ## Decisions made
 
 - Napoleon first, Empire in Phase 5.
 - Python 3.12 outside the game, Lua inside. Files are the only interface.
-- `claude-haiku-5-5` for the fast loop, `claude-sonnet-5-5` for stronger tactics or a slower plan-setting layer. Haiku 5.5 rejects `temperature` and assistant prefill, so use structured outputs for orders. Keep prompts well under 100K tokens (Haiku's price jumps above that).
 - Prompt display has three modes on one hotkey: **Off**, **Plan only** (one-line plan via the in-game advisor window), **Full** (local web viewer). Every prompt and reply is always logged to a file, whatever the mode.
 - Tactics come from a short written playbook (`src/tw_general/prompts/playbook.md`) plus real unit stats from the game's data tables, improved from battle logs. No fine-tuning.
-- Several orders per tick (2026-12-17): one file, many lines. One `seq`, then up to 30 `o=` lines. A file with no `o=` lines is still one order. A bad `o=` line is skipped; the rest run. See `docs/SPEC.md`.
+
+## Phase 3 decisions (2026-12-17, details in `docs/DECISIONS.md`)
+
+- **Several orders per tick:** one orders file, one `seq` per batch, one `o=` line per order (`o=action=move;unit=3;x=60;z=0;run=1`). A file without `o=` lines is still one order in the old format.
+- **No paid API.** A live Claude session commands the army through the `commander` tool (wait for a request, send orders). Nathan is on Claude Pro, which has no API credits, and doesn't want API costs. Nothing in the plan calls the Claude API.
+- **Slow general.** A live session takes about 10-30 s per decision, so the bridge never blocks on it: units keep their last orders, and the battle slows down or pauses while the general thinks if Napoleon allows it (to be probed).
 
 ## Open decisions (ask Nathan)
 
-- Default display mode at battle start
-- Spending cap per battle during testing
-- Tick interval (start at 3 s, tune in Phase 3)
+- Display at battle start: proposed Plan only.
+- How long the general may stay silent before our units go back to the game's AI (proposed 60 s).
 
 ## Repo layout
 
@@ -135,9 +140,9 @@ The Python side is layered (n-tier). See `docs/DECISIONS.md` for why.
 ```
 src/tw_general/
   controllers/        Entry points, kept thin: bridge tick loop, viewer HTTP/websocket routes
-  services/           All logic: report builder, prompt builder, order validator, cost cap, tick orchestration
+  services/           All logic: report builder, prompt builder, order validator, decision requests, tick orchestration
   repositories/       File I/O: read state file, write orders file, write prompt/reply log
-  clients/            External APIs: Claude client
+  clients/            Outside processes: the game window, the bridge process
   models/             Pydantic models: battle state, unit, order, plan
   prompts/            playbook.md and prompt templates
   main.py             Wires the layers together and starts the loop
@@ -162,8 +167,8 @@ docs/DECISIONS.md     Architecture decisions, newest first
 - Services get their repositories and clients passed in (constructor arguments), so tests can hand them fakes. No DI framework.
 - Lua: keep the in-game side tiny. Wrap every tick in `pcall` so a script error never kills the battle. Log every tick with `battle:print`. Set `luacheck` to the game's Lua version once Phase 0 confirms it.
 - Never commit game files, `.pack` files, `.env`, or API keys.
+- No code calls the paid Claude API (see Phase 3 decisions).
 - One ticket per PR, small diffs. Branches: `feat/<issue>-short-name`, `fix/...`.
-- No test calls the real Claude API unless it's marked `live`.
 
 ## Review workflow
 
@@ -178,7 +183,7 @@ docs/DECISIONS.md     Architecture decisions, newest first
    ```
 4. Post the review with `gh pr review N --comment -b "..."`. Start the comment with a verdict line: **Approve**, **Approve with nits**, or **Changes requested**, and include the check results. Use `--comment` rather than `--approve`, since everything runs under Nathan's GitHub account and GitHub won't let an account approve its own PR.
 5. On **Changes requested**, start Cursor again in its worktree (`agent.exe --cwd <worktree> ...`) to fix it on the same branch, then review again. Also run the order's scenario in game (`test_run --scenario NAME`, 3 runs).
-6. Nathan merges once CI is green and the verdict is Approve (in Phase 2, Claude Code merged with his OK). Never merge on Changes requested.
+6. Nathan merges once CI is green and the verdict is Approve (in Phases 2 and 3, Claude Code merges with his OK, after the in-game test passes). Never merge on Changes requested.
 
 Your own doc changes (this file, `docs/`, `.cursor/rules/`): edit them, then give Nathan the git commands to branch, commit, and push. Nathan has given standing permission for you to open the PR once he has pushed.
 
@@ -188,12 +193,12 @@ Your own doc changes (this file, `docs/`, `.cursor/rules/`): edit them, then giv
 
 - Does it do what the issue asked, and only that?
 - Does it match `docs/SPEC.md` and the current phase gate?
-- Are there tests for new logic, and do they avoid live API calls?
-- Can a bad Claude reply, a missing file, or a slow call crash the game or stall the loop?
+- Are there tests for new logic, and do they run without the game or a live session?
+- Can a bad decision from the general, a missing file, or a slow general crash the game or stall the loop?
 - Are orders validated before they reach Lua?
 - Is the Lua side still minimal and wrapped in `pcall`?
 - Any secrets, game files, or `.pack` files in the diff?
-- Will the spending cap and logging still work?
+- Is every decision request and decision still logged?
 - Is anything clever that should be simple?
 
 ## Testing strategy
@@ -202,11 +207,11 @@ The game can't run in CI, so we test everything around it and record real game o
 
 | Layer | What it covers | Tool | In CI |
 | --- | --- | --- | --- |
-| Python unit | Order schema, state parser, report builder (flanks, distances), cost cap, display modes | pytest | Yes |
+| Python unit | Order schema, state parser, report builder (flanks, distances), order validator, commander requests, display modes | pytest | Yes |
 | Prompt snapshots | Prompt built from a fixture state matches the saved snapshot | pytest | Yes |
 | Bridge integration | A fake game writes recorded state files, the bridge runs with a mocked Claude client, the orders file is checked | pytest + temp dirs | Yes |
 | Lua | Lint, plus pure functions (serialization, order parsing) tested against a stubbed `battle` object | luacheck, busted | Yes |
-| Live Claude | Real API on recorded states; every reply must validate | pytest `-m live` | Manual workflow only |
+| Live general | A live session commands a full battle via `commander` | `test_run` + a Claude session | No |
 | In-game | Test battles on Nathan's PC, results logged in `eval/` | Manual checklist | No |
 
 From Phase 1 on, save real state files from battles into `tests/fixtures/`. That's how we test against the real game without the game.
@@ -216,7 +221,6 @@ From Phase 1 on, save real state files from battles into `tests/fixtures/`. That
 - **`ci.yml`**, on every PR and push to `main`, `ubuntu-latest`:
   - Python job: install deps, `ruff check`, `ruff format --check`, `pytest` with coverage
   - Lua job: set up Lua + LuaRocks, `luacheck game/`, `busted tests/lua`
-- **`eval.yml`**, manual trigger only (`workflow_dispatch`): runs `pytest -m live` with the `ANTHROPIC_API_KEY` repo secret and a hard spend cap.
 - **`release.yml`**, on tags `v*`: zip the Lua scripts and Python bridge and publish a GitHub Release. Build the `.pack` in CI if RPFM's command-line tool works headless; otherwise Nathan builds it locally and attaches it.
 - **Local deploy**: `scripts/deploy.ps1` copies the built pack into Napoleon's `data` folder. Never in CI.
 - **Branch protection on `main`**: require a PR and passing `ci.yml` checks. Don't require approvals, since it's a single GitHub account.
