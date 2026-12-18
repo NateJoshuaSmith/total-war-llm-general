@@ -89,6 +89,50 @@ def test_halt_and_release_together_are_an_error(
     assert not (tmp_path / "twllm_orders.txt").exists()
 
 
+def test_attack_writes_an_attack_order(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    main(["--unit", "2", "--attack", "4", "--game-dir", str(tmp_path)])
+    fields = _fields(tmp_path / "twllm_orders.txt")
+    assert int(fields["seq"]) > 0
+    assert fields["unit"] == "2"
+    assert fields["action"] == "attack"
+    assert fields["target"] == "4"
+    assert fields["run"] == "1"
+    assert "x" not in fields
+    assert "z" not in fields
+    message = capsys.readouterr().out
+    assert f"Sent order {fields['seq']}: unit 2 attacks enemy unit 4, running." in message
+
+
+def test_attack_walk_writes_run_zero(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    main(["--unit", "1", "--attack", "3", "--walk", "--game-dir", str(tmp_path)])
+    fields = _fields(tmp_path / "twllm_orders.txt")
+    assert fields["target"] == "3"
+    assert fields["run"] == "0"
+    assert "walking" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("extra", [["--x", "1"], ["--z", "1"], ["--x", "1", "--z", "2"]])
+def test_attack_with_coordinates_is_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["--unit", "1", "--attack", "3", *extra, "--game-dir", str(tmp_path)])
+    assert caught.value.code == 2
+    assert "--attack" in capsys.readouterr().err
+    assert not (tmp_path / "twllm_orders.txt").exists()
+
+
+@pytest.mark.parametrize("other", [["--halt"], ["--release"]])
+def test_attack_with_another_mode_is_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], other: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["--unit", "1", "--attack", "3", *other, "--game-dir", str(tmp_path)])
+    assert caught.value.code == 2
+    assert "not allowed" in capsys.readouterr().err
+    assert not (tmp_path / "twllm_orders.txt").exists()
+
+
 def test_missing_x_without_release_errors(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

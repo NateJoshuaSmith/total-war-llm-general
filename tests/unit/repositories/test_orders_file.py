@@ -4,15 +4,17 @@ from pathlib import Path
 import pytest
 
 import tw_general.repositories.orders_file as orders_file
-from tw_general.models.order import HaltOrder, MoveOrder, ReleaseOrder
+from tw_general.models.order import AttackOrder, HaltOrder, MoveOrder, ReleaseOrder
 from tw_general.repositories.orders_file import OrdersFileRepository
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "orders_example.txt"
 RELEASE_FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "orders_release_example.txt"
 HALT_FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "orders_halt_example.txt"
+ATTACK_FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "orders_attack_example.txt"
 EXAMPLE = MoveOrder(seq=1730400000000, unit=1, x=536.0, z=363.0, run=True)
 RELEASE = ReleaseOrder(seq=1793600000000, unit=1)
 HALT = HaltOrder(seq=1793700000000, unit=1)
+ATTACK = AttackOrder(seq=1793800000000, unit=2, target=4, run=True)
 
 
 def test_matches_fixture_bytes(tmp_path: Path) -> None:
@@ -26,6 +28,20 @@ def test_halt_matches_fixture_bytes(tmp_path: Path) -> None:
     destination = tmp_path / "twllm_orders.txt"
     OrdersFileRepository(destination).write(HALT)
     assert destination.read_bytes() == HALT_FIXTURE.read_bytes()
+    assert not Path(str(destination) + ".tmp").exists()
+
+
+def test_attack_matches_fixture_bytes(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write(ATTACK)
+    assert destination.read_bytes() == ATTACK_FIXTURE.read_bytes()
+    assert not Path(str(destination) + ".tmp").exists()
+
+
+def test_attack_walk_renders_run_zero(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write(AttackOrder(seq=2, unit=2, target=4, run=False))
+    assert destination.read_bytes() == b"seq=2\nunit=2\naction=attack\ntarget=4\nrun=0\nend\n"
     assert not Path(str(destination) + ".tmp").exists()
 
 

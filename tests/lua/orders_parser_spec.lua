@@ -206,8 +206,63 @@ describe("twllm_parse_orders", function()
     assert.is_nil(order.x)
   end)
 
-  it("rejects action=attack", function()
-    assert.are.equal("bad action", assert_rejected(insert_before_end(fixture, "action=attack")))
+  it("parses an attack order", function()
+    local order, reason = twllm_parse_orders(
+      "seq=9\nunit=2\naction=attack\ntarget=4\nrun=1\nend\n")
+    assert.is_nil(reason)
+    assert.are.equal("attack", order.action)
+    assert.are.equal("9", order.seq_text)
+    assert.are.equal(2, order.unit)
+    assert.are.equal(4, order.target)
+    assert.is_true(order.run)
+    assert.is_nil(order.x)
+    assert.is_nil(order.z)
+  end)
+
+  it("parses attack run=0 as a walk", function()
+    local order, reason = twllm_parse_orders(
+      "seq=9\nunit=2\naction=attack\ntarget=4\nrun=0\nend\n")
+    assert.is_nil(reason)
+    assert.is_false(order.run)
+  end)
+
+  it("rejects attack without a target", function()
+    assert.are.equal(
+      "missing target",
+      assert_rejected("seq=9\nunit=2\naction=attack\nrun=1\nend\n"))
+  end)
+
+  it("rejects attack without a run", function()
+    assert.are.equal(
+      "missing run",
+      assert_rejected("seq=9\nunit=2\naction=attack\ntarget=4\nend\n"))
+  end)
+
+  it("rejects attack target=0", function()
+    assert.are.equal(
+      "bad target",
+      assert_rejected("seq=9\nunit=2\naction=attack\ntarget=0\nrun=1\nend\n"))
+  end)
+
+  it("rejects attack target=2.5", function()
+    assert.are.equal(
+      "bad target",
+      assert_rejected("seq=9\nunit=2\naction=attack\ntarget=2.5\nrun=1\nend\n"))
+  end)
+
+  it("rejects attack run=2", function()
+    assert.are.equal(
+      "bad run",
+      assert_rejected("seq=9\nunit=2\naction=attack\ntarget=4\nrun=2\nend\n"))
+  end)
+
+  it("ignores coordinates on an attack order", function()
+    local order, reason = twllm_parse_orders(
+      "seq=9\nunit=2\naction=attack\ntarget=4\nrun=1\nx=abc\nz=nope\nend\n")
+    assert.is_nil(reason)
+    assert.are.equal("attack", order.action)
+    assert.are.equal(4, order.target)
+    assert.is_nil(order.x)
   end)
 
   it("still needs x, z and run when action is move", function()
@@ -307,6 +362,96 @@ describe("order dispatch", function()
     if not ok then error(err, 0) end
   end)
 
+  local function collection(items)
+    return {
+      count = function() return #items end,
+      item = function(_, index) return items[index] end,
+    }
+  end
+
+  local function with_player_units(player_units, fn)
+    local saved = _G.battle
+    _G.battle = {
+      alliances = function()
+        return collection({
+          {
+            armies = function()
+              return collection({
+                { units = function() return collection(player_units) end },
+              })
+            end,
+          },
+        })
+      end,
+    }
+    local ok, err = pcall(fn)
+    _G.battle = saved
+    if not ok then error(err, 0) end
+  end
+
+  local function standing(x, z)
+    return {
+      position = function()
+        return {
+          get_x = function() return x end,
+          get_z = function() return z end,
+        }
+      end,
+    }
+  end
+
+  it("attack calls attack_unit with the target unit and true, run", function()
+    local target_unit = standing(100, 200)
+    local attacker = standing(10, 20)
+    with_player_units({ {}, {}, target_unit }, function()
+      local function once(run)
+        twllm_test_clear_lines()
+        local seen = {}
+        local controller = {
+          attack_unit = function(_, unit, primary, run_flag)
+            seen.unit = unit
+            seen.primary = primary
+            seen.run = run_flag
+          end,
+        }
+        local attack = order("attack", 7)
+        attack.target = 3
+        attack.run = run
+        assert.is_true(twllm_perform_order(attack, attacker, controller))
+        assert.are.equal(target_unit, seen.unit)
+        assert.is_true(seen.primary)
+        assert.are.equal(run, seen.run)
+        local lines = twllm_test_lines()
+        local places = string.format(
+          "at (10.0, 20.0) -> target 3 at (100.0, 200.0) run=%s", tostring(run))
+        assert.is_truthy(lines[1]:find(places, 1, true))
+        assert.are.equal("order seq=7 applied", lines[#lines])
+      end
+      once(true)
+      once(false)
+    end)
+  end)
+
+  it("attack with a target past the end logs and does not call attack_unit", function()
+    with_player_units({ {}, {} }, function()
+      twllm_test_clear_lines()
+      local calls = 0
+      local controller = {
+        attack_unit = function()
+          calls = calls + 1
+        end,
+      }
+      local attack = order("attack", 8)
+      attack.target = 3
+      attack.run = true
+      assert.is_false(twllm_perform_order(attack, standing(1, 2), controller))
+      assert.are.equal(0, calls)
+      assert.are.same(
+        { "order seq=8 target 3 is out of range (2 units)" },
+        twllm_test_lines())
+    end)
+  end)
+
   it("release still calls release_control and logs the release line", function()
     twllm_test_clear_lines()
     local calls = {}
@@ -357,6 +502,7 @@ describe("order tick", function()
   local orders_text
   local state_writes
   local calls
+  local seen
   local saved_battle
 
   local function collection(items)
@@ -366,21 +512,34 @@ describe("order tick", function()
     }
   end
 
-  local function install()
+  local function install(opts)
+    opts = opts or {}
     twllm_test_reset()
     calls = {}
+    seen = {}
     state_writes = 0
     local controller = {
       add_units = function() calls[#calls + 1] = "add_units" end,
       take_control = function() calls[#calls + 1] = "take_control" end,
       halt = function() calls[#calls + 1] = "halt" end,
+      attack_unit = function(_, target, primary, run)
+        calls[#calls + 1] = "attack_unit"
+        seen.target = target
+        seen.primary = primary
+        seen.run = run
+      end,
     }
+    local enemy_units = opts.enemy_units or { {} }
+    local player_units = opts.player_units or {}
     local army = {
-      units = function() return collection({ {} }) end,
+      units = function() return collection(enemy_units) end,
       create_unit_controller = function() return controller end,
     }
     local enemy = { armies = function() return collection({ army }) end }
-    local player = { armies = function() return collection({}) end }
+    local player_army = {
+      units = function() return collection(player_units) end,
+    }
+    local player = { armies = function() return collection({ player_army }) end }
     saved_battle = battle
     _G.battle = {
       alliances = function() return collection({ player, enemy }) end,
@@ -417,6 +576,63 @@ describe("order tick", function()
   local function lines_text()
     return table.concat(twllm_test_lines(), "\n")
   end
+
+  it("attack takes control and calls attack_unit with the target", function()
+    local target = {
+      position = function()
+        return {
+          get_x = function() return 80 end,
+          get_z = function() return -20 end,
+        }
+      end,
+    }
+    local attacker = {
+      position = function()
+        return {
+          get_x = function() return 1.5 end,
+          get_z = function() return 2.5 end,
+        }
+      end,
+    }
+    orders_text = "seq=13\nunit=1\naction=attack\ntarget=1\nrun=0\nend\n"
+    install({ enemy_units = { attacker }, player_units = { target } })
+    local ok, err = pcall(function()
+      twllm_tick()
+      assert.are.same({ "add_units", "take_control", "attack_unit" }, calls)
+      assert.are.equal(target, seen.target)
+      assert.is_true(seen.primary)
+      assert.is_false(seen.run)
+      local text = lines_text()
+      assert.is_truthy(text:find("order seq=13 read: attack unit 1", 1, true))
+      assert.is_truthy(text:find("at (1.5, 2.5)", 1, true))
+      assert.is_truthy(text:find("target 1 at (80.0, -20.0)", 1, true))
+      assert.is_truthy(text:find("run=false", 1, true))
+      assert.is_truthy(text:find("order seq=13 applied", 1, true))
+      assert.is_nil(text:find("FAILED", 1, true))
+      assert.are.equal(1, state_writes)
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("attack with a target past the end does not take control or attack", function()
+    orders_text = "seq=14\nunit=1\naction=attack\ntarget=2\nrun=1\nend\n"
+    install({ player_units = { {} } })
+    local ok, err = pcall(function()
+      twllm_tick()
+      assert.are.same({}, calls)
+      local text = lines_text()
+      assert.is_truthy(text:find("order seq=14 read: attack unit 1", 1, true))
+      assert.is_truthy(text:find(
+        "order seq=14 target 2 is out of range (1 units)", 1, true))
+      assert.is_nil(text:find("applied", 1, true))
+      assert.is_nil(text:find("FAILED", 1, true))
+      assert.is_nil(text:find("took control", 1, true))
+      assert.are.equal(1, state_writes)
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
 
   it("halt calls halt() once, logs applied, and still writes state", function()
     orders_text = "seq=11\nunit=1\naction=halt\nend\n"

@@ -23,6 +23,12 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Stop the unit. Only --unit is needed.",
     )
+    mode.add_argument(
+        "--attack",
+        type=int,
+        metavar="TARGET",
+        help="Attack the enemy unit with this index. Add --walk to walk. The default is to run.",
+    )
     parser.add_argument(
         "--game-dir",
         default=None,
@@ -36,6 +42,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.halt and (args.x is not None or args.z is not None):
         parser.error("--halt cannot be combined with --x or --z")
+    if args.attack is not None and (args.x is not None or args.z is not None):
+        parser.error("--attack cannot be combined with --x or --z")
 
     game_dir = resolve_game_dir(args.game_dir)
     if not game_dir.is_dir():
@@ -48,13 +56,22 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Sent order {order.seq}: halted unit {order.unit}. Lua picks it up within 3 s.")
         return
 
+    if args.attack is not None:
+        order = service.send_attack(args.unit, args.attack, run=not args.walk)
+        pace = "running" if order.run else "walking"
+        print(
+            f"Sent order {order.seq}: unit {order.unit} attacks enemy unit {order.target}, "
+            f"{pace}. Lua picks it up within 3 s."
+        )
+        return
+
     if args.release:
         order = service.send_release(args.unit)
         print(f"Sent order {order.seq}: released unit {order.unit}. Lua picks it up within 3 s.")
         return
 
     if args.x is None or args.z is None:
-        parser.error("--x and --z are required unless --release or --halt is set")
+        parser.error("--x and --z are required unless --release, --halt or --attack is set")
 
     order = service.send_move(
         args.unit,

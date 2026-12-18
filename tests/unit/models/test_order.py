@@ -3,7 +3,7 @@ import math
 import pytest
 from pydantic import ValidationError
 
-from tw_general.models.order import HaltOrder, MoveOrder, ReleaseOrder
+from tw_general.models.order import AttackOrder, HaltOrder, MoveOrder, ReleaseOrder
 
 
 def test_valid_order() -> None:
@@ -60,3 +60,28 @@ def test_halt_order() -> None:
 def test_halt_rejects_unit_zero() -> None:
     with pytest.raises(ValidationError):
         HaltOrder(seq=1, unit=0)
+
+
+def test_attack_order() -> None:
+    order = AttackOrder(seq=1793800000000, unit=2, target=4, run=True)
+    assert order.seq == 1793800000000
+    assert order.unit == 2
+    assert order.target == 4
+    assert order.run is True
+    with pytest.raises(ValidationError):
+        order.target = 1
+
+
+def test_attack_rejects_target_zero() -> None:
+    with pytest.raises(ValidationError):
+        AttackOrder(seq=1, unit=1, target=0, run=True)
+
+
+def test_attack_rejects_fractional_target() -> None:
+    with pytest.raises(ValidationError):
+        AttackOrder(seq=1, unit=1, target=2.5, run=True)  # type: ignore[arg-type]
+
+
+def test_attack_rejects_unit_zero() -> None:
+    with pytest.raises(ValidationError):
+        AttackOrder(seq=1, unit=0, target=1, run=False)
