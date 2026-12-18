@@ -30,11 +30,16 @@ class BattleOutputRepository:
         name: str,
         xml_text: str,
         script_source: Path,
+        opponent: str,
     ) -> tuple[Path, Path]:
+        if opponent not in {"none", "ai"}:
+            raise ValueError(f"opponent must be none or ai, not {opponent!r}")
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
         xml_path = folder / f"{name}.xml"
         script_path = folder / f"{name}.battle_script"
         xml_path.write_text(xml_text, encoding="utf-8", newline="\n")
-        script_path.write_bytes(Path(script_source).read_bytes())
+        # The shared script reads this global. Deploy writes it; the source file does not.
+        header = f'TWLLM_OPPONENT = "{opponent}"\n'.encode("ascii")
+        script_path.write_bytes(header + Path(script_source).read_bytes())
         return xml_path, script_path

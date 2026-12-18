@@ -24,3 +24,10 @@ class ScriptedDecider:
                     note="scripted: move unit halfway to the map centre",
                 )
         return Decision(note=f"scripted: unit {self._unit} not in state")
+
+
+class VanillaDecider:
+    """The game's own AI fights our side. We never write an order, so we never take control."""
+
+    def decide(self, state: BattleState, report: str) -> Decision:
+        return Decision(note="vanilla: game AI has our side")

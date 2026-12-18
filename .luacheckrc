@@ -24,7 +24,10 @@ stds.napoleon = {
     "twllm_test_clear_lines",
     "twllm_test_reset",
     "twllm_test_square_settings",
+    "twllm_start_opponent",
+    "twllm_log_opponent_positions",
     "TWLLM_TEST",
+    "TWLLM_OPPONENT",
   },
   read_globals = {
     "_G",

@@ -16,6 +16,10 @@
 -- reflex_closing_m (0 to 50) is a test setting for how much closing counts.
 -- reflex_release_m (0 to 1000) is a test setting for how far cavalry must be
 -- before a square is left. Absent leaves that distance at 200.
+-- TWLLM_OPPONENT is set on the first line when this script is deployed.
+-- "ai" logs the player side's positions so a probe can see whether they moved.
+-- Anything else logs "opponent: off". Napoleon has no AI planner, so this
+-- script never creates one.
 -- TWLLM_TEST loads the parser and returns before the game, the log, or any
 -- other file is touched.
 -- Log lines start "YYYY-MM-DD HH:MM:SS"; the test runner lines them up with
@@ -1080,6 +1084,56 @@ local function apply_square_reflex()
   remember_positions(1, enemies)
 end
 
+-- "ai" is the only mode that logs positions. Deploy writes the global.
+local function opponent_on()
+  return TWLLM_OPPONENT == "ai"
+end
+
+local function format_unit_pos(index, unit)
+  local position = try(unit, "position")
+  if call_failed(position) or position == nil then
+    return tostring(index) .. "=(?,?)"
+  end
+  local x = try(position, "get_x")
+  local z = try(position, "get_z")
+  if call_failed(x) or call_failed(z) or finite_number(x) == nil or finite_number(z) == nil then
+    return tostring(index) .. "=(?,?)"
+  end
+  return string.format("%d=(%.1f,%.1f)", index, x, z)
+end
+
+-- One line, so a minute of the log shows whether the French moved.
+local function log_opponent_positions()
+  local units = player_army():units()
+  local count = units:count()
+  if type(count) ~= "number" then
+    log("opponent: positions unreadable")
+    return
+  end
+  local parts = {}
+  for index = 1, count do
+    parts[#parts + 1] = format_unit_pos(index, units:item(index))
+  end
+  log("opponent: positions " .. table.concat(parts, " "))
+end
+
+function twllm_start_opponent()
+  if not opponent_on() then
+    log("opponent: off")
+    return
+  end
+  log("opponent: ai")
+  -- The start line is the baseline. Later lines show whether they advanced.
+  log_opponent_positions()
+end
+
+-- First 20 ticks are about a minute (the timer is 3 s). Then once a minute.
+function twllm_log_opponent_positions()
+  if not opponent_on() then return end
+  if tick_count > 20 and tick_count % 20 ~= 0 then return end
+  log_opponent_positions()
+end
+
 function twllm_tick()
   tick_count = tick_count + 1
   reflex_lines = {}
@@ -1087,6 +1141,8 @@ function twllm_tick()
   if not ok_order then log_tick_error(err_order) end
   local ok_reflex, err_reflex = pcall(apply_square_reflex)
   if not ok_reflex then log_tick_error(err_reflex) end
+  local ok_opp, err_opp = pcall(twllm_log_opponent_positions)
+  if not ok_opp then log_tick_error(err_opp) end
   local ok_state, err_state = pcall(write_state)
   if not ok_state then log_tick_error(err_state) end
 end
@@ -1126,6 +1182,8 @@ function BattlePhaseChange(event)
   if name ~= "Deployed" then return end
   local ok_units, err_units = pcall(log_units_found)
   if not ok_units then log("units found ERR: " .. tostring(err_units)) end
+  local ok_opp, err_opp = pcall(twllm_start_opponent)
+  if not ok_opp then log("opponent ERR: " .. tostring(err_opp)) end
   local ok, err = pcall(note_baseline)
   if not ok then log("baseline ERR: " .. tostring(err)) end
   log("register_repeating_timer: " .. tostring(

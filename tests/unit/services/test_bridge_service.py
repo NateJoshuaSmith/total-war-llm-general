@@ -24,7 +24,7 @@ from tw_general.models.order import (
 )
 from tw_general.repositories.run_files import MetricsRepository, SnapshotRepository
 from tw_general.services.bridge_service import BridgeService
-from tw_general.services.deciders import ScriptedDecider
+from tw_general.services.deciders import ScriptedDecider, VanillaDecider
 from tw_general.services.order_service import OrderService
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
@@ -421,6 +421,21 @@ def test_decision_time_is_recorded() -> None:
     service, _ = _service(_States(STATE), _FixedDecider(Decision()), clock=lambda: next(times))
     service.tick()
     assert service.metrics.decision_ms == [250.0]
+    assert len(service.metrics.report_chars) == 1
+    assert service.metrics.report_chars[0] > 0
+
+
+def test_vanilla_decider_writes_no_orders() -> None:
+    from tw_general.services.state_parser import parse_state
+
+    decider = VanillaDecider()
+    service, orders = _service(_States(STATE), decider)
+    service.tick()
+    service.tick()
+    assert orders.orders == []
+    assert orders.batches == []
+    assert service.metrics.orders_sent == 0
+    assert decider.decide(parse_state(STATE), "report").orders == []
 
 
 def test_scripted_decider_orders_unit_halfway_once() -> None:

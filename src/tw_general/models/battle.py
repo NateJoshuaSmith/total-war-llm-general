@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
@@ -43,6 +45,9 @@ class BattleSide(BaseModel):
     faction: str = Field(min_length=1)
     zone: DeploymentZone
     facing: float = Field(allow_inf_nan=False)
+    # 0 or 1. Omit to keep that side's value from the battle that already works:
+    # 1 on the first side, 0 on the second.
+    aggression: Literal[0, 1] | None = None
     units: list[BattleUnit]
 
     @model_validator(mode="after")
@@ -53,13 +58,24 @@ class BattleSide(BaseModel):
 
 
 class Battle(BaseModel):
-    """Side 1 is the player (alliance 0). Side 2 is the army we command (alliance 1)."""
+    """Alliance 0 is the first side (the player) and alliance 1 is the second.
+
+    ``timeout_winner`` is the alliance that wins when time runs out. The default is 1.
+    Napoleon ignores ``<non_playable />`` for who plays, so a battle file cannot choose it.
+    The XML still writes that tag on alliance 1, matching the file that already works.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str = Field(min_length=1)
     map: str = Field(min_length=1)
     climate: str = Field(min_length=1)
+    # "ai" asks the script to log the player side's positions. "none" logs that
+    # logging is off. Napoleon has no AI planner, so this does not move anyone.
+    opponent: Literal["none", "ai"] = "none"
+    # Alliance that wins when the clock runs out. 1 is today's file: alliance 1
+    # wins by waiting, so the AI can hold. 0 gives the clock to the player side.
+    timeout_winner: Literal[0, 1] = 1
     sides: list[BattleSide]
 
     @field_validator("name")

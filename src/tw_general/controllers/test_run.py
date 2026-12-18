@@ -39,9 +39,10 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--decider",
-        choices=["scripted", "commander"],
+        choices=["scripted", "commander", "vanilla"],
         default="scripted",
-        help="scripted moves one unit by itself. commander reads a live session's decision file.",
+        help="scripted moves one unit by itself. commander reads a live session's decision file. "
+        "vanilla writes no orders, so the game AI fights our side (full battles only).",
     )
     parser.add_argument(
         "--commander-dir",
@@ -97,6 +98,8 @@ def _full_battle_lines(result: RunResult) -> list[str]:
         f"decisions handled: {_dash(result.decisions_handled)}, request to decision: "
         f"p50 {_dash(result.decision_seconds_p50)} s, max {_dash(result.decision_seconds_max)} s, "
         f"silence fallbacks: {_dash(result.silence_fallbacks)}",
+        "report chars: p50 "
+        f"{_count(result.report_chars_p50)}, max {_count(result.report_chars_max)}",
         f"orders rejected: {rejected}"
         + (f" ({reasons})" if reasons else "")
         + f", bridge tick errors: {result.bridge_errors}",
@@ -106,6 +109,16 @@ def _full_battle_lines(result: RunResult) -> list[str]:
 
 def _dash(value: object) -> str:
     return "-" if value is None else str(value)
+
+
+def _count(value: float | None) -> str:
+    """A character count. Whole numbers print without a decimal."""
+    if value is None:
+        return "-"
+    rounded = round(value)
+    if abs(value - rounded) < 1e-6:
+        return str(int(rounded))
+    return str(value)
 
 
 def _add_commander_stats(result: RunResult, logs: RunLogs) -> None:
@@ -129,6 +142,7 @@ def _metrics_row(result: RunResult, battle: str, decider: str) -> list[str]:
         f"{start.get('theirs', '-')} -> {end.get('theirs', '-')}",
         _dash(result.decisions_handled),
         f"{_dash(result.decision_seconds_p50)} / {_dash(result.decision_seconds_max)}",
+        f"{_count(result.report_chars_p50)} / {_count(result.report_chars_max)}",
         str(result.orders_sent),
         str(sum(result.rejections.values())),
         _dash(result.silence_fallbacks),
@@ -157,6 +171,9 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(2)
     if args.scenario and args.full_battle:
         print("Use either --scenario or --full-battle, not both.", file=sys.stderr)
+        raise SystemExit(2)
+    if args.decider == "vanilla" and not args.full_battle:
+        print("--decider vanilla is the full-battle baseline. Add --full-battle.", file=sys.stderr)
         raise SystemExit(2)
     scenario = None
     if args.scenario:

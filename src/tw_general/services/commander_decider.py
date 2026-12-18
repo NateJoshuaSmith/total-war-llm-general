@@ -57,6 +57,7 @@ class CommanderDecider:
         self._plan = ""
         self._last_result: dict[str, object] | None = None
         self._request_at: dict[int, float] = {}
+        self._report_chars: dict[int, int] = {}
         self._controlled: set[int] = set()
         self._silence_from: float | None = None
         self._battle_over = False
@@ -79,6 +80,7 @@ class CommanderDecider:
         if self._silence_from is None:
             self._silence_from = now
         self._request_at[state.tick] = now
+        self._report_chars[state.tick] = len(report)
         payload = {
             "request_id": state.tick,
             "written_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -230,8 +232,14 @@ class CommanderDecider:
                 "accepted": result["accepted"],
                 "rejected": rejected,
                 "seconds": seconds,
+                "report_chars": self._report_chars_for(request_id),
             }
         )
+
+    def _report_chars_for(self, request_id: int | None) -> int | None:
+        if request_id is None:
+            return None
+        return self._report_chars.get(request_id)
 
 
 def _note(plan: str, accepted: list[OrderIntent], rejected: list[dict[str, object]]) -> str:

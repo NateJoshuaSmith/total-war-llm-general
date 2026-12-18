@@ -11,11 +11,13 @@ from tw_general.repositories.battle_files import BattleOutputRepository, UnitCat
 _XSI = "http://www.w3.org/2001/XMLSchema-instance"
 
 
-# Cameras, weather, and victory conditions are copied from the battle that
-# worked in game. A later ticket can move them into the JSON.
+# Cameras, weather, and the kill-or-rout victory are copied from the battle
+# that worked in game. Who wins when time runs out comes from the battle file.
 @dataclass(frozen=True)
 class _AllianceDefaults:
     time_period: str | None
+    # Written on alliance 1 so the file matches the one that works in game.
+    # Napoleon ignores the tag for who plays: alliance 0 is always the player.
     non_playable: bool
     camera_start: tuple[int, int, int]
     camera_target: tuple[int, int, int]
@@ -24,6 +26,7 @@ class _AllianceDefaults:
     rout_y: str
 
 
+# Aggression here is what a side gets when its JSON leaves the field out.
 _ALLIANCES = (
     _AllianceDefaults("late", False, (0, 150, 650), (0, 30, 380), "1", "0.0", "-2000.0"),
     _AllianceDefaults(None, True, (0, 150, -650), (0, 30, -380), "0", "2000.0", "2000.0"),
@@ -135,7 +138,8 @@ def _add_alliance(
     _add_deployment(army, side)
     _add_camera(army, "camera_start_position", defaults.camera_start)
     _add_camera(army, "camera_target_position", defaults.camera_target)
-    _add(army, "campaign_ai_battle_hints", attrs={"aggression": defaults.aggression})
+    aggression = defaults.aggression if side.aggression is None else str(side.aggression)
+    _add(army, "campaign_ai_battle_hints", attrs={"aggression": aggression})
     for unit in side.units:
         _add_unit(army, unit, side, catalogue)
     victory = _add(alliance, "victory_condition")
@@ -149,7 +153,7 @@ def _add_description(root: ET.Element, battle: Battle) -> None:
     _add(description, "time_of_day", "midday")
     _add(description, "type", "land_normal")
     _add(description, "duration", "1800")
-    _add(description, "timeout_winning_alliance_index", "1")
+    _add(description, "timeout_winning_alliance_index", str(battle.timeout_winner))
 
 
 def _add_environment(root: ET.Element, battle: Battle) -> None:
@@ -192,4 +196,4 @@ class BattleService:
 
     def write(self, battle: Battle, script_source: Path, output_dir: Path) -> tuple[Path, Path]:
         xml_text = build_battle_xml(battle, self._catalogue.read())
-        return self._output.write(output_dir, battle.name, xml_text, script_source)
+        return self._output.write(output_dir, battle.name, xml_text, script_source, battle.opponent)

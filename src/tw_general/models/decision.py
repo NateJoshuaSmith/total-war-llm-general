@@ -127,6 +127,8 @@ class BridgeMetrics(BaseModel):
     states_read: int = 0
     decisions: int = 0
     decision_ms: list[float] = Field(default_factory=list)
+    # Characters in the request report, one number per decision.
+    report_chars: list[int] = Field(default_factory=list)
     orders_sent: int = 0
     invalid_orders: int = 0
     # How many orders the validator turned down, by reason kind (no_such_unit, dead, ...).

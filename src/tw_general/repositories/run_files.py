@@ -103,13 +103,17 @@ _FULL_BATTLES_COLUMNS = [
     "Men theirs (start -> end)",
     "Decisions",
     "Decision s p50 / max",
+    "Report chars p50 / max",
     "Orders sent",
     "Rejected",
     "Silence fallbacks",
     "Bridge errors",
 ]
 _FULL_BATTLES_HEADER = (
-    "\n## Full battles\n\nOne row per `test_run --full-battle`, added by the run itself.\n\n"
+    "\n## Full battles\n\n"
+    "One row per `test_run --full-battle`, added by the run itself. "
+    "Report chars is how long that decision's request was. "
+    "Decision s is how long the general took.\n\n"
     + "| "
     + " | ".join(_FULL_BATTLES_COLUMNS)
     + " |\n"

@@ -19,6 +19,8 @@ def _result() -> RunResult:
         decisions_handled=30,
         decision_seconds_p50=11.0,
         decision_seconds_max=28.0,
+        report_chars_p50=400,
+        report_chars_max=900,
         silence_fallbacks=0,
     )
 
@@ -28,6 +30,7 @@ def test_summary_has_the_full_battle_lines() -> None:
     assert "winner: ours (one side beaten), 12.5 min of battle" in text
     assert "men ours: 816 -> 600, theirs: 588 -> 120" in text
     assert "decisions handled: 30, request to decision: p50 11.0 s, max 28.0 s" in text
+    assert "report chars: p50 400, max 900" in text
     assert "orders rejected: 3 (dead 2, off_map 1), bridge tick errors: 0" in text
     assert text.splitlines()[-1].startswith("logs:")
 
@@ -40,4 +43,6 @@ def test_metrics_row() -> None:
     row = _metrics_row(_result(), "test1", "commander")
     assert row[:6] == ["2026-12-18", "test1", "commander", "PASS", "ours", "12.5"]
     assert row[6:8] == ["816 -> 600", "588 -> 120"]
-    assert row[11] == "3"
+    assert row[9] == "11.0 / 28.0"
+    assert row[10] == "400 / 900"
+    assert row[12] == "3"

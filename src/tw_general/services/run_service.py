@@ -359,6 +359,9 @@ class RunService:
             self.result.decision_ms_p50 = percentile(times, 0.5)
             self.result.decision_ms_p95 = percentile(times, 0.95)
             self.result.decision_ms_max = max(times) if times else None
+            chars = [float(n) for n in metrics.report_chars]
+            self.result.report_chars_p50 = percentile(chars, 0.5)
+            self.result.report_chars_max = max(chars) if chars else None
             self.result.orders_sent = metrics.orders_sent
             self.result.invalid_orders = metrics.invalid_orders
             total = metrics.orders_sent + metrics.invalid_orders

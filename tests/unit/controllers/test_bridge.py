@@ -158,6 +158,23 @@ def test_scripted_bridge_process_does_not_pass_commander_flags(
     process.stop()
 
 
+def test_vanilla_bridge_starts_without_orders(tmp_path: Path) -> None:
+    game = tmp_path / "game"
+    game.mkdir()
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "stop").write_text("stop\n", encoding="ascii")
+    bridge.main(["--run-dir", str(run), "--game-dir", str(game), "--decider", "vanilla"])
+    text = (run / "bridge_log.txt").read_text(encoding="utf-8")
+    assert "decider=vanilla" in text
+
+
+def test_vanilla_without_a_full_battle_is_refused() -> None:
+    with pytest.raises(SystemExit) as caught:
+        test_run.main(["--decider", "vanilla"])
+    assert caught.value.code == 2
+
+
 def test_parser_default_decider_is_scripted() -> None:
     args = bridge._parser().parse_args(["--run-dir", "runs/example"])
     assert args.decider == "scripted"

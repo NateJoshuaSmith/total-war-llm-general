@@ -34,6 +34,31 @@ def _battle(**overrides: object) -> dict[str, object]:
     return battle
 
 
+def test_timeout_winner_defaults_to_alliance_1() -> None:
+    battle = Battle.model_validate(_battle())
+    assert battle.timeout_winner == 1
+    assert [side.aggression for side in battle.sides] == [None, None]
+
+
+@pytest.mark.parametrize("winner", [2, -1])
+def test_rejects_a_timeout_winner_that_is_not_an_alliance(winner: int) -> None:
+    with pytest.raises(ValidationError) as caught:
+        Battle.model_validate(_battle(timeout_winner=winner))
+    assert "timeout_winner" in str(caught.value)
+
+
+def test_rejects_ai_alliances() -> None:
+    with pytest.raises(ValidationError) as caught:
+        Battle.model_validate(_battle(ai_alliances=[0, 1]))
+    assert "ai_alliances" in str(caught.value)
+
+
+def test_rejects_an_aggression_other_than_0_or_1() -> None:
+    with pytest.raises(ValidationError) as caught:
+        Battle.model_validate(_battle(sides=[_side(aggression=2), _side()]))
+    assert "aggression" in str(caught.value)
+
+
 def test_rejects_a_name_that_leaves_the_battle_folder() -> None:
     with pytest.raises(ValidationError) as caught:
         Battle.model_validate(_battle(name="../../escape"))

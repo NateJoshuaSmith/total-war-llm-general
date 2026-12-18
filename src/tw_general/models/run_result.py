@@ -48,4 +48,7 @@ class RunResult(BaseModel):
     decisions_handled: int | None = None
     decision_seconds_p50: float | None = None
     decision_seconds_max: float | None = None
+    # Length of the request report, one sample per decision (p50 and max).
+    report_chars_p50: float | None = None
+    report_chars_max: float | None = None
     silence_fallbacks: int | None = None
