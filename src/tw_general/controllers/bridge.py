@@ -21,7 +21,7 @@ from tw_general.repositories.state_file import StateFileRepository
 from tw_general.repositories.unit_abilities import UnitAbilitiesRepository, packaged_unit_abilities
 from tw_general.services.bridge_service import BridgeService, Decider
 from tw_general.services.commander_decider import CommanderDecider
-from tw_general.services.deciders import ScriptedDecider
+from tw_general.services.deciders import ScriptedDecider, VanillaDecider
 from tw_general.services.order_service import OrderService
 from tw_general.services.order_validator import OrderValidator
 from tw_general.services.scenario_decider import ScenarioDecider
@@ -46,8 +46,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--run-dir", required=True, help="Folder for the log, metrics, snapshots.")
     parser.add_argument(
         "--decider",
-        choices=["scripted", "scenario", "commander"],
+        choices=["scripted", "scenario", "commander", "vanilla"],
         default="scripted",
+        help="scripted moves one unit. commander reads a live session. "
+        "vanilla writes nothing, so the game AI keeps our side.",
     )
     parser.add_argument(
         "--scenario", help="Scenario name in eval/scenarios/ (with --decider scenario)."
@@ -166,6 +168,8 @@ def _make_decider(
         decider.prepare()
         log.info("commander folder: %s", folder)
         return decider
+    if args.decider == "vanilla":
+        return VanillaDecider()
     return ScriptedDecider(our_alliance=args.our_alliance)
 
 

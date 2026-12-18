@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
@@ -60,6 +62,8 @@ class Battle(BaseModel):
     name: str = Field(min_length=1)
     map: str = Field(min_length=1)
     climate: str = Field(min_length=1)
+    # "ai" hands the player side to the game's planner. "none" leaves them standing.
+    opponent: Literal["none", "ai"] = "none"
     sides: list[BattleSide]
 
     @field_validator("name")

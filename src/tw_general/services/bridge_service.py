@@ -119,6 +119,7 @@ class BridgeService:
             our_alliance=self._our_alliance,
             abilities=self._abilities,
         )
+        self.metrics.report_chars.append(len(report))
         self._log.info("decision requested (report %d chars)", len(report))
         started = self._clock()
         decision = self._decider.decide(state, report)

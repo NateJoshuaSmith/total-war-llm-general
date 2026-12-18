@@ -238,18 +238,38 @@ A failing `perform_special_ability` (a unit with no square, or the call throws) 
 
 If a side's unit count is not a finite number, the reflex skips that tick instead of stopping the battle. It logs `reflex: skipped, unit count unreadable` once per battle. The next tick logs `reflex: unit count readable again` when the count is a number, or `reflex: unit count still unreadable` when it is not. Positions are not updated on a skipped tick. The state file is still written.
 
-`eval/scenarios/cavalry_square.json` runs this on test1. Austrian grenadiers (unit 6, they can form square) run to about 110 m south of the French dragoons, face them and turn fire at will on. The French cavalry does not charge on its own. Once the grenadiers have closed 500 m, the scenario waits up to 3 minutes for a charge. That wait is optional: if the dragoons do not charge, the run continues. It then writes `reflex_closing_m=0` with no move, so the square forms where the unit stands. It points the camera at the grenadiers, waits 3 s, and takes a screenshot. A unit in square ignores a move that arrives on the same tick. It writes `reflex_release_m=50` and `reflex_closing_m=15` in one file: the dragoons at about 112 m count as gone, and after the quiet ticks the reflex leaves square. Closing is 15 and nobody is moving, so the square does not form again. The camera returns to the grenadiers, waits 3 s, and a screenshot follows. It writes `reflex_release_m=200` and does not wait for another square. Forming square again after the cooldown is covered by the Lua tests. Then unit 6 walks 150 m south with `reflex_closing_m` set back to 15 on that same order, and must move at least 30 m within 60 s. That checks that a later move takes it out of square. The run needs `--total-seconds 900`.
+`eval/scenarios/cavalry_square.json` runs this on test1. Austrian grenadiers (unit 6, they can form square) run to about 110 m south of the French dragoons, face them and turn fire at will on. test1 asks the planner to attack, so the dragoons may move. Once the grenadiers have closed 500 m, the scenario waits up to 3 minutes for a charge. That wait is optional: if the dragoons do not charge, the run continues. It then writes `reflex_closing_m=0` with no move, so the square forms where the unit stands. It points the camera at the grenadiers, waits 3 s, and takes a screenshot. A unit in square ignores a move that arrives on the same tick. It writes `reflex_release_m=50` and `reflex_closing_m=15` in one file: the dragoons at about 112 m count as gone, and after the quiet ticks the reflex leaves square. Closing is 15 and nobody is moving, so the square does not form again. The camera returns to the grenadiers, waits 3 s, and a screenshot follows. It writes `reflex_release_m=200` and does not wait for another square. Forming square again after the cooldown is covered by the Lua tests. Then unit 6 walks 150 m south with `reflex_closing_m` set back to 15 on that same order, and must move at least 30 m within 60 s. That checks that a later move takes it out of square. The run needs `--total-seconds 900`.
 
 ## Battles we generate
 
 The game's own Custom Battle menu can't run our script, so we make our own battles.
 
-- A battle is described in `eval/battles/<name>.json`: map preset, climate, and per side the faction, deployment zone, and units (type key and position). Python turns it into a battle XML.
-- Output goes to `<game>\data\twllm_battles\<name>\`: `<name>.xml`, plus `<name>.battle_script`, a copy of `game/napoleon/lodi_battle.battle_script`. The XML's `<battle_script>` is `<name>`. Loose files there load with no pack edit.
+- A battle is described in `eval/battles/<name>.json`: map preset, climate, `"opponent"` (`"ai"` or `"none"`, and `"none"` when the field is left out), and per side the faction, deployment zone, and units (type key and position). Python turns it into a battle XML. The four gate battles are test1, test2, test3 and test4. What each one is for, and how wins are counted, is in `eval/gate.md`.
+- Output goes to `<game>\data\twllm_battles\<name>\`: `<name>.xml`, plus `<name>.battle_script`, a copy of `game/napoleon/lodi_battle.battle_script`. The copy's first line is `TWLLM_OPPONENT = "ai"` or `"none"`. The XML's `<battle_script>` is `<name>`. Loose files there load with no pack edit.
 - Alliance `id="0"` is the player (French), `id="1"` has `<non_playable />` and is ours. In Lua that's `alliances():item(2)`, the same as Lodi.
 - XML `<position x y>` maps to game x/z. The game nudges units at deploy, so the state file, not the XML, is the truth.
 - To play one, `user.script.txt` gets the line `game_startup_mode battle data/twllm_battles/<name>/<name>.xml;`. That file is UTF-16 LE with BOM and CRLF line endings. Every other line in it is kept, and a backup is made before the first change. Removing the line puts the game back to its normal menu.
 - Reference output: `tests/fixtures/battles/test1.xml`, the file that worked in game on 2026-11-01 (script renamed from `twllm_test` to `test1`).
+
+### Active opponent
+
+When the deployed script's first line says `TWLLM_OPPONENT = "ai"`, the `Deployed` phase hands the player alliance (the French, alliance 1) to the game's AI planner. The calls are the ones in CA's battle-script docs: `alliance:create_ai_unit_planner()`, then `add_units` once per unit, then `attack_unit` on the first living unit of our army. `defend_position` would hold them on their start line, so it is not used. `"none"`, or a script with no setting, logs `opponent: off` and leaves the French as they were.
+
+A planner call that fails is logged and skipped. The battle keeps going. The lines to read in `lua_log.txt`:
+
+```
+opponent: ai
+opponent: planner created
+opponent: added 6 units
+opponent: attack unit 1=(0.0,-450.0)
+opponent: positions 1=(0.0,450.0) 2=(250.0,380.0)
+opponent: planner FAILED: ...
+opponent: attack FAILED: ...
+```
+
+`opponent: positions` is written at deploy, then on every tick for about a minute (20 ticks of the 3 s timer), then once a minute. Compare the first of those lines with the one about a minute later. If a French coordinate has moved more than a few metres, they advanced. The same coordinates, with no `FAILED` line, means the planner ran and they stood still. A `FAILED` line means that call does not work in Napoleon.
+
+Our side is not given to this planner. `vanilla` leaves it to the game's own AI. `scripted` and `commander` still take control when they send an order.
 
 ## Phase 0: bridge (done, 2026-10-31)
 
@@ -296,8 +316,9 @@ The report stays small, aiming for under 2,000 tokens for a 40-unit battle, beca
 Commands (run from the repo with the venv's Python):
 
 - `python -m tw_general.controllers.deploy --battle test1`: writes the battle XML and `game/napoleon/lodi_battle.battle_script` into `<game>\data\twllm_battles\test1\`. Before overwriting a file the first time, it copies it to `<game>\twllm_backups\<same path>`.
-- `python -m tw_general.controllers.bridge --run-dir <folder>`: the bridge loop. Every 0.5 s it reads `twllm_state.txt`; on a new state it saves a snapshot, builds the report, asks the decider, checks each order against the live battle (see Order validation), and writes every order that passes in one file. One order keeps the single-order format; several are `o=` lines under one `seq`. `--display plan` (the default) writes the decision's plan into that file; `--display off` leaves it out. It stops when `<folder>\stop` exists. Deciders: `scripted` (the default; moves our unit 1 halfway to the map centre once), `scenario` (with `--scenario`), or `commander` (a live session through files; see Commander). `--battle test1` (the default) is the battle file the commander uses to map units to types (see Unit abilities). The scenario decider does not apply that table. No decider calls an API.
-- `python -m tw_general.controllers.test_run --battle test1`: the smoke test. It refuses to start if Napoleon is already running. `--decider commander` uses the commander decider instead of `scripted`.
+- `python -m tw_general.controllers.bridge --run-dir <folder>`: the bridge loop. Every 0.5 s it reads `twllm_state.txt`; on a new state it saves a snapshot, builds the report, asks the decider, checks each order against the live battle (see Order validation), and writes every order that passes in one file. One order keeps the single-order format; several are `o=` lines under one `seq`. `--display plan` (the default) writes the decision's plan into that file; `--display off` leaves it out. It stops when `<folder>\stop` exists. Deciders: `scripted` (the default; moves our unit 1 halfway to the map centre once), `scenario` (with `--scenario`), `commander` (a live session through files; see Commander), or `vanilla` (writes no orders, so the game's AI keeps our side). `--battle test1` (the default) is the battle file the commander uses to map units to types (see Unit abilities). The scenario decider does not apply that table. No decider calls an API.
+- `python -m tw_general.controllers.test_run --battle test1`: the smoke test. It refuses to start if Napoleon is already running. `--decider commander` uses the commander decider instead of `scripted`. `--decider vanilla` is only for a full battle.
+- `python -m tw_general.controllers.gate_report`: prints wins, losses and draws from the full-battle table. See `eval/gate.md`.
 - `python -m tw_general.controllers.commander`: the live session's tool (`wait`, `send`, `menu`, `playbook`, `status`). See Commander.
 
 ### Smoke test steps
@@ -308,7 +329,7 @@ It fails fast when Napoleon.exe or the bridge exits, a Lua line contains `tick E
 
 ### Full battles (#70)
 
-`test_run --full-battle [--decider scripted|commander] [--max-minutes 25]` plays the battle to the end instead of stopping when one order has moved a unit. Steps are the same up to `state_written`; then it reads the state file every second and stops when:
+`test_run --full-battle [--decider scripted|commander|vanilla] [--max-minutes 25]` plays the battle to the end instead of stopping when one order has moved a unit. `vanilla` is refused without `--full-battle`. Steps are the same up to `state_written`; then it reads the state file every second and stops when:
 
 - **one side is beaten**: every unit of one alliance is routing, shattered or has 0 men (the same check the commander decider uses), step `battle_over`; or
 - **the game ends the battle**: the Lua log shows `phase: VictoryCountdown` or `phase: Complete` (CA's names for the phases after the fighting, logged by our phase handler; not yet seen in Napoleon), step `battle_over`; or
@@ -316,7 +337,7 @@ It fails fast when Napoleon.exe or the bridge exits, a Lua line contains `tick E
 
 All three are a pass. It still fails on the smoke test's rules (game or bridge exits, a `tick ERR` line, 60 s of Lua silence), but a single order that `FAILED` in game does not fail a full battle, and bridge tick errors are counted (`bridge_errors`), not fatal. The overall limit becomes the battle limit plus 6 minutes for loading. With `--decider commander`, it prints the commander folder so a session can start `commander wait`.
 
-`result.json` and `summary.txt` add: `winner` (`ours`, `theirs`, `none`), `end_reason`, `minutes_played`, men alive on each side at the first and last state, the battle phases seen, orders rejected by reason, bridge tick errors, and for the commander: decisions handled, request-to-decision seconds (p50, max) from `decisions.jsonl`, and how often the silence fallback fired (`general silent` lines in the bridge log). Each full battle appends one row to the "Full battles" table in `eval/metrics.md`.
+`result.json` and `summary.txt` add: `winner` (`ours`, `theirs`, `none`), `end_reason`, `minutes_played`, men alive on each side at the first and last state, the battle phases seen, orders rejected by reason, bridge tick errors, report length in characters (p50 and max, one sample per decision, from the bridge), and for the commander: decisions handled, request-to-decision seconds (p50, max) from `decisions.jsonl`, and how often the silence fallback fired (`general silent` lines in the bridge log). Each full battle appends one row to the "Full battles" table in `eval/metrics.md`, including report chars (p50 / max) and decision seconds (p50 / max). How those rows become the gate count is in `eval/gate.md`.
 
 ### Run folder
 
@@ -408,4 +429,4 @@ Orders go through the same checks as every other order (see Order validation). `
 
 If no decision has been accepted for `--silence-s` real seconds (default 60), measured from the first request and then from the last accepted decision, the bridge sends `release` once for each unit it has ordered since that unit was last released, and logs `general silent: N units handed to the game AI`. A camera order does not count, because it does not take control. The next accepted decision takes the units back. This does not run after the battle is over.
 
-`runs/<run>/decisions.jsonl` has one JSON line per request (`id`, `tick`, `report_size` in characters) and one per decision, whatever happened to it (`id`, `plan`, `accepted`, `rejected` with reasons, `seconds` from when that request was written to when the decision was handled).
+`runs/<run>/decisions.jsonl` has one JSON line per request (`id`, `tick`, `report_size` in characters) and one per decision, whatever happened to it (`id`, `plan`, `accepted`, `rejected` with reasons, `seconds` from when that request was written to when the decision was handled, and `report_chars`, the same request's length).

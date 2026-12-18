@@ -140,6 +140,7 @@ def test_a_valid_decision_is_sent_and_recorded(tmp_path: Path) -> None:
     assert lines[1]["id"] == 1
     assert lines[1]["plan"] == "Hold the ridge"
     assert lines[1]["seconds"] == 2.5
+    assert lines[1]["report_chars"] == len("the report")
     assert lines[1]["accepted"][0]["unit"] == 1
     assert lines[1]["rejected"] == []
     assert lines[2]["kind"] == "request" and lines[2]["id"] == 2

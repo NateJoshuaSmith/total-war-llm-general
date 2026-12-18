@@ -4,7 +4,11 @@ from pathlib import Path
 import pytest
 
 from tw_general.models.battle import Battle
-from tw_general.repositories.battle_files import BattleRepository, UnitCatalogueRepository
+from tw_general.repositories.battle_files import (
+    BattleOutputRepository,
+    BattleRepository,
+    UnitCatalogueRepository,
+)
 from tw_general.services.battle_service import UnknownUnitTypeError, build_battle_xml
 
 _REPO = Path(__file__).resolve().parents[3]
@@ -53,3 +57,22 @@ def test_unknown_unit_type_names_the_type() -> None:
         build_battle_xml(battle, {})
     assert str(caught.value) == "Unknown unit type: Not_A_Real_Unit"
     assert caught.value.unit_type == "Not_A_Real_Unit"
+    assert battle.opponent == "none"
+
+
+def test_deployed_script_names_the_opponent(tmp_path: Path) -> None:
+    source = tmp_path / "script.lua"
+    source.write_text("-- body\n", encoding="utf-8")
+    _, script = BattleOutputRepository().write(
+        tmp_path / "out", "test2", "<battle/>\n", source, "ai"
+    )
+    text = script.read_text(encoding="utf-8")
+    assert text.startswith('TWLLM_OPPONENT = "ai"\n')
+    assert text.endswith("-- body\n")
+
+
+def test_deployed_script_rejects_an_unknown_opponent(tmp_path: Path) -> None:
+    source = tmp_path / "script.lua"
+    source.write_text("-- body\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="opponent must be none or ai"):
+        BattleOutputRepository().write(tmp_path / "out", "test2", "<battle/>\n", source, "both")

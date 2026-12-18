@@ -1,5 +1,6 @@
 {
   "name": "test1",
+  "opponent": "ai",
   "map": "BattleTerrain/presets/nap_mp_grassy_flatlands/",
   "climate": "lc_eu_central_humid",
   "sides": [

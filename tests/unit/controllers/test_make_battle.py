@@ -18,14 +18,14 @@ def _signature(element: ET.Element) -> tuple[object, ...]:
     return (element.tag, attributes, text, children)
 
 
-def test_writes_xml_and_a_byte_copy_of_the_script(
+def test_writes_xml_and_a_script_that_names_the_opponent(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     main(["--battle", "test1", "--game-dir", str(tmp_path)])
     folder = tmp_path / "data" / "twllm_battles" / "test1"
     xml_path = folder / "test1.xml"
     script_path = folder / "test1.battle_script"
-    assert script_path.read_bytes() == _SCRIPT.read_bytes()
+    assert script_path.read_bytes() == b'TWLLM_OPPONENT = "ai"\n' + _SCRIPT.read_bytes()
     written = xml_path.read_text(encoding="utf-8")
     expected = _FIXTURE.read_text(encoding="utf-8")
     assert _signature(ET.fromstring(written)) == _signature(ET.fromstring(expected))
