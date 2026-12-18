@@ -497,6 +497,8 @@ def _cavalry_steps() -> list[dict]:
     description = payload["description"]
     assert "does not charge on its own" in description
     assert "ignores a move that arrives on the same tick" in description
+    assert "points the camera" in description
+    assert "set back to 15" in description
     return payload["steps"]
 
 
@@ -532,22 +534,31 @@ def test_cavalry_square_scenario_forms_in_place_then_walks_south() -> None:
     assert "optional" in saved[-1].results[-2].detail
     clock.now = 390
     formed = decider.decide(_field(5, near, reflexes=square), "")
-    assert formed.orders == []
+    assert formed.orders == [CameraIntent(unit=6)]
     assert formed.reflex_closing_m is None
-    assert formed.reflex_release_m == 50
+    assert formed.reflex_release_m is None
+    clock.now = 393
+    shot = decider.decide(_field(6, near), "")
+    assert shot.orders == []
+    assert shot.reflex_release_m == 50
     assert saved[-1].results[-2].kind == "screenshot"
     clock.now = 400
-    left = decider.decide(_field(6, near, reflexes=unsquare), "")
-    assert left.orders == []
-    assert left.reflex_release_m == 200
+    left = decider.decide(_field(7, near, reflexes=unsquare), "")
+    assert left.orders == [CameraIntent(unit=6)]
+    assert left.reflex_release_m is None
+    clock.now = 403
+    clear = decider.decide(_field(8, near), "")
+    assert clear.orders == []
+    assert clear.reflex_release_m == 200
     assert saved[-1].results[-2].kind == "screenshot"
     clock.now = 410
-    again = decider.decide(_field(7, near, reflexes=square), "")
+    again = decider.decide(_field(9, near, reflexes=square), "")
     assert again.reflex_release_m is None
+    assert again.reflex_closing_m == 15
     assert again.orders == [MoveIntent(unit=6, x=250.0, z=136.0, run=False)]
     assert saved[-1].status == "running"
     clock.now = 470
-    decider.decide(_field(8, (250.0, 136.0)), "")
+    decider.decide(_field(10, (250.0, 136.0)), "")
     assert saved[-1].status == "passed"
 
 
