@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from tw_general.models.battle_state import BattleState, Unit
+from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit
 from tw_general.models.decision import (
     AttackIntent,
     CameraIntent,
@@ -408,6 +408,37 @@ def test_battle_speed_scenario_compares_half_speed_then_restores_it() -> None:
     assert paces[0].baseline_from == "full_start"
     assert paces[1].record is True
     assert paces[1].from_mark == "restored_start"
+
+
+def test_cavalry_square_scenario_waits_until_square_and_then_leaves() -> None:
+    clock = _Clock()
+    steps = json.loads((SCENARIOS / "cavalry_square.json").read_text(encoding="utf-8"))["steps"]
+    decider, saved = _decider(steps, clock)
+    first = decider.decide(_state(1, (120.0, -360.0)), "")
+    assert first.orders == [MoveIntent(unit=6, x=250.0, z=620.0, run=True)]
+    clock.now = 30
+    decider.decide(_state(2, (200.0, 0.0)), "")
+    assert saved[-1].status == "running"
+    clock.now = 60
+    decider.decide(
+        BattleState(
+            tick=3,
+            units=[Unit(alliance=2, army=1, index=6, x=220.0, z=300.0, men=160)],
+            reflexes=[Reflex(unit=6, action=ReflexKind.square)],
+        ),
+        "",
+    )
+    assert saved[-1].status == "running"
+    clock.now = 90
+    decider.decide(
+        BattleState(
+            tick=4,
+            units=[Unit(alliance=2, army=1, index=6, x=250.0, z=620.0, men=160)],
+            reflexes=[Reflex(unit=6, action=ReflexKind.unsquare)],
+        ),
+        "",
+    )
+    assert saved[-1].status == "passed"
 
 
 def test_progress_round_trips_through_json() -> None:

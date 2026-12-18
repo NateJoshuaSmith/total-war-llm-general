@@ -14,6 +14,7 @@ from tw_general.models.scenario import (
     OrderStep,
     PaceCheck,
     PlanStep,
+    ReflexCheck,
     Scenario,
     ScenarioProgress,
     ScreenshotStep,
@@ -21,7 +22,7 @@ from tw_general.models.scenario import (
     StepResult,
     WaitStep,
 )
-from tw_general.services.scenario_checks import MarkBook, evaluate, evaluate_pace
+from tw_general.services.scenario_checks import MarkBook, evaluate, evaluate_pace, evaluate_reflex
 
 
 class ScenarioDecider:
@@ -118,6 +119,17 @@ class ScenarioDecider:
                     self._done(step.check, True, detail)
                     continue
                 self._fail(step.check, detail)
+                return orders, speed, plan
+            elif isinstance(step, ReflexCheck):
+                ok, detail = evaluate_reflex(step, state)
+                if ok:
+                    self._check_started = None
+                    self._done(step.check, True, detail)
+                    continue
+                if self._check_started is None:
+                    self._check_started = now
+                if now - self._check_started >= step.within_s:
+                    self._fail(step.check, detail)
                 return orders, speed, plan
             else:
                 assert isinstance(step, MovedCheck | CloserCheck | CountCheck | FacingCheck)

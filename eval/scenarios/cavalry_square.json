@@ -1,0 +1,10 @@
+{
+  "name": "cavalry_square",
+  "battle": "test1",
+  "description": "Austrian grenadiers (unit 6, they can form square) run past the French dragoons to a point north of them. When the dragoons are within 120 m and have closed at least 15 m since the last tick, the script forms square on its own. The log line is 'reflex: unit 6 square (cav a1.1.2 at N m, closing M m)'. The same move ends more than 200 m from every French cavalry unit, and after two quiet ticks the script logs 'reflex: unit 6 leaves square'. Run with --total-seconds 900.",
+  "steps": [
+    {"order": {"action": "move", "unit": 6, "x": 250, "z": 620, "run": true}},
+    {"check": "reflex", "unit": "a2.1.6", "action": "square", "within_s": 300},
+    {"check": "reflex", "unit": "a2.1.6", "action": "unsquare", "within_s": 300}
+  ]
+}

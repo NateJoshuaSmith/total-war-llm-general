@@ -659,6 +659,37 @@ describe("twllm_parse_orders", function()
         "seq=1\n" .. case.text .. "\no=action=halt;unit=1\nend\n"))
     end)
   end
+
+  it("leaves reflex_square nil when the line is absent", function()
+    local batch, reason = twllm_parse_orders(fixture)
+    assert.is_nil(reason)
+    assert.is_nil(batch.reflex_square)
+  end)
+
+  it("accepts a reflex_square-only file", function()
+    local batch, reason = twllm_parse_orders("seq=8\nreflex_square=0\nend\n")
+    assert.is_nil(reason)
+    assert.is_false(batch.reflex_square)
+    assert.are.equal(0, #batch.orders)
+    assert.are.equal("8", batch.seq_text)
+  end)
+
+  it("parses reflex_square next to an order", function()
+    local batch, reason = twllm_parse_orders(
+      "seq=9\nreflex_square=1\nunit=3\naction=halt\nend\n")
+    assert.is_nil(reason)
+    assert.is_true(batch.reflex_square)
+    assert.are.equal(1, #batch.orders)
+    assert.are.equal("halt", batch.orders[1].action)
+    assert.are.equal(3, batch.orders[1].unit)
+  end)
+
+  it("rejects a bad reflex_square and does not keep the order", function()
+    assert.are.equal("bad reflex_square", assert_rejected(
+      "seq=1\nreflex_square=2\nunit=1\naction=halt\nend\n"))
+    assert.are.equal("missing reflex_square", assert_rejected(
+      "seq=1\nreflex_square=\nend\n"))
+  end)
 end)
 
 describe("order dispatch", function()

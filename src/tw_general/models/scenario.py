@@ -122,6 +122,24 @@ class FacingCheck(_Check):
     tolerance: float = Field(default=15.0, gt=0, le=90)
 
 
+class ReflexCheck(_Step):
+    """The cavalry-square reflex formed or left square for this unit on this tick.
+
+    The state file carries the line only on the tick it happens, same as the Lua log.
+    """
+
+    check: Literal["reflex"]
+    unit: str
+    action: Literal["square", "unsquare"]
+    within_s: float = Field(default=0.0, ge=0)
+
+    @field_validator("unit")
+    @classmethod
+    def _unit_id(cls, value: str) -> str:
+        parse_unit_id(value)
+        return value
+
+
 class PaceCheck(BaseModel):
     """Metres per real second for one unit between two marks.
 
@@ -182,7 +200,8 @@ Step = Annotated[
     | Annotated[CloserCheck, Tag("closer")]
     | Annotated[CountCheck, Tag("count")]
     | Annotated[FacingCheck, Tag("facing")]
-    | Annotated[PaceCheck, Tag("pace")],
+    | Annotated[PaceCheck, Tag("pace")]
+    | Annotated[ReflexCheck, Tag("reflex")],
     Discriminator(_step_kind),
 ]
 

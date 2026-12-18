@@ -20,7 +20,7 @@ These come from Phase 0 testing in Napoleon (see `CLAUDE.md`, "Phase 0 findings"
 | --- | --- | --- | --- |
 | `twllm_orders.txt` | Python | Lua | Whenever an order is sent |
 | `twllm_state.txt` | Lua | Python (Phase 1) | Every tick (3 s) |
-| `twllm_bridge_log.txt` | Lua | People, `test_run` | Load, phase changes, units found, every state write, every order read / applied / FAILED, errors |
+| `twllm_bridge_log.txt` | Lua | People, `test_run` | Load, phase changes, units found, every state write, every order read / applied / FAILED, every cavalry-square reflex, errors |
 
 All three are plain ASCII text, one `key=value` per line, and **last line `end`**. Python writes `\n` line endings; files Lua writes come out as `\r\n` (Windows text mode), so every reader accepts both. A reader treats a file without the `end` line as half-written and tries again next tick.
 
@@ -40,8 +40,9 @@ All three are plain ASCII text, one `key=value` per line, and **last line `end`*
 | `width` | Line width in metres for a `move` | Optional. Both or neither. Finite and greater than 0. Order validation also requires 10 to 400 m |
 | `speed` | Battle speed for this new `seq` | Optional. Finite number from 0.1 to 1 inclusive. 1 is normal speed. There is no pause. Top-level only, not on an `o=` line. See "Battle speed" |
 | `plan` | One line of the general's plan, logged by Lua | Optional. Printable ASCII, at most 120 characters, everything after the first `=`. Top-level only. See "The plan" |
+| `reflex_square` | Cavalry-square reflex on (`1`) or off (`0`) | Optional. Top-level only. Only the text `0` or `1`. Absent leaves the reflex as it is. Default on. See "Cavalry square reflex" |
 
-Unknown keys are ignored. `speed=` is not an unknown key. Python writes the file atomically (`.tmp` then rename, retrying if Windows has it locked). For the three mode orders, Lua calls `controller:fire_at_will(on)`, `controller:skirmish(on)` or `controller:melee(on)` with a boolean, and logs `order seq=... unit N fire_at_will=true` (and the same shape for skirmish and melee).
+Unknown keys are ignored. `speed=` and `reflex_square=` are not unknown keys. Python writes the file atomically (`.tmp` then rename, retrying if Windows has it locked). For the three mode orders, Lua calls `controller:fire_at_will(on)`, `controller:skirmish(on)` or `controller:melee(on)` with a boolean, and logs `order seq=... unit N fire_at_will=true` (and the same shape for skirmish and melee).
 
 A `move` with both `angle` and `width` calls `controller:goto_location_angle_width(target, angle, width, run)`. A `move` with neither calls `goto_location(target, run)`, and Python leaves the two keys out of the file.
 
@@ -51,7 +52,7 @@ A `move` with both `angle` and `width` calls `controller:goto_location_angle_wid
 
 ### Several orders in one file
 
-A file with no `o=` lines, no `speed=` line and no `plan=` line is one order, in the format above. `send_order` and a scenario `order` step still write that. A file with `speed=` and no order is the speed-only file in "Battle speed". A file with `plan=` and no order is the plan-only file in "The plan".
+A file with no `o=` lines, no `speed=` line, no `plan=` line and no `reflex_square=` line is one order, in the format above. `send_order` and a scenario `order` step still write that. A file with `speed=` and no order is the speed-only file in "Battle speed". A file with `plan=` and no order is the plan-only file in "The plan". A file with `reflex_square=` and no order only switches the cavalry-square reflex.
 
 A file with `o=` lines is one batch. One `seq` for the whole file, then up to 30 `o=` lines, then `end`. Each `o=` line is one order: the same keys as above, joined with `;`. `seq` is not repeated on the line. `action` may be left out and means `move`. Numbers are written the same way as in a single order (`60.0`, not `60`).
 
@@ -67,7 +68,7 @@ A bad `o=` line does not reject the file. Lua skips it, logs `order seq=<seq>/<n
 
 `last_seq` in the state file is the batch `seq`. The deploy baseline uses that same `seq` and does not act on the file.
 
-A file with `o=` lines and also a single-order key at the top (`unit`, `action`, `x`, `z`, `run`, `target`, `on`, `name`, `angle`, `width`) is rejected: `orders rejected: mixed formats`. More than 30 `o=` lines is rejected: `orders rejected: too many orders`. Unknown top-level keys are ignored. `speed=` and `plan=` are not unknown keys. `speed=` and `plan=` may sit next to one order, next to `o=` lines, or on their own. The file must still fit in 4096 bytes.
+A file with `o=` lines and also a single-order key at the top (`unit`, `action`, `x`, `z`, `run`, `target`, `on`, `name`, `angle`, `width`) is rejected: `orders rejected: mixed formats`. More than 30 `o=` lines is rejected: `orders rejected: too many orders`. Unknown top-level keys are ignored. `speed=`, `plan=` and `reflex_square=` are not unknown keys. `speed=`, `plan=` and `reflex_square=` may sit next to one order, next to `o=` lines, or on their own. `reflex_square` on an `o=` line is not the switch. The file must still fit in 4096 bytes.
 
 Python writes a batch with the same temp-file rename as one order. One valid order is still written in the single-order format. Two or more go out as `o=` lines under one `seq`. When a speed is set, `speed=` is the line after `seq`. When a plan is set, `plan=` is the next line.
 
@@ -144,6 +145,50 @@ end
 - `tick`: ticks since deploy.
 - `last_seq`: the last order ID Lua handled (text, exactly as Python wrote it), or empty.
 - One `u=` line per unit: `alliance,army,index,x,z,men_alive,initial_men,bearing,type,routing,shattered,ammo`. x, z and bearing are to 0.1 m. A field that can't be read is empty, so the columns stay put. New fields go **on the end** of the line so old readers keep working.
+- `reflex=<unit>,<square|unsquare>` on the tick the cavalry-square reflex forms or leaves square. `unit` is our army's index. Several lines are allowed. A bad `reflex=` line is skipped and counted, the same as a bad `u=` line. See "Cavalry square reflex".
+
+## Cavalry square reflex
+
+Infantry forms square without waiting for the general. Each tick applies orders, then this reflex, then writes the state file. Reflex lines in that file are the actions from this tick. The whole reflex is in its own `pcall`. One unit's failure does not stop the others, and it does not stop the state write.
+
+Settings are plain Lua locals at the top of the battle script:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `square_trigger_m` | 120 | Enemy cavalry at or inside this distance can trigger square |
+| `charge_closing_m` | 15 | That cavalry must also be at least this many metres closer than last tick |
+| `square_release_m` | 200 | Leave square only after no enemy cavalry has been inside this distance |
+| `square_release_ticks` | 2 | How many ticks in a row that has to be true |
+| `square_cooldown_ticks` | 3 | After leaving square, that unit does not leave again until this many ticks have passed |
+
+Our side is alliance 2, army 1. The enemy is alliance 1, army 1. A unit of ours is checked when it is infantry, alive (`men` > 0), not routing and not shattered. An enemy cavalry unit triggers square when it is alive, not routing, at or inside `square_trigger_m`, and the straight-line gap has shrunk by at least `charge_closing_m` since the previous tick. Our infantry walking toward cavalry that is standing still counts: closing is the change in the gap, not only the cavalry's own move. The first tick has no previous positions, so it never forms square. At exactly 120 m and exactly 15 m of closing, it does. Among several cavalry that qualify, the log names the one that closed the most, then the nearest, then the lowest index.
+
+Forming square calls `perform_special_ability("square_formation")` on a controller for that unit. If this reflex or an earlier order already took control, that same controller is reused, so a later order from the general still finds it. The first time, it creates one the same way an order does (`create_unit_controller`, `add_units`, `take_control`).
+
+`square_formation` is a toggle. The script remembers which units **it** put in square and toggles only those, once, to leave. Leaving happens when no alive enemy cavalry (routing included) has been within `square_release_m` for `square_release_ticks` ticks in a row. A cavalry unit at exactly 200 m is still inside, so the quiet count resets. A cavalry unit whose position cannot be read also resets it. After a leave, that unit cannot leave again until `square_cooldown_ticks` ticks have passed, so a short gap in the cavalry does not flicker the formation. The first leave of the battle is not delayed by the cooldown.
+
+If the general orders `square_formation` for a unit, the reflex leaves that unit alone for the rest of the battle, including a unit it had already put in square. A `move`, `attack` or `halt` for a unit that is in a reflex square cancels the reflex for that unit for the rest of the battle: the script stops tracking it and does not toggle square again. The order is still applied. Release, camera and the mode toggles do not cancel it.
+
+`reflex_square=0` on a new `seq` turns the reflex off until `reflex_square=1`. The default is on. While it is off the script still remembers positions and who is in a reflex square, and it does not form or leave. An empty value is `orders rejected: missing reflex_square`. Anything other than `0` or `1` is `orders rejected: bad reflex_square`, and the orders in that file do not run. The same `seq` is not applied again. A file with only `seq`, `reflex_square` and `end` is valid:
+
+```
+seq=1793507896191
+reflex_square=0
+end
+```
+
+Every action is logged:
+
+```
+reflex: unit 3 square (cav a1.1.2 at 84 m, closing 22 m)
+reflex: unit 3 leaves square
+```
+
+Distances in the log are whole metres. The state file gets `reflex=3,square` or `reflex=3,unsquare` on that tick. The report shows `unit 3 formed square (reflex)` or `unit 3 left square (reflex)` on the tick it happened, and omits the line when nothing happened.
+
+A failing `perform_special_ability` (a unit with no square, or the call throws) is logged once, `reflex: unit 3 square FAILED: <error>`, and that unit is skipped from then on. The battle keeps going.
+
+`eval/scenarios/cavalry_square.json` runs this on test1. Austrian grenadiers (unit 6, they can form square) run to a point north of the French dragoons. The check waits for `reflex=6,square`, then for `reflex=6,unsquare` once that move has carried them more than 200 m from every French cavalry unit. The run needs `--total-seconds 900`.
 
 ## Battles we generate
 
@@ -267,6 +312,7 @@ Steps run in order. An `order` step is one order per bridge tick (about 3 s), st
 | `{"check": "men" or "ammo", "unit", "since", "expect": "dropped" or "unchanged", "within_s"?}` | Compares with the mark. `ammo` compares rounds per living man (a volley costs one each); "dropped" means at least 0.1 rounds per man (ranks fire in turn, so 30 s of firing costs 0.2-0.4), so men dying with their rounds doesn't count as firing. |
 | `{"check": "pace", "unit", "from", "to", "max_ratio", "baseline_from", "baseline_to"}` | Metres per real second between two marks. The pace from `from` to `to` must be at most `max_ratio` times the pace from `baseline_from` to `baseline_to` (0.7 means the later leg is at most 70% of the earlier one). Real seconds are the bridge clock at the two marks, not battle ticks. |
 | `{"check": "pace", "unit", "from", "to", "record": true}` | Same pace, and the check passes either way. The detail gives the pace and says whether the unit stopped. 3 m or less over the interval counts as stopped, because a standing unit shuffles a few metres. |
+| `{"check": "reflex", "unit", "action": "square" or "unsquare", "within_s"?}` | This tick's state file has `reflex=<index>,<action>` for that unit. `unit` is one of ours (`a2.1.N`). The line is only present on the tick it happens, same as the Lua log. |
 
 A pace check runs once. A missing mark, a unit missing from either state, or no time between the marks fails it. A baseline pace of 0 fails a `max_ratio` check.
 

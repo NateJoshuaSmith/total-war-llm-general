@@ -11,6 +11,8 @@
 -- "plan: <text>". It may be the only line besides seq and end. The advisor
 -- is not used: our own words there crash the game.
 -- Every tick rewrites twllm_state.txt.
+-- After orders, infantry forms square on its own when enemy cavalry closes,
+-- and leaves square once that cavalry has gone. reflex_square=0 turns it off.
 -- TWLLM_TEST loads the parser and returns before the game, the log, or any
 -- other file is touched.
 -- Log lines start "YYYY-MM-DD HH:MM:SS"; the test runner lines them up with
@@ -26,6 +28,25 @@ local last_seq_text, tick_count, last_reason, last_tick_error = nil, 0, nil, nil
 local last_plan_text = nil
 local shattered_logged = false
 local controllers = {}
+
+-- Cavalry square reflex. Distances are metres. Closing is how much nearer
+-- the cavalry got since the previous tick (our infantry walking toward it counts).
+-- square_formation is a toggle, so only a unit this reflex put in square is
+-- toggled back out. reflex_square=0 in the orders file turns the reflex off.
+local square_trigger_m = 120
+local charge_closing_m = 15
+local square_release_m = 200
+local square_release_ticks = 2
+local square_cooldown_ticks = 3
+local reflex_enabled = true
+local in_reflex_square = {}
+local general_square = {}
+local reflex_cancelled = {}
+local square_failed = {}
+local quiet_ticks = {}
+local leave_not_before = {}
+local last_pos = {}
+local reflex_lines = {}
 
 local test_lines = {}
 
@@ -60,6 +81,28 @@ function twllm_test_reset()
   shattered_logged = false
   controllers = {}
   test_lines = {}
+  square_trigger_m = 120
+  charge_closing_m = 15
+  square_release_m = 200
+  square_release_ticks = 2
+  square_cooldown_ticks = 3
+  reflex_enabled = true
+  in_reflex_square = {}
+  general_square = {}
+  reflex_cancelled = {}
+  square_failed = {}
+  quiet_ticks = {}
+  leave_not_before = {}
+  last_pos = {}
+  reflex_lines = {}
+end
+
+function twllm_test_square_settings(settings)
+  if settings.trigger_m ~= nil then square_trigger_m = settings.trigger_m end
+  if settings.closing_m ~= nil then charge_closing_m = settings.closing_m end
+  if settings.release_m ~= nil then square_release_m = settings.release_m end
+  if settings.release_ticks ~= nil then square_release_ticks = settings.release_ticks end
+  if settings.cooldown_ticks ~= nil then square_cooldown_ticks = settings.cooldown_ticks end
 end
 
 local function try(obj, method, ...)
@@ -225,7 +268,7 @@ end
 
 -- The old callers read unit, x, run and the rest on the return value.
 -- Those fields sit on the batch as well as on orders[1].
-local function single_batch(order, speed, speed_text, plan)
+local function single_batch(order, speed, speed_text, plan, reflex_square)
   return {
     seq = order.seq,
     seq_text = order.seq_text,
@@ -234,6 +277,7 @@ local function single_batch(order, speed, speed_text, plan)
     speed = speed,
     speed_text = speed_text,
     plan = plan,
+    reflex_square = reflex_square,
     unit = order.unit,
     action = order.action,
     x = order.x,
@@ -264,7 +308,17 @@ local function plan_text(raw)
   return raw
 end
 
-local function speed_only_batch(values, speed, speed_text, plan)
+-- Absent is "leave the reflex as it is". Only the text 0 or 1. Top-level only.
+local function parse_reflex_value(raw)
+  if raw == nil then return nil, nil end
+  local text = trim(raw)
+  if text == "" then return nil, "missing reflex_square" end
+  if text == "0" then return false, nil end
+  if text == "1" then return true, nil end
+  return nil, "bad reflex_square"
+end
+
+local function empty_batch(values, speed, speed_text, plan, reflex_square)
   if values.seq == nil then return nil, "missing seq" end
   local seq = finite_number(values.seq)
   if seq == nil or seq % 1 ~= 0 or seq < 1 then return nil, "bad seq" end
@@ -276,25 +330,19 @@ local function speed_only_batch(values, speed, speed_text, plan)
     speed = speed,
     speed_text = speed_text,
     plan = plan,
+    reflex_square = reflex_square,
   }
 end
 
-local function plan_only_batch(values, plan)
-  if values.seq == nil then return nil, "missing seq" end
-  local seq = finite_number(values.seq)
-  if seq == nil or seq % 1 ~= 0 or seq < 1 then return nil, "bad seq" end
-  return {
-    seq = seq,
-    seq_text = trim(values.seq),
-    orders = {},
-    skipped = {},
-    speed = nil,
-    speed_text = nil,
-    plan = plan,
-  }
+local function speed_only_batch(values, speed, speed_text, plan, reflex_square)
+  return empty_batch(values, speed, speed_text, plan, reflex_square)
 end
 
-local function parse_batch(values, payloads, speed, speed_text, plan)
+local function plan_only_batch(values, plan, reflex_square)
+  return empty_batch(values, nil, nil, plan, reflex_square)
+end
+
+local function parse_batch(values, payloads, speed, speed_text, plan, reflex_square)
   if values.seq == nil then return nil, "missing seq" end
   local seq = finite_number(values.seq)
   if seq == nil or seq % 1 ~= 0 or seq < 1 then return nil, "bad seq" end
@@ -325,6 +373,7 @@ local function parse_batch(values, payloads, speed, speed_text, plan)
     speed = speed,
     speed_text = speed_text,
     plan = plan,
+    reflex_square = reflex_square,
   }
 end
 
@@ -354,26 +403,33 @@ function twllm_parse_orders(text)
   local speed_text = nil
   if values.speed ~= nil then speed_text = trim(values.speed) end
   local plan = plan_text(values.plan)
+  local reflex_square, reflex_reason = parse_reflex_value(values.reflex_square)
+  if reflex_reason ~= nil then return nil, reflex_reason end
 
   if #payloads > 0 then
     if saw_order_key then return nil, "mixed formats" end
     if #payloads > MAX_ORDERS then return nil, "too many orders" end
-    return parse_batch(values, payloads, speed, speed_text, plan)
+    return parse_batch(values, payloads, speed, speed_text, plan, reflex_square)
   end
 
   -- seq and speed, with no order keys. A plan on the same file is kept.
   if not saw_order_key and speed ~= nil then
-    return speed_only_batch(values, speed, speed_text, plan)
+    return speed_only_batch(values, speed, speed_text, plan, reflex_square)
   end
 
   -- seq and plan, with no orders: log the plan and nothing else.
   if not saw_order_key and plan ~= nil then
-    return plan_only_batch(values, plan)
+    return plan_only_batch(values, plan, reflex_square)
+  end
+
+  -- seq and reflex_square, with no orders: turn the reflex on or off.
+  if not saw_order_key and reflex_square ~= nil then
+    return empty_batch(values, nil, nil, nil, reflex_square)
   end
 
   local order, reason = parse_order_values(values)
   if order == nil then return nil, reason end
-  return single_batch(order, speed, speed_text, plan)
+  return single_batch(order, speed, speed_text, plan, reflex_square)
 end
 
 local function call_failed(value)
@@ -473,6 +529,9 @@ local function write_state()
         unit_count = unit_count + 1
       end
     end
+  end
+  for i = 1, #reflex_lines do
+    parts[#parts + 1] = reflex_lines[i]
   end
   parts[#parts + 1] = "end"
   local handle = io.open(STATE_PATH, "w")
@@ -619,6 +678,19 @@ function twllm_perform_order(order, unit, controller)
   return finish_unless_skipped(order, ok, err)
 end
 
+-- Reuse the controller a previous order or the square reflex already took.
+-- A later order for this unit finds the same one and does not take control again.
+local function command_unit(index, unit)
+  local controller = controllers[index]
+  if controller ~= nil then return controller end
+  controller = enemy_army():create_unit_controller()
+  controller:add_units(unit)
+  controller:take_control()
+  controllers[index] = controller
+  log("took control of unit " .. index)
+  return controller
+end
+
 -- Range check, take control, handler, then the applied or FAILED line.
 -- Its own pcall, so one order failing does not stop the next.
 local function apply_one(order)
@@ -645,16 +717,23 @@ local function apply_one(order)
     return
   end
 
+  -- The general's own square is his for the rest of the battle. A move, attack
+  -- or halt while we have them in a reflex square drops our tracking: the order wins.
+  if order.action == "ability" and order.name == "square_formation" then
+    general_square[order.unit] = true
+    in_reflex_square[order.unit] = nil
+  elseif in_reflex_square[order.unit]
+      and (order.action == "move" or order.action == "attack" or order.action == "halt") then
+    in_reflex_square[order.unit] = nil
+    reflex_cancelled[order.unit] = true
+  end
+
   local ok, err = pcall(function()
     local unit = nil
     if order.action ~= "release" then
       unit = units:item(order.unit)
-      if controller == nil and order.action ~= "camera" then
-        controller = enemy_army():create_unit_controller()
-        controller:add_units(unit)
-        controller:take_control()
-        controllers[order.unit] = controller
-        log("took control of unit " .. order.unit)
+      if order.action ~= "camera" then
+        controller = command_unit(order.unit, unit)
       end
     end
     return order_handlers[order.action](order, unit, controller)
@@ -690,6 +769,14 @@ local function apply_speed(batch)
   end
 end
 
+local function apply_reflex_flag(batch)
+  if batch.reflex_square == nil then return end
+  reflex_enabled = batch.reflex_square
+  local flag = "0"
+  if reflex_enabled then flag = "1" end
+  log("reflex square=" .. flag)
+end
+
 local function apply_order()
   local text = read_orders()
   if text == nil then return end
@@ -706,6 +793,7 @@ local function apply_order()
   last_seq_text = batch.seq_text
   apply_speed(batch)
   apply_plan(batch)
+  apply_reflex_flag(batch)
   for _, skipped in ipairs(batch.skipped) do
     log("order seq=" .. batch.seq_text .. "/" .. skipped.n
       .. " rejected: " .. tostring(skipped.reason))
@@ -725,10 +813,181 @@ local function log_tick_error(err)
   log("tick ERR: " .. text)
 end
 
+local function gap(x1, z1, x2, z2)
+  local dx = x2 - x1
+  local dz = z2 - z1
+  return math.sqrt(dx * dx + dz * dz)
+end
+
+local function whole_metres(n)
+  return math.floor(n + 0.5)
+end
+
+local function pos_key(alliance, index)
+  return alliance .. "." .. index
+end
+
+local function unit_xz(unit)
+  local position = try(unit, "position")
+  if call_failed(position) or position == nil then return nil, nil end
+  local x = finite_number(try(position, "get_x"))
+  local z = finite_number(try(position, "get_z"))
+  if x == nil or z == nil then return nil, nil end
+  return x, z
+end
+
+local function read_side(army_obj)
+  local units = army_obj:units()
+  local count = units:count()
+  local rows = {}
+  for index = 1, count do
+    -- Called at once, but Lua 5.1 reuses the loop variable in a closure.
+    local unit_index = index
+    local ok, unit = pcall(function() return units:item(unit_index) end)
+    if ok and unit ~= nil then
+      local x, z = unit_xz(unit)
+      rows[#rows + 1] = {
+        index = unit_index,
+        unit = unit,
+        x = x,
+        z = z,
+        men = finite_number(try(unit, "number_of_men_alive")),
+        kind = unit_kind(unit),
+        routing_no = answered_no(try(unit, "is_routing")),
+        shattered_no = answered_no(try(unit, "is_shattered")),
+      }
+    end
+  end
+  return rows
+end
+
+local function our_infantry(row)
+  return row.kind == "inf" and row.men ~= nil and row.men > 0
+    and row.routing_no and row.shattered_no and row.x ~= nil
+end
+
+local function charging_cavalry(row)
+  return row.kind == "cav" and row.men ~= nil and row.men > 0
+    and row.routing_no and row.x ~= nil
+end
+
+local function better_threat(candidate, best)
+  if best == nil then return true end
+  if candidate.closing ~= best.closing then return candidate.closing > best.closing end
+  if candidate.distance ~= best.distance then return candidate.distance < best.distance end
+  return candidate.index < best.index
+end
+
+local function best_threat(row, enemies)
+  local prev_inf = last_pos[pos_key(2, row.index)]
+  if prev_inf == nil then return nil end
+  local best = nil
+  for _, cav in ipairs(enemies) do
+    if charging_cavalry(cav) then
+      local prev_cav = last_pos[pos_key(1, cav.index)]
+      if prev_cav ~= nil then
+        local now_d = gap(row.x, row.z, cav.x, cav.z)
+        local then_d = gap(prev_inf.x, prev_inf.z, prev_cav.x, prev_cav.z)
+        local closing = then_d - now_d
+        if now_d <= square_trigger_m and closing >= charge_closing_m then
+          local candidate = { index = cav.index, distance = now_d, closing = closing }
+          if better_threat(candidate, best) then best = candidate end
+        end
+      end
+    end
+  end
+  return best
+end
+
+-- One failure per unit (no square, or the call throws). Later ticks skip that unit.
+local function toggle_square(index, unit)
+  local ok, err = pcall(function()
+    local controller = command_unit(index, unit)
+    controller:perform_special_ability("square_formation")
+  end)
+  if ok then return true end
+  square_failed[index] = true
+  log("reflex: unit " .. index .. " square FAILED: " .. tostring(err))
+  return false
+end
+
+local function form_square(row, threat)
+  if not toggle_square(row.index, row.unit) then return end
+  in_reflex_square[row.index] = true
+  quiet_ticks[row.index] = 0
+  log(string.format(
+    "reflex: unit %d square (cav a1.1.%d at %d m, closing %d m)",
+    row.index, threat.index, whole_metres(threat.distance), whole_metres(threat.closing)))
+  reflex_lines[#reflex_lines + 1] = "reflex=" .. row.index .. ",square"
+end
+
+-- Alive enemy cavalry inside the release distance, or one we cannot place, keeps the square.
+local function release_blocked(row, enemies)
+  for _, cav in ipairs(enemies) do
+    if cav.kind == "cav" and cav.men ~= nil and cav.men > 0 then
+      if cav.x == nil then return true end
+      if gap(row.x, row.z, cav.x, cav.z) <= square_release_m then return true end
+    end
+  end
+  return false
+end
+
+local function leave_square(row, enemies)
+  if release_blocked(row, enemies) then
+    quiet_ticks[row.index] = 0
+    return
+  end
+  local quiet = (quiet_ticks[row.index] or 0) + 1
+  quiet_ticks[row.index] = quiet
+  if leave_not_before[row.index] ~= nil and tick_count < leave_not_before[row.index] then
+    return
+  end
+  if quiet < square_release_ticks then return end
+  if not toggle_square(row.index, row.unit) then return end
+  in_reflex_square[row.index] = nil
+  quiet_ticks[row.index] = 0
+  leave_not_before[row.index] = tick_count + square_cooldown_ticks
+  log("reflex: unit " .. row.index .. " leaves square")
+  reflex_lines[#reflex_lines + 1] = "reflex=" .. row.index .. ",unsquare"
+end
+
+local function remember_positions(alliance, rows)
+  for _, row in ipairs(rows) do
+    if row.x ~= nil then
+      last_pos[pos_key(alliance, row.index)] = { x = row.x, z = row.z }
+    end
+  end
+end
+
+-- Orders have already run this tick. The state write that follows records reflex= lines.
+local function apply_square_reflex()
+  local ours = read_side(enemy_army())
+  local enemies = read_side(player_army())
+  if reflex_enabled then
+    for _, row in ipairs(ours) do
+      local hands_off = square_failed[row.index] or general_square[row.index]
+        or reflex_cancelled[row.index]
+      if our_infantry(row) and not hands_off then
+        if in_reflex_square[row.index] then
+          leave_square(row, enemies)
+        else
+          local threat = best_threat(row, enemies)
+          if threat ~= nil then form_square(row, threat) end
+        end
+      end
+    end
+  end
+  remember_positions(2, ours)
+  remember_positions(1, enemies)
+end
+
 function twllm_tick()
   tick_count = tick_count + 1
+  reflex_lines = {}
   local ok_order, err_order = pcall(apply_order)
   if not ok_order then log_tick_error(err_order) end
+  local ok_reflex, err_reflex = pcall(apply_square_reflex)
+  if not ok_reflex then log_tick_error(err_reflex) end
   local ok_state, err_state = pcall(write_state)
   if not ok_state then log_tick_error(err_state) end
 end

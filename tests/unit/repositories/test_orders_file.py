@@ -213,6 +213,26 @@ def test_speed_outside_0_1_to_1_is_refused(tmp_path: Path, speed: float) -> None
     assert not destination.exists()
 
 
+def test_reflex_square_only_file(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write_reflex(7, False)
+    assert destination.read_bytes() == b"seq=7\nreflex_square=0\nend\n"
+
+
+def test_order_can_carry_reflex_square(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write(HaltOrder(seq=5, unit=1), reflex_square=True)
+    assert destination.read_bytes() == b"seq=5\nreflex_square=1\nunit=1\naction=halt\nend\n"
+
+
+def test_batch_can_carry_reflex_square(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write_batch(
+        9, [HaltOrder(seq=9, unit=2)], reflex_square=False
+    )
+    assert destination.read_bytes() == b"seq=9\nreflex_square=0\no=action=halt;unit=2\nend\n"
+
+
 def test_second_write_replaces_the_first(tmp_path: Path) -> None:
     destination = tmp_path / "twllm_orders.txt"
     repository = OrdersFileRepository(destination)
