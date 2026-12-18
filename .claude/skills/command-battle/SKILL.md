@@ -12,10 +12,10 @@ You are the general for one battle. Do not call an API and do not import a Claud
 From the repo, start this in the background. It deploys test1, starts the bridge, and launches the game. The game takes the screen.
 
 ```
-python -m tw_general.controllers.test_run --battle test1 --decider commander
+python -m tw_general.controllers.test_run --battle test1 --decider commander --full-battle
 ```
 
-`--full-battle` does not exist yet. Until it does, use the command above.
+It runs until one side is beaten or 25 minutes of battle pass (`--max-minutes` to change). Without `--full-battle` it is only a smoke test: it closes the game as soon as our unit 1 has moved about 10 metres.
 
 The tool uses `runs/commander/`.
 
@@ -52,7 +52,7 @@ python -m tw_general.controllers.commander send --file decision.json
 
 Stop when `wait` exits 3 and prints `battle over`. Exit 4 means it timed out: the bridge is probably not running.
 
-The smoke test closes the game once one of our units has moved about 10 metres, so an early decision should include a move. If the run ends before the battle is over, stop and read the summary.
+If `wait` times out because the run has ended, stop and read the summary.
 
 ## After
 

@@ -5,9 +5,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
+from tw_general.models.battle_state import BattleState
 from tw_general.models.decision import BridgeMetrics
 from tw_general.models.run_result import STEPS, RunResult
 from tw_general.models.scenario import ScenarioProgress
+from tw_general.services.battle_over import battle_over
+from tw_general.services.battle_result import end_phase, men_by_side, percentile, winner
 from tw_general.services.state_parser import parse_state
 
 # seq or seq/n. A single order logs seq. A batch logs seq/n, n being the o= line.
@@ -47,14 +50,10 @@ class Timeouts:
     total_s: float = 420.0
     relaunch_s: float = 10.0  # a vanished game process may come back under a new ID
     min_move_m: float = 10.0
+    max_battle_s: float = 25 * 60.0  # full battle: stop with no winner after this
 
 
-def percentile(values: list[float], fraction: float) -> float | None:
-    if not values:
-        return None
-    ordered = sorted(values)
-    index = max(0, math.ceil(fraction * len(ordered)) - 1)
-    return ordered[index]
+__all__ = ["RunService", "SmokeTestFailed", "Timeouts", "percentile"]
 
 
 class SmokeTestFailed(Exception):
@@ -62,7 +61,11 @@ class SmokeTestFailed(Exception):
 
 
 class RunService:
-    """Drives one smoke test: launch, start the battle, wait for an order to move a unit."""
+    """Drives one run: launch, start the battle, then one of three endings.
+
+    Smoke test: wait for an order to move a unit. Scenario: wait for the scenario to pass.
+    Full battle: wait until one side is beaten, the game ends the battle, or time runs out.
+    """
 
     def __init__(
         self,
@@ -77,7 +80,9 @@ class RunService:
         sleep: Callable[[float], None] = time.sleep,
         say: Callable[[str], None] = print,
         read_scenario: Callable[[], ScenarioProgress | None] | None = None,
+        full_battle: bool = False,
     ) -> None:
+        self._full = full_battle
         self._read_scenario = read_scenario
         self._game = game
         self._bridge = bridge
@@ -96,6 +101,10 @@ class RunService:
         self._last_line_at = 0.0
         self._order_seq: str | None = None
         self._start_pos: tuple[int, float, float] | None = None
+        self._battle_started_at: float | None = None
+        self._last_state_text: str | None = None
+        self._last_state: BattleState | None = None
+        self.result.full_battle = full_battle
 
     # -- public -------------------------------------------------------------
 
@@ -145,13 +154,17 @@ class RunService:
         while True:
             now = self._clock()
             scenario = self._read_scenario is not None
-            if not scenario and self._order_seq is None and self._at_least("state_written"):
+            smoke = not scenario and not self._full
+            if smoke and self._order_seq is None and self._at_least("state_written"):
                 self._check_metrics()
             for line in self._lua_log.read_new():
                 self._last_line_at = now
                 self.lua_lines.append(line)
                 self._on_lua_line(line)
-            if scenario:
+            if self._full:
+                if self._full_battle_done(now):
+                    return
+            elif scenario:
                 if self._at_least("state_written") and self._scenario_done():
                     return
             else:
@@ -199,12 +212,16 @@ class RunService:
     def _on_lua_line(self, line: str) -> None:
         if any(marker in line for marker in _FATAL):
             raise SmokeTestFailed(f"Lua error: {line}")
+        if "phase: " in line:
+            self.result.phases.append(line.split("phase: ", 1)[1].strip())
         if "battle script loaded" in line:
             self._reach("script_loaded")
         elif "phase: Deployment" in line:
             self._reach("deployment")
         elif "phase: Deployed" in line:
             self._reach("battle_started")
+        elif self._full and (phase := end_phase(line)) is not None:
+            self.result.end_reason = f"game phase {phase}"
         elif "state written" in line:
             self._reach("battle_started")
             self._reach("state_written")
@@ -243,6 +260,43 @@ class RunService:
         self._reach("scenario_passed")
         return True
 
+    def _full_battle_done(self, now: float) -> bool:
+        """Full battle: done when one side is beaten, the game ends it, or time runs out."""
+        if not self._at_least("state_written"):
+            return False
+        if self._battle_started_at is None:
+            self._battle_started_at = now
+        state = self._latest_state()
+        if state is not None:
+            if not self.result.men_start:
+                self.result.men_start = men_by_side(state, self._our_alliance)
+            self.result.men_end = men_by_side(state, self._our_alliance)
+            if self.result.end_reason is None and battle_over(state):
+                self.result.end_reason = "one side beaten"
+        if self.result.end_reason is not None:
+            self.result.winner = (
+                winner(self._last_state, self._our_alliance) if self._last_state else "none"
+            )
+            self._reach("battle_over")
+            return True
+        if now - self._battle_started_at > self._t.max_battle_s:
+            self.result.end_reason = f"time limit ({self._t.max_battle_s / 60:.0f} min)"
+            self.result.winner = "none"
+            return True
+        return False
+
+    def _latest_state(self) -> BattleState | None:
+        text = self._read_state()
+        if text is None or text == self._last_state_text:
+            return self._last_state
+        try:
+            state = parse_state(text)
+        except ValueError:
+            return self._last_state
+        self._last_state_text = text
+        self._last_state = state
+        return state
+
     def _check_metrics(self) -> None:
         metrics = self._read_metrics()
         if metrics and metrics.first_order_seq:
@@ -273,6 +327,8 @@ class RunService:
 
     def _finish(self) -> None:
         self.result.seconds = round(self._clock() - self._t0, 1)
+        if self._battle_started_at is not None:
+            self.result.minutes_played = round((self._clock() - self._battle_started_at) / 60, 1)
         metrics = self._read_metrics()
         if metrics is not None:
             times = metrics.decision_ms
@@ -286,5 +342,7 @@ class RunService:
             self.result.invalid_order_rate = (
                 round(metrics.invalid_orders / total, 3) if total else None
             )
+            self.result.rejections = dict(metrics.rejections)
+            self.result.bridge_errors = metrics.errors
         for line in self._lua_log.read_new():
             self.lua_lines.append(line)
