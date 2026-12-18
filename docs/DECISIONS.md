@@ -2,6 +2,14 @@
 
 Newest first.
 
+## 2026-12-17: Several orders in one file
+
+**Decision:** One orders file can carry a whole batch. One `seq` line, then up to 30 `o=` lines (`o=action=move;unit=3;x=60;z=0;run=1`), then `end`. A file with no `o=` lines is still one order, in the old format. A bad `o=` line is skipped and logged; the rest run, each in its own pcall. A file that mixes both formats is rejected. `last_seq` stays the one batch `seq`.
+
+**Why:** The bridge used to keep only the first valid order, because a second write in the same tick replaced the first before Lua read it. Phase 3 has to command the whole army each tick. One file, many lines, keeps the format Lua already parses.
+
+**Replaces:** "One order per tick, for now" below.
+
 ## 2026-12-17: Phase 2 ran as an unattended build-review loop
 
 **Cursor runs from the CLI, started by Claude Code.** The Cursor app gave Claude Code no way to see whether a ticket was being worked on. The Cursor CLI (`agent.exe`, installed from x.ai's Grok Build installer, signed in with Nathan's Cursor account) runs in a Terminal panel tab Claude Code can read. Each ticket gets its own git worktree (`--worktree issue-N`), so Nathan's main folder stays on `main`.
@@ -20,7 +28,7 @@ Five decisions made while building `test_run`, the command that runs a smoke tes
 
 **The bridge saves snapshots, not Lua.** The task asked for Lua to save each state. Lua 5.1 can't create a folder without `os.execute` (a console window every time), and the bridge already reads every state. Picked: the bridge copies each new state into `runs/<run>/snapshots/`. Same files, and the in-game side stays tiny.
 
-**One order per tick, for now.** The orders file holds one order, and Lua reads it every 3 s, so two writes in one tick would lose the first. The bridge sends the first valid order and counts the rest as dropped. Phase 3 needs several orders per tick; changing the orders file format is a Lua/Python format change and goes to Nathan first.
+**One order per tick, for now.** The orders file holds one order, and Lua reads it every 3 s, so two writes in one tick would lose the first. The bridge sends the first valid order and counts the rest as dropped. Replaced the same day by "Several orders in one file" above.
 
 **A smoke test passes when the ordered unit moves 10 m.** Lua logging "applied" only proves the call didn't error (control calls return nil). Reading the unit's position from the state file proves the order worked.
 

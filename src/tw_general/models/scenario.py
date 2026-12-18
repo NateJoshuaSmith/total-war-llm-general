@@ -26,6 +26,12 @@ class OrderStep(_Step):
     order: OrderIntent
 
 
+class OrdersStep(_Step):
+    """Send several orders as one batch. Each item is what an order step takes."""
+
+    orders: list[OrderIntent] = Field(min_length=1)
+
+
 class WaitStep(_Step):
     wait: float = Field(gt=0, description="seconds")
 
@@ -91,7 +97,8 @@ class FacingCheck(_Check):
 
 def _step_kind(value: Any) -> str:
     keys = value if isinstance(value, dict) else value.__dict__
-    for kind in ("order", "wait", "mark", "screenshot"):
+    # "orders" before "order": the names are different keys, and a batch is its own step.
+    for kind in ("orders", "order", "wait", "mark", "screenshot"):
         if kind in keys:
             return kind
     check = keys.get("check")
@@ -101,7 +108,8 @@ def _step_kind(value: Any) -> str:
 
 
 Step = Annotated[
-    Annotated[OrderStep, Tag("order")]
+    Annotated[OrdersStep, Tag("orders")]
+    | Annotated[OrderStep, Tag("order")]
     | Annotated[WaitStep, Tag("wait")]
     | Annotated[MarkStep, Tag("mark")]
     | Annotated[ScreenshotStep, Tag("screenshot")]

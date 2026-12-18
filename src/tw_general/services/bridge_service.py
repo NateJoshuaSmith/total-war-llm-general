@@ -6,18 +6,7 @@ from typing import Protocol
 from pydantic import ValidationError
 
 from tw_general.models.battle_state import BattleState
-from tw_general.models.decision import (
-    AbilityIntent,
-    AttackIntent,
-    BridgeMetrics,
-    CameraIntent,
-    Decision,
-    HaltIntent,
-    MoveIntent,
-    OrderIntent,
-    ReleaseIntent,
-    ToggleIntent,
-)
+from tw_general.models.decision import AttackIntent, BridgeMetrics, Decision, OrderIntent
 from tw_general.models.order import (
     AbilityOrder,
     AttackOrder,
@@ -41,7 +30,7 @@ class Decider(Protocol):
 
 
 class BridgeService:
-    """One bridge tick: read the state Lua wrote, ask the decider, send a valid order."""
+    """One bridge tick: read the state Lua wrote, ask the decider, send its valid orders."""
 
     def __init__(
         self,
@@ -145,55 +134,18 @@ class BridgeService:
             valid.append(intent)
         if not valid:
             return
-        # The orders file holds one order; Lua reads it every 3 s, so a second write
-        # in the same tick would replace the first before Lua sees it.
-        if len(valid) > 1:
-            self.metrics.dropped_orders += len(valid) - 1
-            self._log.warning("%d extra order(s) dropped: one order per tick", len(valid) - 1)
         try:
-            order = self._write(valid[0])
+            written = self._orders.send_batch(valid)
         except ValidationError as exc:
-            self.metrics.invalid_orders += 1
+            self.metrics.invalid_orders += len(valid)
             self._log.warning("order dropped: %s", exc)
             return
-        self.metrics.orders_sent += 1
-        if self.metrics.first_order_seq is None:
-            self.metrics.first_order_seq = str(order.seq)
-        self._log.info("order written: seq=%d %s", order.seq, _describe(order))
-
-    def _write(
-        self, intent: OrderIntent
-    ) -> (
-        MoveOrder
-        | ReleaseOrder
-        | HaltOrder
-        | AttackOrder
-        | ToggleOrder
-        | CameraOrder
-        | AbilityOrder
-    ):
-        if isinstance(intent, ReleaseIntent):
-            return self._orders.send_release(intent.unit)
-        if isinstance(intent, HaltIntent):
-            return self._orders.send_halt(intent.unit)
-        if isinstance(intent, AttackIntent):
-            return self._orders.send_attack(intent.unit, intent.target, run=intent.run)
-        if isinstance(intent, ToggleIntent):
-            return self._orders.send_toggle(intent.unit, intent.action, intent.on)
-        if isinstance(intent, CameraIntent):
-            return self._orders.send_camera(intent.unit)
-        if isinstance(intent, AbilityIntent):
-            return self._orders.send_ability(intent.unit, intent.name)
-        if isinstance(intent, MoveIntent):
-            return self._orders.send_move(
-                intent.unit,
-                intent.x,
-                intent.z,
-                run=intent.run,
-                angle=intent.angle,
-                width=intent.width,
-            )
-        raise TypeError(f"no writer for order {intent!r}")
+        self.metrics.orders_sent += len(written)
+        if written and self.metrics.first_order_seq is None:
+            self.metrics.first_order_seq = str(written[0].seq)
+        for index, order in enumerate(written, start=1):
+            label = str(order.seq) if len(written) == 1 else f"{order.seq}/{index}"
+            self._log.info("order written: seq=%s %s", label, _describe(order))
 
     def _save_metrics(self) -> None:
         if self._metrics_file is not None:

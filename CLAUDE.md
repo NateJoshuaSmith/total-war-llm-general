@@ -111,7 +111,7 @@ We move on when the gate passes, not on a date.
 | 5 Port to Empire | Same bridge, Empire's function names | Same test battles run in Empire |
 | 6 Ship it | Public repo, README, demo video | Anyone can install it from the README |
 
-**Current status:** Phase 0 gate passed (2026-10-31, #17). Phase 1 gate passed (2026-12-17, Nathan checked the report against the screen at tick 21 of test1). **Phase 2 gate passed (2026-12-17):** every order in the menu (move, release, halt, attack, fire at will, skirmish, melee, facing and width, special abilities) has an in-game scenario that passed 3 runs in a row. Claude Code ran Phase 2 unattended with Nathan's OK: it started each Cursor ticket, reviewed it, tested it in game and merged it. Open for Nathan: confirm the unlimber screenshot; line width isn't confirmed by eye. Next: Phase 3 (Claude takes command). First decide the several-orders-per-tick format (see Open decisions).
+**Current status:** Phase 0 gate passed (2026-10-31, #17). Phase 1 gate passed (2026-12-17, Nathan checked the report against the screen at tick 21 of test1). **Phase 2 gate passed (2026-12-17):** every order in the menu (move, release, halt, attack, fire at will, skirmish, melee, facing and width, special abilities) has an in-game scenario that passed 3 runs in a row. Claude Code ran Phase 2 unattended with Nathan's OK: it started each Cursor ticket, reviewed it, tested it in game and merged it. Open for Nathan: confirm the unlimber screenshot; line width isn't confirmed by eye. Next: Phase 3 (Claude takes command). The orders file can carry several orders in one tick (one `seq`, many `o=` lines; see Decisions made).
 
 ## Decisions made
 
@@ -120,13 +120,13 @@ We move on when the gate passes, not on a date.
 - `claude-haiku-5-5` for the fast loop, `claude-sonnet-5-5` for stronger tactics or a slower plan-setting layer. Haiku 5.5 rejects `temperature` and assistant prefill, so use structured outputs for orders. Keep prompts well under 100K tokens (Haiku's price jumps above that).
 - Prompt display has three modes on one hotkey: **Off**, **Plan only** (one-line plan via the in-game advisor window), **Full** (local web viewer). Every prompt and reply is always logged to a file, whatever the mode.
 - Tactics come from a short written playbook (`src/tw_general/prompts/playbook.md`) plus real unit stats from the game's data tables, improved from battle logs. No fine-tuning.
+- Several orders per tick (2026-12-17): one file, many lines. One `seq`, then up to 30 `o=` lines. A file with no `o=` lines is still one order. A bad `o=` line is skipped; the rest run. See `docs/SPEC.md`.
 
 ## Open decisions (ask Nathan)
 
 - Default display mode at battle start
 - Spending cap per battle during testing
 - Tick interval (start at 3 s, tune in Phase 3)
-- Several orders per tick: the orders file holds one order today (the bridge drops extras and counts them). Phase 3 needs a new format; it changes both Lua and Python.
 
 ## Repo layout
 

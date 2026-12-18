@@ -1,3 +1,4 @@
+from tw_general.models.decision import MoveIntent, ToggleIntent
 from tw_general.models.order import (
     AbilityOrder,
     AttackOrder,
@@ -21,6 +22,7 @@ class _Repository:
             | CameraOrder
             | AbilityOrder
         ] = []
+        self.batches: list[tuple[int, list]] = []
 
     def write(
         self,
@@ -33,6 +35,9 @@ class _Repository:
         | AbilityOrder,
     ) -> None:
         self.orders.append(order)
+
+    def write_batch(self, seq: int, orders: list) -> None:
+        self.batches.append((seq, list(orders)))
 
 
 def test_seq_comes_from_the_clock() -> None:
@@ -129,6 +134,24 @@ def test_send_ability_gives_an_increasing_seq() -> None:
     assert square == AbilityOrder(seq=1001, unit=3, name="square_formation")
     assert unlimber == AbilityOrder(seq=1002, unit=2, name="unlimber")
     assert repository.orders == [halted, square, unlimber]
+
+
+def test_send_batch_shares_one_seq_and_one_write() -> None:
+    repository = _Repository()
+    service = OrderService(repository, clock=lambda: 5000)
+    written = service.send_batch(
+        [
+            MoveIntent(unit=3, x=60, z=0, run=True),
+            ToggleIntent(action="fire_at_will", unit=2, on=False),
+        ]
+    )
+    assert written == [
+        MoveOrder(seq=5000, unit=3, x=60.0, z=0.0, run=True),
+        ToggleOrder(seq=5000, unit=2, action="fire_at_will", on=False),
+    ]
+    assert repository.orders == []
+    assert repository.batches == [(5000, written)]
+    assert service.send_halt(1).seq == 5001
 
 
 def test_send_camera_gives_an_increasing_seq() -> None:

@@ -84,3 +84,8 @@ class AbilityOrder(BaseModel):
     seq: int = Field(gt=0)
     unit: int = Field(ge=1)
     name: AbilityName
+
+
+Order = (
+    MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder | CameraOrder | AbilityOrder
+)

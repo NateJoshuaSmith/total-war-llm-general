@@ -122,6 +122,44 @@ def test_move_with_facing_writes_angle_and_width(tmp_path: Path) -> None:
     assert not Path(str(destination) + ".tmp").exists()
 
 
+def test_batch_renders_byte_for_byte(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write_batch(
+        1793507896188,
+        [
+            MoveOrder(seq=1793507896188, unit=3, x=60.0, z=0.0, run=True),
+            ToggleOrder(seq=1793507896188, unit=2, action="fire_at_will", on=False),
+            AttackOrder(seq=1793507896188, unit=5, target=4, run=True),
+            MoveOrder(
+                seq=1793507896188,
+                unit=3,
+                x=0.0,
+                z=-200.0,
+                run=False,
+                angle=90.0,
+                width=40.0,
+            ),
+            ReleaseOrder(seq=1793507896188, unit=1),
+            HaltOrder(seq=1793507896188, unit=4),
+            CameraOrder(seq=1793507896188, unit=2),
+            AbilityOrder(seq=1793507896188, unit=3, name="square_formation"),
+        ],
+    )
+    assert destination.read_bytes() == (
+        b"seq=1793507896188\n"
+        b"o=action=move;unit=3;x=60.0;z=0.0;run=1\n"
+        b"o=action=fire_at_will;unit=2;on=0\n"
+        b"o=action=attack;unit=5;target=4;run=1\n"
+        b"o=action=move;unit=3;x=0.0;z=-200.0;run=0;angle=90.0;width=40.0\n"
+        b"o=action=release;unit=1\n"
+        b"o=action=halt;unit=4\n"
+        b"o=action=camera;unit=2\n"
+        b"o=action=ability;unit=3;name=square_formation\n"
+        b"end\n"
+    )
+    assert not Path(str(destination) + ".tmp").exists()
+
+
 def test_second_write_replaces_the_first(tmp_path: Path) -> None:
     destination = tmp_path / "twllm_orders.txt"
     repository = OrdersFileRepository(destination)

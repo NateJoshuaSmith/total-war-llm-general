@@ -10,8 +10,14 @@ from tw_general.models.run_result import STEPS, RunResult
 from tw_general.models.scenario import ScenarioProgress
 from tw_general.services.state_parser import parse_state
 
-_APPLIED_AT = re.compile(r"order seq=(\d+) unit (\d+) at \((-?[\d.]+), (-?[\d.]+)\)")
+# seq or seq/n. A single order logs seq. A batch logs seq/n, n being the o= line.
+_APPLIED_AT = re.compile(r"order seq=(\d+)(?:/\d+)? unit (\d+) at \((-?[\d.]+), (-?[\d.]+)\)")
+_ORDER_REJECTED = re.compile(r"order seq=\S+ rejected:")
 _FATAL = ("tick ERR", "baseline ERR", "empire_battle:new() ok=false")
+
+
+def _order_line(line: str, seq: str, marker: str) -> bool:
+    return re.search(rf"order seq={re.escape(seq)}(?:/\d+)? {re.escape(marker)}", line) is not None
 
 
 class Game(Protocol):
@@ -202,16 +208,21 @@ class RunService:
         elif "state written" in line:
             self._reach("battle_started")
             self._reach("state_written")
-        elif self._read_scenario is not None and " FAILED" in line:
+        elif self._read_scenario is not None and (
+            " FAILED" in line or _ORDER_REJECTED.search(line)
+        ):
             raise SmokeTestFailed(f"order failed in game: {line}")
-        elif self._order_seq and f"order seq={self._order_seq} FAILED" in line:
+        elif self._order_seq and (
+            _order_line(line, self._order_seq, "FAILED")
+            or _order_line(line, self._order_seq, "rejected:")
+        ):
             raise SmokeTestFailed(f"order failed in game: {line}")
         else:
             match = _APPLIED_AT.search(line)
             if match and match.group(1) == self._order_seq:
                 unit, x, z = int(match.group(2)), float(match.group(3)), float(match.group(4))
                 self._start_pos = (unit, x, z)
-            if self._order_seq and f"order seq={self._order_seq} applied" in line:
+            if self._order_seq and _order_line(line, self._order_seq, "applied"):
                 self._reach("order_applied")
 
     def _scenario_done(self) -> bool:
