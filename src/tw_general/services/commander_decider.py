@@ -67,8 +67,9 @@ class CommanderDecider:
 
     def decide(self, state: BattleState, report: str) -> Decision:
         self._battle_over = self._battle_over or battle_over(state)
-        self._write_request(state, report)
+        # Handle a waiting decision first so this request carries its result.
         handled = self._take_decision(state)
+        self._write_request(state, report)
         if handled is not None:
             return handled
         return self._idle(state)

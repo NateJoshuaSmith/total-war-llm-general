@@ -46,7 +46,7 @@ python -m tw_general.controllers.commander send --file decision.json
 {"plan": "hold the line", "orders": [{"action": "move", "unit": 1, "x": 60, "z": 0}]}
 ```
 
-`plan` is one line, at most 120 characters. `orders` may be empty, which means hold. You can also pass the JSON as the argument to `send`, or set the id with `--request`.
+`plan` is one line, at most 120 characters. `orders` may be empty, which means hold. `run` defaults to true, so the example move runs. Set `"run": false` to walk, which keeps a line together. You can also pass the JSON as the argument to `send`, or set the id with `--request`.
 
 4. Go back to `wait`.
 

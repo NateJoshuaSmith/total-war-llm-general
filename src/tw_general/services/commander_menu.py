@@ -10,6 +10,7 @@ from pydantic.fields import FieldInfo
 from pydantic.types import AllowInfNan
 
 from tw_general.models.decision import OrderIntent
+from tw_general.services.order_validator import MAX_WIDTH_M, MIN_WIDTH_M
 
 # The camera order is a test tool. The general's menu does not offer it.
 NOT_FOR_THE_GENERAL = frozenset({"camera"})
@@ -52,7 +53,7 @@ def menu_text() -> str:
         for name, field in model.model_fields.items():
             if name == "action":
                 continue
-            lines.append(f"  {name}: {_describe(field)}")
+            lines.append(f"  {name}: {_describe(name, field)}")
         for note in notes:
             lines.append(f"  note: {note}")
         lines.append(f"  example: {json.dumps(example, ensure_ascii=False)}")
@@ -135,10 +136,15 @@ def _float_sample(field: FieldInfo) -> float:
     return 0.0
 
 
-def _describe(field: FieldInfo) -> str:
+def _describe(name: str, field: FieldInfo) -> str:
     core = _unwrap(field.annotation)
     parts = [_type_name(core)]
+    # Line width uses the order checker's limits.
+    if name == "width":
+        parts.append(f"{MIN_WIDTH_M:g} to {MAX_WIDTH_M:g} m")
     for item in field.metadata:
+        if name == "width" and isinstance(item, (Ge, Gt, Le, Lt)):
+            continue
         if isinstance(item, Ge):
             parts.append(f">= {item.ge}")
         elif isinstance(item, Gt):

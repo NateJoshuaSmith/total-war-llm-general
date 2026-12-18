@@ -135,18 +135,38 @@ def test_a_valid_decision_is_sent_and_recorded(tmp_path: Path) -> None:
     assert not (tmp_path / "commander" / "decision.json").exists()
     lines = _lines(tmp_path)
     assert lines[0] == {"kind": "request", "id": 1, "tick": 1, "report_size": len("the report")}
-    assert lines[1]["kind"] == "request" and lines[1]["id"] == 2
-    assert lines[2]["kind"] == "decision"
-    assert lines[2]["id"] == 1
-    assert lines[2]["plan"] == "Hold the ridge"
-    assert lines[2]["seconds"] == 2.5
-    assert lines[2]["accepted"][0]["unit"] == 1
-    assert lines[2]["rejected"] == []
+    assert lines[1]["kind"] == "decision"
+    assert lines[1]["id"] == 1
+    assert lines[1]["plan"] == "Hold the ridge"
+    assert lines[1]["seconds"] == 2.5
+    assert lines[1]["accepted"][0]["unit"] == 1
+    assert lines[1]["rejected"] == []
+    assert lines[2]["kind"] == "request" and lines[2]["id"] == 2
     decider.decide(_battle(3), "next")
     later = _request(tmp_path)
     assert later["plan"] == "Hold the ridge"
     assert later["last_result"]["accepted"][0]["unit"] == 1
     assert later["battle_over"] is False
+
+
+def test_the_request_carries_the_decision_just_handled(tmp_path: Path) -> None:
+    decider = _decider(tmp_path)
+    decider.decide(_battle(4), "before")
+    assert _request(tmp_path)["last_result"] is None
+    assert _request(tmp_path)["plan"] == ""
+
+    _drop(tmp_path, 4, [_move(2, x=12, z=3)], plan="Push the left")
+    sent = decider.decide(_battle(5), "after")
+    assert sent.orders == [MoveIntent(unit=2, x=12, z=3, run=True)]
+
+    body = _request(tmp_path)
+    assert body["request_id"] == 5
+    assert body["plan"] == "Push the left"
+    assert body["last_result"]["request_id"] == 4
+    assert body["last_result"]["accepted"] == [
+        {"action": "move", "unit": 2, "x": 12.0, "z": 3.0, "run": True}
+    ]
+    assert body["last_result"]["rejected"] == []
 
 
 def test_an_empty_order_list_is_a_hold(tmp_path: Path) -> None:

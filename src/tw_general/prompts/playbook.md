@@ -20,7 +20,7 @@ Keep one fresh infantry unit in reserve behind the line, to fill a gap or cover 
 
 Put cavalry on the flanks, and use it to chase units that are already routing.
 
-Infantry forms square against cavalry. Do not charge cavalry into formed infantry from the front. Strike a flank, or strike infantry that is already disordered or routing.
+Infantry forms square against cavalry. `square_formation` is a toggle, so ordering it again takes the unit out of square. Do not charge cavalry into formed infantry from the front. Strike a flank, or strike infantry that is already disordered or routing.
 
 ## Pull back
 

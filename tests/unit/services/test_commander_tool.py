@@ -19,6 +19,7 @@ from tw_general.services.commander_tool import (
     POLL_S,
     CommanderTool,
 )
+from tw_general.services.order_validator import MAX_WIDTH_M, MIN_WIDTH_M
 
 _SRC = Path(__file__).resolve().parents[3] / "src" / "tw_general"
 
@@ -302,17 +303,28 @@ def test_menu_lists_every_action_except_camera() -> None:
         examples.append(order.action)
     assert examples == [action for action in actions if action != "camera"]
     assert ">= 1" in text
-    assert "> 0" in text
     assert "finite" in text
     assert "square_formation" in text
     assert "angle and width must both be set, or neither" in text
+    width = next(line for line in text.splitlines() if line.startswith("  width:"))
+    assert f"{MIN_WIDTH_M:g} to {MAX_WIDTH_M:g} m" in width
+    assert "> 0" not in width
 
 
 def test_playbook_is_one_page_of_tactics() -> None:
     text = packaged_playbook().read_text(encoding="utf-8")
     assert len(text.splitlines()) <= 80
     assert len(text.split()) <= 500
-    for phrase in ("+z is north", "clockwise", "square", "30%", "flank", "reserve", "artillery"):
+    for phrase in (
+        "+z is north",
+        "clockwise",
+        "square_formation",
+        "toggle",
+        "30%",
+        "flank",
+        "reserve",
+        "artillery",
+    ):
         assert phrase in text
     assert "camera is for tests only" in text
 
