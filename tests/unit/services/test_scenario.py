@@ -5,7 +5,13 @@ import pytest
 from pydantic import ValidationError
 
 from tw_general.models.battle_state import BattleState, Unit
-from tw_general.models.decision import AttackIntent, HaltIntent, MoveIntent, ReleaseIntent
+from tw_general.models.decision import (
+    AttackIntent,
+    HaltIntent,
+    MoveIntent,
+    ReleaseIntent,
+    ToggleIntent,
+)
 from tw_general.models.scenario import (
     CloserCheck,
     CountCheck,
@@ -148,6 +154,15 @@ def test_one_order_per_tick_then_check_passes_later() -> None:
 def test_halt_step_sends_a_halt() -> None:
     decider, _ = _decider([{"order": {"action": "halt", "unit": 3}}], _Clock())
     assert decider.decide(_state(1, (0, -366)), "").orders == [HaltIntent(unit=3)]
+
+
+def test_toggle_step_sends_a_toggle() -> None:
+    decider, _ = _decider(
+        [{"order": {"action": "melee", "unit": 2, "on": True}}],
+        _Clock(),
+    )
+    orders = decider.decide(_state(1, (0, -366)), "").orders
+    assert orders == [ToggleIntent(action="melee", unit=2, on=True)]
 
 
 def test_attack_step_sends_an_attack() -> None:

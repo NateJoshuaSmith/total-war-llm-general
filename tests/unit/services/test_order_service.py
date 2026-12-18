@@ -1,12 +1,14 @@
-from tw_general.models.order import AttackOrder, HaltOrder, MoveOrder, ReleaseOrder
+from tw_general.models.order import AttackOrder, HaltOrder, MoveOrder, ReleaseOrder, ToggleOrder
 from tw_general.services.order_service import OrderService
 
 
 class _Repository:
     def __init__(self) -> None:
-        self.orders: list[MoveOrder | ReleaseOrder | HaltOrder | AttackOrder] = []
+        self.orders: list[MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder] = []
 
-    def write(self, order: MoveOrder | ReleaseOrder | HaltOrder | AttackOrder) -> None:
+    def write(
+        self, order: MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder
+    ) -> None:
         self.orders.append(order)
 
 
@@ -69,3 +71,17 @@ def test_send_attack_gives_an_increasing_seq() -> None:
     assert running == AttackOrder(seq=1001, unit=2, target=4, run=True)
     assert walking == AttackOrder(seq=1002, unit=3, target=1, run=False)
     assert repository.orders == [halted, running, walking]
+
+
+def test_send_toggle_gives_an_increasing_seq() -> None:
+    repository = _Repository()
+    service = OrderService(repository, clock=lambda: 1000)
+    halted = service.send_halt(1)
+    off = service.send_toggle(3, "fire_at_will", False)
+    on = service.send_toggle(1, "skirmish", True)
+    melee = service.send_toggle(2, "melee", False)
+    assert halted.seq == 1000
+    assert off == ToggleOrder(seq=1001, unit=3, action="fire_at_will", on=False)
+    assert on == ToggleOrder(seq=1002, unit=1, action="skirmish", on=True)
+    assert melee == ToggleOrder(seq=1003, unit=2, action="melee", on=False)
+    assert repository.orders == [halted, off, on, melee]

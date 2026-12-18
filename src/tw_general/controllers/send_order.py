@@ -2,6 +2,7 @@ import argparse
 import sys
 
 from tw_general.controllers.game_dir import resolve_game_dir
+from tw_general.models.order import ToggleAction
 from tw_general.repositories.orders_file import OrdersFileRepository
 from tw_general.services.order_service import OrderService
 
@@ -29,6 +30,21 @@ def _parser() -> argparse.ArgumentParser:
         metavar="TARGET",
         help="Attack the enemy unit with this index. Add --walk to walk. The default is to run.",
     )
+    mode.add_argument(
+        "--fire-at-will",
+        choices=("on", "off"),
+        help="Tell the unit to fire on its own, or not. Only --unit is needed.",
+    )
+    mode.add_argument(
+        "--skirmish",
+        choices=("on", "off"),
+        help="Turn skirmish mode on or off. Only --unit is needed.",
+    )
+    mode.add_argument(
+        "--melee",
+        choices=("on", "off"),
+        help="Turn melee mode on or off. Only --unit is needed.",
+    )
     parser.add_argument(
         "--game-dir",
         default=None,
@@ -37,13 +53,28 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _toggle(args: argparse.Namespace) -> tuple[ToggleAction, bool] | None:
+    choices: tuple[tuple[ToggleAction, str | None], ...] = (
+        ("fire_at_will", args.fire_at_will),
+        ("skirmish", args.skirmish),
+        ("melee", args.melee),
+    )
+    for action, value in choices:
+        if value is not None:
+            return action, value == "on"
+    return None
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = _parser()
     args = parser.parse_args(argv)
+    toggle = _toggle(args)
     if args.halt and (args.x is not None or args.z is not None):
         parser.error("--halt cannot be combined with --x or --z")
     if args.attack is not None and (args.x is not None or args.z is not None):
         parser.error("--attack cannot be combined with --x or --z")
+    if toggle is not None and (args.x is not None or args.z is not None):
+        parser.error(f"--{toggle[0].replace('_', '-')} cannot be combined with --x or --z")
 
     game_dir = resolve_game_dir(args.game_dir)
     if not game_dir.is_dir():
@@ -70,8 +101,21 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Sent order {order.seq}: released unit {order.unit}. Lua picks it up within 3 s.")
         return
 
+    if toggle is not None:
+        action, enabled = toggle
+        order = service.send_toggle(args.unit, action, enabled)
+        state = "on" if order.on else "off"
+        print(
+            f"Sent order {order.seq}: unit {order.unit} {order.action} {state}. "
+            "Lua picks it up within 3 s."
+        )
+        return
+
     if args.x is None or args.z is None:
-        parser.error("--x and --z are required unless --release, --halt or --attack is set")
+        parser.error(
+            "--x and --z are required unless --release, --halt, --attack, "
+            "--fire-at-will, --skirmish or --melee is set"
+        )
 
     order = service.send_move(
         args.unit,

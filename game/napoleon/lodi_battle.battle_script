@@ -1,7 +1,8 @@
 -- Lodi battle script. Pack path:
 --   napoleon_historical_battles\lodi\lodi_battle.battle_script
 -- A new seq in twllm_orders.txt moves one Austrian unit, halts it, sends it
--- to attack, or hands it back to the game's AI. Every tick rewrites twllm_state.txt. TWLLM_TEST loads the
+-- to attack, switches fire at will, skirmish or melee, or hands it back to the
+-- game's AI. Every tick rewrites twllm_state.txt. TWLLM_TEST loads the
 -- parser and returns before the game, the log, or any other file is touched.
 -- Log lines start "YYYY-MM-DD HH:MM:SS"; the test runner lines them up with
 -- the bridge log and treats 60 s without a new line as a freeze.
@@ -69,6 +70,15 @@ local ACTION_KEYS = {
   release = { "seq", "unit" },
   halt = { "seq", "unit" },
   attack = { "seq", "unit", "target", "run" },
+  fire_at_will = { "seq", "unit", "on" },
+  skirmish = { "seq", "unit", "on" },
+  melee = { "seq", "unit", "on" },
+}
+
+local TOGGLE_ACTIONS = {
+  fire_at_will = true,
+  skirmish = true,
+  melee = true,
 }
 
 function twllm_parse_orders(text)
@@ -110,6 +120,9 @@ function twllm_parse_orders(text)
   if (action == "move" or action == "attack") and parsed.run ~= 0 and parsed.run ~= 1 then
     return nil, "bad run"
   end
+  if TOGGLE_ACTIONS[action] and parsed.on ~= 0 and parsed.on ~= 1 then
+    return nil, "bad on"
+  end
   local seq_text = values.seq:match("^%s*(.-)%s*$")
   local order = {
     seq = parsed.seq,
@@ -124,6 +137,8 @@ function twllm_parse_orders(text)
   elseif action == "attack" then
     order.target = parsed.target
     order.run = (parsed.run == 1)
+  elseif TOGGLE_ACTIONS[action] then
+    order.on = (parsed.on == 1)
   end
   return order
 end
@@ -260,6 +275,14 @@ end
 
 -- Each handler is function(order, unit, controller). A new order adds one.
 -- Return false after logging when the order was not applied.
+local function make_toggle(action)
+  return function(order, unit, controller) -- luacheck: ignore 212
+    log("order seq=" .. order.seq_text .. " unit " .. order.unit
+      .. " " .. action .. "=" .. tostring(order.on))
+    controller[action](controller, order.on)
+  end
+end
+
 local order_handlers = {
   move = function(order, unit, controller)
     local position = unit:position()
@@ -294,6 +317,9 @@ local order_handlers = {
         target_position:get_x(), target_position:get_z(), tostring(order.run)))
     controller:attack_unit(target_unit, true, order.run)
   end,
+  fire_at_will = make_toggle("fire_at_will"),
+  skirmish = make_toggle("skirmish"),
+  melee = make_toggle("melee"),
 }
 
 function twllm_order_handlers()

@@ -133,6 +133,89 @@ def test_attack_with_another_mode_is_an_error(
     assert not (tmp_path / "twllm_orders.txt").exists()
 
 
+def test_fire_at_will_off_writes_a_valid_orders_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["--unit", "3", "--fire-at-will", "off", "--game-dir", str(tmp_path)])
+    fields = _fields(tmp_path / "twllm_orders.txt")
+    assert int(fields["seq"]) > 0
+    assert fields["unit"] == "3"
+    assert fields["action"] == "fire_at_will"
+    assert fields["on"] == "0"
+    assert "x" not in fields
+    assert "z" not in fields
+    assert "run" not in fields
+    assert "target" not in fields
+    message = capsys.readouterr().out
+    assert f"Sent order {fields['seq']}: unit 3 fire_at_will off." in message
+
+
+@pytest.mark.parametrize(
+    ("flag", "value", "action", "on_text", "word"),
+    [
+        ("--skirmish", "on", "skirmish", "1", "on"),
+        ("--melee", "off", "melee", "0", "off"),
+        ("--fire-at-will", "on", "fire_at_will", "1", "on"),
+    ],
+)
+def test_toggle_flags_write_the_order(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    flag: str,
+    value: str,
+    action: str,
+    on_text: str,
+    word: str,
+) -> None:
+    main(["--unit", "1", flag, value, "--game-dir", str(tmp_path)])
+    fields = _fields(tmp_path / "twllm_orders.txt")
+    assert fields["unit"] == "1"
+    assert fields["action"] == action
+    assert fields["on"] == on_text
+    assert f"{action} {word}." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--skirmish", "off"],
+        ["--melee", "on"],
+        ["--halt"],
+        ["--release"],
+        ["--attack", "2"],
+    ],
+)
+def test_fire_at_will_with_another_mode_is_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["--unit", "1", "--fire-at-will", "on", *extra, "--game-dir", str(tmp_path)])
+    assert caught.value.code == 2
+    assert "not allowed" in capsys.readouterr().err
+    assert not (tmp_path / "twllm_orders.txt").exists()
+
+
+@pytest.mark.parametrize("extra", [["--x", "1"], ["--z", "1"], ["--x", "1", "--z", "2"]])
+def test_toggle_with_coordinates_is_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["--unit", "1", "--skirmish", "off", *extra, "--game-dir", str(tmp_path)])
+    assert caught.value.code == 2
+    assert "--skirmish" in capsys.readouterr().err
+    assert not (tmp_path / "twllm_orders.txt").exists()
+
+
+def test_toggle_rejects_a_value_other_than_on_or_off(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["--unit", "1", "--melee", "yes", "--game-dir", str(tmp_path)])
+    assert caught.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
+    assert not (tmp_path / "twllm_orders.txt").exists()
+
+
 def test_missing_x_without_release_errors(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

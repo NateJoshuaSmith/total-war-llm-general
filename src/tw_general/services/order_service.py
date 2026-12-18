@@ -1,7 +1,14 @@
 import time
 from collections.abc import Callable
 
-from tw_general.models.order import AttackOrder, HaltOrder, MoveOrder, ReleaseOrder
+from tw_general.models.order import (
+    AttackOrder,
+    HaltOrder,
+    MoveOrder,
+    ReleaseOrder,
+    ToggleAction,
+    ToggleOrder,
+)
 from tw_general.repositories.orders_file import OrdersFileRepository
 
 
@@ -43,6 +50,13 @@ class OrderService:
     def send_attack(self, unit: int, target: int, run: bool) -> AttackOrder:
         seq = max(self._clock(), self._last_seq + 1)
         order = AttackOrder(seq=seq, unit=unit, target=target, run=run)
+        self._repository.write(order)
+        self._last_seq = seq
+        return order
+
+    def send_toggle(self, unit: int, action: ToggleAction, on: bool) -> ToggleOrder:
+        seq = max(self._clock(), self._last_seq + 1)
+        order = ToggleOrder(seq=seq, unit=unit, action=action, on=on)
         self._repository.write(order)
         self._last_seq = seq
         return order
