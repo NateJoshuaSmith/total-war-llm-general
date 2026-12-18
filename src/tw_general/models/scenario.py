@@ -81,6 +81,14 @@ class CountCheck(_Check):
     expect: Literal["dropped", "unchanged"]
 
 
+class FacingCheck(_Check):
+    """The unit faces `degrees` to within tolerance. Bearing as in the state file: 0 = +z, clockwise."""
+
+    check: Literal["facing"]
+    degrees: float = Field(ge=0, lt=360)
+    tolerance: float = Field(default=15.0, gt=0, le=90)
+
+
 def _step_kind(value: Any) -> str:
     keys = value if isinstance(value, dict) else value.__dict__
     for kind in ("order", "wait", "mark", "screenshot"):
@@ -99,11 +107,12 @@ Step = Annotated[
     | Annotated[ScreenshotStep, Tag("screenshot")]
     | Annotated[MovedCheck, Tag("moved")]
     | Annotated[CloserCheck, Tag("closer")]
-    | Annotated[CountCheck, Tag("count")],
+    | Annotated[CountCheck, Tag("count")]
+    | Annotated[FacingCheck, Tag("facing")],
     Discriminator(_step_kind),
 ]
 
-Check = MovedCheck | CloserCheck | CountCheck
+Check = MovedCheck | CloserCheck | CountCheck | FacingCheck
 
 
 class Scenario(BaseModel):

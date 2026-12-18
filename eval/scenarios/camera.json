@@ -1,0 +1,11 @@
+{
+  "name": "camera",
+  "battle": "test1",
+  "description": "Points the camera at our infantry unit 3 and takes a screenshot. Lua must log 'applied'; the picture should show Austrian infantry close up. Camera never takes control, so the unit keeps following the game's AI.",
+  "steps": [
+    {"screenshot": "before"},
+    {"order": {"action": "camera", "unit": 3}},
+    {"wait": 3},
+    {"screenshot": "unit3"}
+  ]
+}
