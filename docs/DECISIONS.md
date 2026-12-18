@@ -2,6 +2,24 @@
 
 Newest first.
 
+## 2026-12-17: Phase 3 decisions
+
+Asked of Nathan before any Phase 3 ticket. Items marked *provisional* are defaults he hasn't confirmed; they are settings, not code.
+
+**No paid Claude API. A live Claude session is the general** (Nathan). Nathan is on the Claude Pro plan, which includes no API credits, and doesn't want API costs. So no part of the plan calls the Claude API: no API client, no API key, no spending caps. Instead a live session (Claude Code, the same kind that builds this project) commands the army. The bridge writes a decision request; the session runs `python -m tw_general.controllers.commander wait`, which prints the report, the order menu and the playbook, and answers with `commander send`, which validates the orders and hands them to the bridge. The session repeats that until the battle ends. Anyone with Claude Code can do the same by following the commander instructions in the repo. Turned down: the paid API with a spending cap (cost); a decider that calls the API through Claude Code's own login (not how that login is meant to be used).
+
+Consequences:
+- **The general is slow:** about 10-30 s per decision instead of 1-2 s. The bridge never waits for it. Between decisions, units keep their last orders. If the general is silent for too long (*provisional*: 60 s), the bridge hands our units back to the game's AI, and takes them back when the general answers again.
+- **Slow the battle down while the general thinks**, if Napoleon allows it. CA's scripts use `battle:modify_battle_speed`; it is not yet confirmed in Napoleon, so a probe ticket comes first.
+- **The general sees only text** (the report) and sends only menu orders as JSON. Python validates every order against the live unit list before Lua sees it, as before.
+- A long battle fills a session's context and uses the user's plan allowance. Keep each request small (the report already aims for under 2,000 tokens).
+
+**Several orders per tick: one file, many lines** (Nathan's pick). Built in #64; see "Several orders in one file" below.
+
+**Lua's tick stays at 3 s.** The general answers at its own pace; each answer reaches the game within 3 s.
+
+**Display at battle start: Plan only** (*provisional*). One line of the general's plan in the in-game advisor box. Every request and decision is always logged to the run folder. The hotkey and the Full mode (the general's whole reasoning on screen) come later.
+
 ## 2026-12-17: Several orders in one file
 
 **Decision:** One orders file can carry a whole batch. One `seq` line, then up to 30 `o=` lines (`o=action=move;unit=3;x=60;z=0;run=1`), then `end`. A file with no `o=` lines is still one order, in the old format. A bad `o=` line is skipped and logged; the rest run, each in its own pcall. A file that mixes both formats is rejected. `last_seq` stays the one batch `seq`.
