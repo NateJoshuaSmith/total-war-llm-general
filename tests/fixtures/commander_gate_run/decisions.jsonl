@@ -1,0 +1,204 @@
+{"kind": "request", "id": 1, "tick": 1, "report_size": 651}
+{"kind": "request", "id": 2, "tick": 2, "report_size": 652}
+{"kind": "decision", "id": 1, "plan": "Line advances to midfield, 120 m per regiment; guns and general follow", "accepted": [{"action": "move", "unit": 4, "x": -240.0, "z": -20.0, "run": true, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 3, "x": -120.0, "z": -20.0, "run": true, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 5, "x": 0.0, "z": -20.0, "run": true, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 6, "x": 120.0, "z": -20.0, "run": true, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 7, "x": 240.0, "z": -20.0, "run": true, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 2, "x": 0.0, "z": -150.0, "run": true}, {"action": "move", "unit": 1, "x": 0.0, "z": -200.0, "run": false}], "rejected": [], "seconds": 6.027}
+{"kind": "request", "id": 3, "tick": 3, "report_size": 650}
+{"kind": "request", "id": 4, "tick": 4, "report_size": 650}
+{"kind": "request", "id": 5, "tick": 5, "report_size": 650}
+{"kind": "request", "id": 6, "tick": 6, "report_size": 650}
+{"kind": "request", "id": 7, "tick": 7, "report_size": 650}
+{"kind": "request", "id": 8, "tick": 8, "report_size": 650}
+{"kind": "request", "id": 9, "tick": 9, "report_size": 650}
+{"kind": "request", "id": 10, "tick": 10, "report_size": 650}
+{"kind": "request", "id": 11, "tick": 11, "report_size": 650}
+{"kind": "request", "id": 12, "tick": 12, "report_size": 650}
+{"kind": "request", "id": 13, "tick": 13, "report_size": 650}
+{"kind": "decision", "id": 12, "plan": "Advancing to midfield", "accepted": [], "rejected": [], "seconds": 5.524}
+{"kind": "request", "id": 14, "tick": 14, "report_size": 650}
+{"kind": "request", "id": 15, "tick": 15, "report_size": 649}
+{"kind": "request", "id": 16, "tick": 16, "report_size": 649}
+{"kind": "request", "id": 17, "tick": 17, "report_size": 649}
+{"kind": "request", "id": 18, "tick": 18, "report_size": 650}
+{"kind": "request", "id": 19, "tick": 19, "report_size": 650}
+{"kind": "request", "id": 20, "tick": 20, "report_size": 650}
+{"kind": "request", "id": 21, "tick": 21, "report_size": 650}
+{"kind": "request", "id": 22, "tick": 22, "report_size": 650}
+{"kind": "request", "id": 23, "tick": 23, "report_size": 650}
+{"kind": "request", "id": 24, "tick": 24, "report_size": 651}
+{"kind": "request", "id": 25, "tick": 25, "report_size": 652}
+{"kind": "request", "id": 26, "tick": 26, "report_size": 651}
+{"kind": "request", "id": 27, "tick": 27, "report_size": 651}
+{"kind": "request", "id": 28, "tick": 28, "report_size": 649}
+{"kind": "request", "id": 29, "tick": 29, "report_size": 648}
+{"kind": "decision", "id": 27, "plan": "Line moves up to z 60, keeping 120 m slots; guns to z 0", "accepted": [{"action": "move", "unit": 4, "x": -240.0, "z": 60.0, "run": true, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 3, "x": -120.0, "z": 60.0, "run": true, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 5, "x": 0.0, "z": 60.0, "run": true, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 6, "x": 120.0, "z": 60.0, "run": true, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 7, "x": 240.0, "z": 60.0, "run": true, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 2, "x": 0.0, "z": 0.0, "run": true}, {"action": "move", "unit": 1, "x": 0.0, "z": -80.0, "run": false}], "rejected": [], "seconds": 9.034}
+{"kind": "request", "id": 30, "tick": 30, "report_size": 647}
+{"kind": "request", "id": 31, "tick": 31, "report_size": 645}
+{"kind": "request", "id": 32, "tick": 32, "report_size": 645}
+{"kind": "request", "id": 33, "tick": 33, "report_size": 645}
+{"kind": "request", "id": 34, "tick": 34, "report_size": 647}
+{"kind": "request", "id": 35, "tick": 35, "report_size": 647}
+{"kind": "request", "id": 36, "tick": 36, "report_size": 646}
+{"kind": "request", "id": 37, "tick": 37, "report_size": 644}
+{"kind": "request", "id": 38, "tick": 38, "report_size": 644}
+{"kind": "request", "id": 39, "tick": 39, "report_size": 644}
+{"kind": "request", "id": 40, "tick": 40, "report_size": 642}
+{"kind": "request", "id": 41, "tick": 41, "report_size": 642}
+{"kind": "decision", "id": 40, "plan": "Line forming at z 60", "accepted": [], "rejected": [], "seconds": 6.027}
+{"kind": "request", "id": 42, "tick": 42, "report_size": 641}
+{"kind": "request", "id": 43, "tick": 43, "report_size": 641}
+{"kind": "request", "id": 44, "tick": 44, "report_size": 642}
+{"kind": "request", "id": 45, "tick": 45, "report_size": 642}
+{"kind": "request", "id": 46, "tick": 46, "report_size": 642}
+{"kind": "request", "id": 47, "tick": 47, "report_size": 641}
+{"kind": "request", "id": 48, "tick": 48, "report_size": 641}
+{"kind": "request", "id": 49, "tick": 49, "report_size": 641}
+{"kind": "request", "id": 50, "tick": 50, "report_size": 641}
+{"kind": "request", "id": 51, "tick": 51, "report_size": 641}
+{"kind": "request", "id": 52, "tick": 52, "report_size": 641}
+{"kind": "decision", "id": 50, "plan": "Whole line walks to 90 m from the French and fires; flanks face their guns and cavalry", "accepted": [{"action": "move", "unit": 4, "x": -230.0, "z": 290.0, "run": false, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 3, "x": -110.0, "z": 290.0, "run": false, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 5, "x": 0.0, "z": 290.0, "run": false, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 6, "x": 110.0, "z": 290.0, "run": false, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 7, "x": 235.0, "z": 300.0, "run": false, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 2, "x": 0.0, "z": 100.0, "run": true}, {"action": "move", "unit": 1, "x": 0.0, "z": 0.0, "run": false}], "rejected": [], "seconds": 9.036}
+{"kind": "request", "id": 53, "tick": 53, "report_size": 640}
+{"kind": "request", "id": 54, "tick": 54, "report_size": 640}
+{"kind": "request", "id": 55, "tick": 55, "report_size": 640}
+{"kind": "request", "id": 56, "tick": 56, "report_size": 640}
+{"kind": "request", "id": 57, "tick": 57, "report_size": 640}
+{"kind": "request", "id": 58, "tick": 58, "report_size": 641}
+{"kind": "request", "id": 59, "tick": 59, "report_size": 641}
+{"kind": "request", "id": 60, "tick": 60, "report_size": 640}
+{"kind": "request", "id": 61, "tick": 61, "report_size": 640}
+{"kind": "request", "id": 62, "tick": 62, "report_size": 640}
+{"kind": "request", "id": 63, "tick": 63, "report_size": 643}
+{"kind": "request", "id": 64, "tick": 64, "report_size": 644}
+{"kind": "request", "id": 65, "tick": 65, "report_size": 646}
+{"kind": "request", "id": 66, "tick": 66, "report_size": 647}
+{"kind": "request", "id": 67, "tick": 67, "report_size": 647}
+{"kind": "request", "id": 68, "tick": 68, "report_size": 648}
+{"kind": "request", "id": 69, "tick": 69, "report_size": 647}
+{"kind": "request", "id": 70, "tick": 70, "report_size": 646}
+{"kind": "request", "id": 71, "tick": 71, "report_size": 646}
+{"kind": "request", "id": 72, "tick": 72, "report_size": 653}
+{"kind": "request", "id": 73, "tick": 73, "report_size": 653}
+{"kind": "request", "id": 74, "tick": 74, "report_size": 653}
+{"kind": "request", "id": 75, "tick": 75, "report_size": 653}
+{"kind": "decision", "id": 71, "plan": "Line walking forward in step", "accepted": [], "rejected": [], "seconds": 3.539}
+{"kind": "request", "id": 76, "tick": 76, "report_size": 653}
+{"kind": "request", "id": 77, "tick": 77, "report_size": 653}
+{"kind": "request", "id": 78, "tick": 78, "report_size": 660}
+{"kind": "request", "id": 79, "tick": 79, "report_size": 660}
+{"kind": "request", "id": 80, "tick": 80, "report_size": 660}
+{"kind": "request", "id": 81, "tick": 81, "report_size": 660}
+{"kind": "request", "id": 82, "tick": 82, "report_size": 660}
+{"kind": "request", "id": 83, "tick": 83, "report_size": 660}
+{"kind": "request", "id": 84, "tick": 84, "report_size": 660}
+{"kind": "request", "id": 85, "tick": 85, "report_size": 667}
+{"kind": "request", "id": 86, "tick": 86, "report_size": 667}
+{"kind": "request", "id": 87, "tick": 87, "report_size": 667}
+{"kind": "request", "id": 88, "tick": 88, "report_size": 667}
+{"kind": "request", "id": 89, "tick": 89, "report_size": 667}
+{"kind": "request", "id": 90, "tick": 90, "report_size": 667}
+{"kind": "request", "id": 91, "tick": 91, "report_size": 667}
+{"kind": "decision", "id": 90, "plan": "Closing to musket range", "accepted": [], "rejected": [], "seconds": 6.026}
+{"kind": "request", "id": 92, "tick": 92, "report_size": 667}
+{"kind": "request", "id": 93, "tick": 93, "report_size": 668}
+{"kind": "request", "id": 94, "tick": 94, "report_size": 670}
+{"kind": "request", "id": 95, "tick": 95, "report_size": 670}
+{"kind": "request", "id": 96, "tick": 96, "report_size": 670}
+{"kind": "request", "id": 97, "tick": 97, "report_size": 670}
+{"kind": "request", "id": 98, "tick": 98, "report_size": 684}
+{"kind": "decision", "id": 97, "plan": "Closing to musket range", "accepted": [], "rejected": [], "seconds": 6.026}
+{"kind": "request", "id": 99, "tick": 99, "report_size": 691}
+{"kind": "request", "id": 100, "tick": 100, "report_size": 692}
+{"kind": "request", "id": 101, "tick": 101, "report_size": 692}
+{"kind": "request", "id": 102, "tick": 102, "report_size": 699}
+{"kind": "request", "id": 103, "tick": 103, "report_size": 706}
+{"kind": "request", "id": 104, "tick": 104, "report_size": 706}
+{"kind": "decision", "id": 103, "plan": "Line reaching firing position, fire at will", "accepted": [{"action": "fire_at_will", "unit": 3, "on": true}, {"action": "fire_at_will", "unit": 4, "on": true}, {"action": "fire_at_will", "unit": 5, "on": true}, {"action": "fire_at_will", "unit": 6, "on": true}, {"action": "fire_at_will", "unit": 7, "on": true}], "rejected": [], "seconds": 6.025}
+{"kind": "request", "id": 105, "tick": 105, "report_size": 705}
+{"kind": "request", "id": 106, "tick": 106, "report_size": 704}
+{"kind": "request", "id": 107, "tick": 107, "report_size": 704}
+{"kind": "request", "id": 108, "tick": 108, "report_size": 703}
+{"kind": "request", "id": 109, "tick": 109, "report_size": 703}
+{"kind": "request", "id": 110, "tick": 110, "report_size": 701}
+{"kind": "request", "id": 111, "tick": 111, "report_size": 701}
+{"kind": "decision", "id": 109, "plan": "Step in 20 m to musket range, keep the slots", "accepted": [{"action": "move", "unit": 3, "x": -105.0, "z": 305.0, "run": false, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 5, "x": -5.0, "z": 305.0, "run": false, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 6, "x": 85.0, "z": 305.0, "run": false, "angle": 350.0, "width": 90.0}, {"action": "move", "unit": 4, "x": -215.0, "z": 300.0, "run": false, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 7, "x": 225.0, "z": 310.0, "run": false, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 2, "x": 0.0, "z": 60.0, "run": false}], "rejected": [], "seconds": 9.036}
+{"kind": "request", "id": 112, "tick": 112, "report_size": 700}
+{"kind": "request", "id": 113, "tick": 113, "report_size": 700}
+{"kind": "request", "id": 114, "tick": 114, "report_size": 703}
+{"kind": "request", "id": 115, "tick": 115, "report_size": 702}
+{"kind": "request", "id": 116, "tick": 116, "report_size": 702}
+{"kind": "request", "id": 117, "tick": 117, "report_size": 694}
+{"kind": "decision", "id": 116, "plan": "Firefight; right flank turns to shoot their cavalry", "accepted": [{"action": "move", "unit": 7, "x": 215.0, "z": 320.0, "run": false, "angle": 315.0, "width": 90.0}], "rejected": [], "seconds": 6.027}
+{"kind": "request", "id": 118, "tick": 118, "report_size": 692}
+{"kind": "request", "id": 119, "tick": 119, "report_size": 692}
+{"kind": "request", "id": 120, "tick": 120, "report_size": 691}
+{"kind": "request", "id": 121, "tick": 121, "report_size": 690}
+{"kind": "request", "id": 122, "tick": 122, "report_size": 689}
+{"kind": "request", "id": 123, "tick": 123, "report_size": 688}
+{"kind": "request", "id": 124, "tick": 124, "report_size": 688}
+{"kind": "decision", "id": 122, "plan": "Right regiment wheels onto the French right flank; guns unlimber and fire", "accepted": [{"action": "move", "unit": 7, "x": 140.0, "z": 385.0, "run": true, "angle": 270.0, "width": 80.0}, {"action": "halt", "unit": 2}, {"action": "ability", "unit": 2, "name": "unlimber"}, {"action": "fire_at_will", "unit": 2, "on": true}], "rejected": [], "seconds": 9.036}
+{"kind": "request", "id": 125, "tick": 125, "report_size": 687}
+{"kind": "request", "id": 126, "tick": 126, "report_size": 687}
+{"kind": "request", "id": 127, "tick": 127, "report_size": 687}
+{"kind": "request", "id": 128, "tick": 128, "report_size": 687}
+{"kind": "request", "id": 129, "tick": 129, "report_size": 688}
+{"kind": "decision", "id": 128, "plan": "Left regiment turns to crossfire the French left; centre-right steps closer", "accepted": [{"action": "move", "unit": 4, "x": -170.0, "z": 320.0, "run": false, "angle": 40.0, "width": 80.0}, {"action": "move", "unit": 6, "x": 80.0, "z": 315.0, "run": false, "angle": 345.0, "width": 90.0}], "rejected": [], "seconds": 6.025}
+{"kind": "request", "id": 130, "tick": 130, "report_size": 689}
+{"kind": "request", "id": 131, "tick": 131, "report_size": 696}
+{"kind": "request", "id": 132, "tick": 132, "report_size": 696}
+{"kind": "request", "id": 133, "tick": 133, "report_size": 695}
+{"kind": "request", "id": 134, "tick": 134, "report_size": 701}
+{"kind": "request", "id": 135, "tick": 135, "report_size": 702}
+{"kind": "decision", "id": 134, "plan": "Rally the broken regiment; crossfire on their left, flank attack on their right", "accepted": [{"action": "ability", "unit": 3, "name": "rally"}], "rejected": [], "seconds": 6.025}
+{"kind": "request", "id": 136, "tick": 136, "report_size": 702}
+{"kind": "request", "id": 137, "tick": 137, "report_size": 700}
+{"kind": "request", "id": 138, "tick": 138, "report_size": 700}
+{"kind": "request", "id": 139, "tick": 139, "report_size": 700}
+{"kind": "request", "id": 140, "tick": 140, "report_size": 700}
+{"kind": "request", "id": 141, "tick": 141, "report_size": 700}
+{"kind": "decision", "id": 139, "plan": "Left regiment faces the French left as it advances; right regiment closes on their flank", "accepted": [{"action": "move", "unit": 4, "x": -175.0, "z": 315.0, "run": false, "angle": 65.0, "width": 80.0}, {"action": "move", "unit": 7, "x": 110.0, "z": 390.0, "run": false, "angle": 270.0, "width": 80.0}, {"action": "ability", "unit": 3, "name": "rally"}], "rejected": [], "seconds": 9.036}
+{"kind": "request", "id": 142, "tick": 142, "report_size": 702}
+{"kind": "request", "id": 143, "tick": 143, "report_size": 702}
+{"kind": "request", "id": 144, "tick": 144, "report_size": 701}
+{"kind": "request", "id": 145, "tick": 145, "report_size": 701}
+{"kind": "request", "id": 146, "tick": 146, "report_size": 701}
+{"kind": "request", "id": 147, "tick": 147, "report_size": 701}
+{"kind": "decision", "id": 145, "plan": "Hold the firefight; watch their cavalry on our left", "accepted": [{"action": "ability", "unit": 3, "name": "rally"}], "rejected": [], "seconds": 9.037}
+{"kind": "request", "id": 148, "tick": 148, "report_size": 700}
+{"kind": "request", "id": 149, "tick": 149, "report_size": 693}
+{"kind": "request", "id": 150, "tick": 150, "report_size": 691}
+{"kind": "request", "id": 151, "tick": 151, "report_size": 689}
+{"kind": "request", "id": 152, "tick": 152, "report_size": 690}
+{"kind": "decision", "id": 150, "plan": "Centre-right turns onto the weakened French centre; right flank keeps shooting their right", "accepted": [{"action": "move", "unit": 6, "x": 45.0, "z": 318.0, "run": false, "angle": 325.0, "width": 80.0}, {"action": "ability", "unit": 3, "name": "rally"}], "rejected": [], "seconds": 9.036}
+{"kind": "request", "id": 153, "tick": 153, "report_size": 690}
+{"kind": "request", "id": 154, "tick": 154, "report_size": 685}
+{"kind": "request", "id": 155, "tick": 155, "report_size": 683}
+{"kind": "request", "id": 156, "tick": 156, "report_size": 679}
+{"kind": "request", "id": 157, "tick": 157, "report_size": 682}
+{"kind": "decision", "id": 155, "plan": "Cavalry charge on our right: form square; rallied regiment returns as reserve", "accepted": [{"action": "move", "unit": 3, "x": -60.0, "z": 250.0, "run": false, "angle": 0.0, "width": 80.0}], "rejected": [{"order": {"action": "ability", "unit": 7, "name": "square_formation"}, "reason": "unit 7: routing (only release, camera, or rally)"}], "seconds": 9.037}
+{"kind": "request", "id": 158, "tick": 158, "report_size": 682}
+{"kind": "request", "id": 159, "tick": 159, "report_size": 684}
+{"kind": "request", "id": 160, "tick": 160, "report_size": 689}
+{"kind": "request", "id": 161, "tick": 161, "report_size": 689}
+{"kind": "request", "id": 162, "tick": 162, "report_size": 699}
+{"kind": "decision", "id": 160, "plan": "Two regiments broke: rally them, pull the line back to z 250 near the guns", "accepted": [{"action": "ability", "unit": 5, "name": "rally"}, {"action": "ability", "unit": 7, "name": "rally"}, {"action": "move", "unit": 6, "x": 60.0, "z": 250.0, "run": true, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 4, "x": -150.0, "z": 255.0, "run": true, "angle": 0.0, "width": 90.0}, {"action": "move", "unit": 3, "x": -45.0, "z": 250.0, "run": false, "angle": 0.0, "width": 90.0}], "rejected": [], "seconds": 8.535}
+{"kind": "request", "id": 163, "tick": 163, "report_size": 700}
+{"kind": "request", "id": 164, "tick": 164, "report_size": 706}
+{"kind": "request", "id": 165, "tick": 165, "report_size": 707}
+{"kind": "request", "id": 166, "tick": 166, "report_size": 707}
+{"kind": "request", "id": 167, "tick": 167, "report_size": 706}
+{"kind": "request", "id": 168, "tick": 168, "report_size": 705}
+{"kind": "decision", "id": 166, "plan": "Cavalry on our centre-right: square it, others shoot the cavalry", "accepted": [{"action": "move", "unit": 3, "x": -20.0, "z": 230.0, "run": false, "angle": 40.0, "width": 80.0}, {"action": "ability", "unit": 5, "name": "rally"}, {"action": "ability", "unit": 7, "name": "rally"}], "rejected": [{"order": {"action": "ability", "unit": 6, "name": "square_formation"}, "reason": "unit 6: routing (only release, camera, or rally)"}], "seconds": 9.034}
+{"kind": "request", "id": 169, "tick": 169, "report_size": 702}
+{"kind": "request", "id": 170, "tick": 170, "report_size": 704}
+{"kind": "request", "id": 171, "tick": 171, "report_size": 711}
+{"kind": "request", "id": 172, "tick": 172, "report_size": 710}
+{"kind": "request", "id": 173, "tick": 173, "report_size": 710}
+{"kind": "decision", "id": 171, "plan": "Square against their cavalry; fresh left regiment shoots it; rally the rest", "accepted": [{"action": "move", "unit": 4, "x": -95.0, "z": 250.0, "run": true, "angle": 90.0, "width": 80.0}, {"action": "ability", "unit": 5, "name": "rally"}, {"action": "ability", "unit": 6, "name": "rally"}, {"action": "ability", "unit": 7, "name": "rally"}], "rejected": [{"order": {"action": "ability", "unit": 3, "name": "square_formation"}, "reason": "unit 3: routing (only release, camera, or rally)"}], "seconds": 9.035}
+{"kind": "request", "id": 174, "tick": 174, "report_size": 710}
+{"kind": "request", "id": 175, "tick": 175, "report_size": 704}
+{"kind": "request", "id": 176, "tick": 176, "report_size": 697}
+{"kind": "request", "id": 177, "tick": 177, "report_size": 699}
+{"kind": "request", "id": 178, "tick": 178, "report_size": 696}
+{"kind": "decision", "id": 176, "plan": "Last fresh regiment forms square against their cavalry; rally everyone", "accepted": [{"action": "ability", "unit": 4, "name": "square_formation"}, {"action": "ability", "unit": 3, "name": "rally"}, {"action": "ability", "unit": 5, "name": "rally"}, {"action": "ability", "unit": 6, "name": "rally"}, {"action": "ability", "unit": 7, "name": "rally"}], "rejected": [], "seconds": 9.034}
+{"kind": "request", "id": 179, "tick": 179, "report_size": 692}
+{"kind": "request", "id": 180, "tick": 180, "report_size": 692}
+{"kind": "request", "id": 181, "tick": 181, "report_size": 693}
+{"kind": "request", "id": 182, "tick": 182, "report_size": 693}

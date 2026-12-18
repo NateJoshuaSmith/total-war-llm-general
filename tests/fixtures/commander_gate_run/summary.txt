@@ -1,0 +1,10 @@
+PASS at step 'battle_over' after 540 s
+error: -
+decisions: 182, p50 2.2 ms, p95 10.3 ms, max 13.1 ms
+orders sent: 64, invalid: 0, unit moved: None m, API cost: $0.00
+winner: none (game phase Complete), 8.4 min of battle
+men ours: 816 -> 513, theirs: 588 -> 419
+decisions handled: 22, request to decision: p50 8.535 s, max 9.037 s, silence fallbacks: 0
+orders rejected: 0, bridge tick errors: 0
+phases: Startup, Deployment, Deployed, Complete
+logs: runs\20261218-092602-test1
