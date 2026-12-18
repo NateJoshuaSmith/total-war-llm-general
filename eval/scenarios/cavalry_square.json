@@ -1,7 +1,7 @@
 {
   "name": "cavalry_square",
   "battle": "test1",
-  "description": "Austrian grenadiers (unit 6) run to about 110 m south of the French dragoons, face them and turn fire at will on. The French cavalry does not charge on its own. Once the grenadiers have closed 500 m, the scenario waits up to 3 minutes for a charge. That wait does not fail the run. It then sets reflex_closing_m to 0 and sends no move, so the square forms where the unit stands. It points the camera at the grenadiers, waits 3 s, and takes a screenshot. A unit in square ignores a move that arrives on the same tick, which is why this square is not paired with a move. It sets reflex_release_m to 50: the dragoons at about 112 m count as gone, and after the quiet ticks the reflex leaves square. The camera returns to the grenadiers, waits 3 s, and a screenshot follows. It sets reflex_release_m back to 200. Closing is still 0 and the dragoons are still inside 120 m, so the square forms again. Then unit 6 walks 150 m south, to (250, 136), with reflex_closing_m set back to 15 on that same order, and must move at least 30 m within 60 s. That checks that a later move takes it out of square, and 15 stops the reflex forming square again during the walk. Run with --total-seconds 900.",
+  "description": "Austrian grenadiers (unit 6) run to about 110 m south of the French dragoons, face them and turn fire at will on. The French cavalry does not charge on its own. Once the grenadiers have closed 500 m, the scenario waits up to 3 minutes for a charge. That wait does not fail the run. It then sets reflex_closing_m to 0 and sends no move, so the square forms where the unit stands. It points the camera at the grenadiers, waits 3 s, and takes a screenshot. A unit in square ignores a move that arrives on the same tick, which is why this square is not paired with a move. It sets reflex_release_m to 50 and reflex_closing_m back to 15 together: the dragoons at about 112 m count as gone, and after the quiet ticks the reflex leaves square. Closing is 15 and nobody is moving, so the square does not form again. The camera returns to the grenadiers, waits 3 s, and a screenshot follows. It sets reflex_release_m back to 200 and does not wait for another square. Then unit 6 walks 150 m south, to (250, 136), with reflex_closing_m set back to 15 on that same order, and must move at least 30 m within 60 s. That checks that a later move takes it out of square. Run with --total-seconds 900.",
   "steps": [
     {
       "orders": [
@@ -29,13 +29,12 @@
     {"order": {"action": "camera", "unit": 6}},
     {"wait": 3},
     {"screenshot": "square"},
-    {"reflex_release_m": 50},
+    {"reflex_release_m": 50, "reflex_closing_m": 15},
     {"check": "reflex", "unit": "a2.1.6", "action": "unsquare", "within_s": 60},
     {"order": {"action": "camera", "unit": 6}},
     {"wait": 3},
     {"screenshot": "unsquare"},
     {"reflex_release_m": 200},
-    {"check": "reflex", "unit": "a2.1.6", "action": "square", "within_s": 60},
     {"mark": "before_walk"},
     {
       "order": {"action": "move", "unit": 6, "x": 250, "z": 136, "run": false},

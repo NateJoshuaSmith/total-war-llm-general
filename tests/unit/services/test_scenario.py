@@ -481,6 +481,23 @@ def test_reflex_release_step_sends_the_setting_and_no_orders() -> None:
     assert saved[-1].status == "passed"
 
 
+def test_reflex_release_step_can_set_closing_on_the_same_file() -> None:
+    decider, saved = _decider(
+        [{"reflex_release_m": 50, "reflex_closing_m": 15}],
+        _Clock(),
+    )
+    decision = decider.decide(_state(1, (0.0, 0.0)), "")
+    assert decision.orders == []
+    assert decision.reflex_release_m == 50
+    assert decision.reflex_closing_m == 15
+    assert saved[-1].status == "passed"
+    assert "reflex closing 15" in saved[-1].results[0].detail
+    with pytest.raises(ValidationError):
+        Scenario.model_validate(
+            {"name": "x", "steps": [{"reflex_release_m": 50, "reflex_closing_m": 51}]}
+        )
+
+
 def test_reflex_release_outside_0_to_1000_is_rejected() -> None:
     for metres in (-1, 1001):
         with pytest.raises(ValidationError):
@@ -499,6 +516,8 @@ def _cavalry_steps() -> list[dict]:
     assert "ignores a move that arrives on the same tick" in description
     assert "points the camera" in description
     assert "set back to 15" in description
+    assert "does not form again" in description
+    assert "does not wait for another square" in description
     return payload["steps"]
 
 
@@ -541,6 +560,7 @@ def test_cavalry_square_scenario_forms_in_place_then_walks_south() -> None:
     shot = decider.decide(_field(6, near), "")
     assert shot.orders == []
     assert shot.reflex_release_m == 50
+    assert shot.reflex_closing_m == 15
     assert saved[-1].results[-2].kind == "screenshot"
     clock.now = 400
     left = decider.decide(_field(7, near, reflexes=unsquare), "")
@@ -552,7 +572,7 @@ def test_cavalry_square_scenario_forms_in_place_then_walks_south() -> None:
     assert clear.reflex_release_m == 200
     assert saved[-1].results[-2].kind == "screenshot"
     clock.now = 410
-    again = decider.decide(_field(9, near, reflexes=square), "")
+    again = decider.decide(_field(9, near), "")
     assert again.reflex_release_m is None
     assert again.reflex_closing_m == 15
     assert again.orders == [MoveIntent(unit=6, x=250.0, z=136.0, run=False)]

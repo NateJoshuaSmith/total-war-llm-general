@@ -132,11 +132,11 @@ class ScenarioDecider:
                 if self._busy(orders, speed, plan, closing, release):
                     return pending()  # its own file, like speed
                 release = step.reflex_release_m
-                self._done(
-                    "reflex_release_m",
-                    True,
-                    f"sent reflex release {step.reflex_release_m:g} m",
-                )
+                detail = f"sent reflex release {step.reflex_release_m:g} m"
+                if step.reflex_closing_m is not None:
+                    closing = step.reflex_closing_m
+                    detail = f"{detail}, reflex closing {step.reflex_closing_m:g} m"
+                self._done("reflex_release_m", True, detail)
                 break
             elif isinstance(step, OrdersStep):
                 if self._busy(orders, speed, plan, closing, release):

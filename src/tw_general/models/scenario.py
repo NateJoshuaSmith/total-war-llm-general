@@ -76,9 +76,11 @@ class ReflexReleaseStep(_Step):
     """Set how far cavalry must be before a reflex square is left, and send no orders.
 
     A test setting. 50 means cavalry at 112 m counts as gone. 200 is the battle default.
+    It may also set reflex_closing_m, and both go in the same file.
     """
 
     reflex_release_m: float = Field(ge=0, le=1000, allow_inf_nan=False)
+    reflex_closing_m: float | None = Field(default=None, ge=0, le=50, allow_inf_nan=False)
 
 
 class PlanStep(_Step):
@@ -202,6 +204,9 @@ class PaceCheck(BaseModel):
 def _step_kind(value: Any) -> str:
     keys = value if isinstance(value, dict) else value.__dict__
     # "orders" before "order": the names are different keys, and a batch is its own step.
+    # Both settings on one step is the release step. Closing is listed first below.
+    if "order" not in keys and "reflex_release_m" in keys and "reflex_closing_m" in keys:
+        return "reflex_release_m"
     for kind in (
         "orders",
         "order",
