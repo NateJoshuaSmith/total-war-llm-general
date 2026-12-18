@@ -1,9 +1,10 @@
 -- Lodi battle script. Pack path:
 --   napoleon_historical_battles\lodi\lodi_battle.battle_script
 -- A new seq in twllm_orders.txt moves one Austrian unit, halts it, sends it
--- to attack, switches fire at will, skirmish or melee, or hands it back to the
--- game's AI. Every tick rewrites twllm_state.txt. TWLLM_TEST loads the
--- parser and returns before the game, the log, or any other file is touched.
+-- to attack, switches fire at will, skirmish or melee, points the camera at
+-- it, or hands it back to the game's AI. Every tick rewrites twllm_state.txt.
+-- TWLLM_TEST loads the parser and returns before the game, the log, or any
+-- other file is touched.
 -- Log lines start "YYYY-MM-DD HH:MM:SS"; the test runner lines them up with
 -- the bridge log and treats 60 s without a new line as a freeze.
 
@@ -73,6 +74,7 @@ local ACTION_KEYS = {
   fire_at_will = { "seq", "unit", "on" },
   skirmish = { "seq", "unit", "on" },
   melee = { "seq", "unit", "on" },
+  camera = { "seq", "unit" },
 }
 
 local TOGGLE_ACTIONS = {
@@ -320,6 +322,21 @@ local order_handlers = {
   fire_at_will = make_toggle("fire_at_will"),
   skirmish = make_toggle("skirmish"),
   melee = make_toggle("melee"),
+  -- Looks at the unit. Never takes control; the caller skips that step.
+  camera = function(order, unit, controller) -- luacheck: ignore 212
+    local target = unit:position()
+    local x = target:get_x()
+    local z = target:get_z()
+    local camera_position = battle_vector:new()
+    camera_position:set(x, 40, z - 80)
+    log("order seq=" .. order.seq_text .. " camera on unit " .. order.unit
+      .. string.format(" at (%.1f, %.1f)", x, z))
+    local cam = battle:camera()
+    if cam == nil then
+      error("battle:camera() is nil")
+    end
+    cam:move_to(target, camera_position, 1)
+  end,
 }
 
 function twllm_order_handlers()
@@ -348,7 +365,8 @@ local function finish_unless_skipped(order, ok, err)
 end
 
 -- One pcall around the handler, then the applied or FAILED line. The tick
--- uses the same handlers and the same lines, after taking control (except release).
+-- uses the same handlers and the same lines, after taking control (except
+-- release and camera).
 function twllm_perform_order(order, unit, controller)
   local ok, err = pcall(function()
     return order_handlers[order.action](order, unit, controller)
@@ -386,8 +404,8 @@ local function apply_order()
   end
 
   local controller = controllers[order.unit]
-  -- Release only gives back a unit we already command. Every other action
-  -- takes control the first time, inside the same pcall as the handler.
+  -- Release and camera never take control. Release only gives back a unit we
+  -- already command. Camera only looks at one, so it never changes who commands it.
   if order.action == "release" and controller == nil then
     log("unit " .. order.unit .. " not under our control")
     return
@@ -397,7 +415,7 @@ local function apply_order()
     local unit = nil
     if order.action ~= "release" then
       unit = units:item(order.unit)
-      if controller == nil then
+      if controller == nil and order.action ~= "camera" then
         controller = enemy_army():create_unit_controller()
         controller:add_units(unit)
         controller:take_control()

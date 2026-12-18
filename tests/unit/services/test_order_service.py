@@ -1,13 +1,23 @@
-from tw_general.models.order import AttackOrder, HaltOrder, MoveOrder, ReleaseOrder, ToggleOrder
+from tw_general.models.order import (
+    AttackOrder,
+    CameraOrder,
+    HaltOrder,
+    MoveOrder,
+    ReleaseOrder,
+    ToggleOrder,
+)
 from tw_general.services.order_service import OrderService
 
 
 class _Repository:
     def __init__(self) -> None:
-        self.orders: list[MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder] = []
+        self.orders: list[
+            MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder | CameraOrder
+        ] = []
 
     def write(
-        self, order: MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder
+        self,
+        order: MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder | CameraOrder,
     ) -> None:
         self.orders.append(order)
 
@@ -85,3 +95,13 @@ def test_send_toggle_gives_an_increasing_seq() -> None:
     assert on == ToggleOrder(seq=1002, unit=1, action="skirmish", on=True)
     assert melee == ToggleOrder(seq=1003, unit=2, action="melee", on=False)
     assert repository.orders == [halted, off, on, melee]
+
+
+def test_send_camera_gives_an_increasing_seq() -> None:
+    repository = _Repository()
+    service = OrderService(repository, clock=lambda: 1000)
+    halted = service.send_halt(1)
+    camera = service.send_camera(3)
+    assert halted.seq == 1000
+    assert camera == CameraOrder(seq=1001, unit=3)
+    assert repository.orders == [halted, camera]

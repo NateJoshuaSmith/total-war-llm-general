@@ -3,6 +3,7 @@ from collections.abc import Callable
 
 from tw_general.models.order import (
     AttackOrder,
+    CameraOrder,
     HaltOrder,
     MoveOrder,
     ReleaseOrder,
@@ -57,6 +58,13 @@ class OrderService:
     def send_toggle(self, unit: int, action: ToggleAction, on: bool) -> ToggleOrder:
         seq = max(self._clock(), self._last_seq + 1)
         order = ToggleOrder(seq=seq, unit=unit, action=action, on=on)
+        self._repository.write(order)
+        self._last_seq = seq
+        return order
+
+    def send_camera(self, unit: int) -> CameraOrder:
+        seq = max(self._clock(), self._last_seq + 1)
+        order = CameraOrder(seq=seq, unit=unit)
         self._repository.write(order)
         self._last_seq = seq
         return order

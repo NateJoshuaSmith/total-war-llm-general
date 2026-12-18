@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from tw_general.models.order import (
     AttackOrder,
+    CameraOrder,
     HaltOrder,
     MoveOrder,
     ReleaseOrder,
@@ -114,3 +115,21 @@ def test_toggle_rejects_other_action_names(action: str) -> None:
 def test_toggle_rejects_unit_zero() -> None:
     with pytest.raises(ValidationError):
         ToggleOrder(seq=1, unit=0, action="melee", on=True)
+
+
+def test_camera_order() -> None:
+    order = CameraOrder(seq=1794000000000, unit=3)
+    assert order.seq == 1794000000000
+    assert order.unit == 3
+    with pytest.raises(ValidationError):
+        order.unit = 1
+
+
+def test_camera_rejects_unit_zero() -> None:
+    with pytest.raises(ValidationError):
+        CameraOrder(seq=1, unit=0)
+
+
+def test_camera_rejects_seq_zero() -> None:
+    with pytest.raises(ValidationError):
+        CameraOrder(seq=0, unit=1)
