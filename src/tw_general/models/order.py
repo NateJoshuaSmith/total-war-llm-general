@@ -16,3 +16,10 @@ class ReleaseOrder(BaseModel):
 
     seq: int = Field(gt=0)
     unit: int = Field(ge=1)
+
+
+class HaltOrder(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    seq: int = Field(gt=0)
+    unit: int = Field(ge=1)

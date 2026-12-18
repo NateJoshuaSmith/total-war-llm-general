@@ -1,7 +1,7 @@
 -- Lodi battle script. Pack path:
 --   napoleon_historical_battles\lodi\lodi_battle.battle_script
--- A new seq in twllm_orders.txt moves one Austrian unit, or hands it back to
--- the game's AI. Every tick rewrites twllm_state.txt. TWLLM_TEST loads the
+-- A new seq in twllm_orders.txt moves one Austrian unit, halts it, or hands
+-- it back to the game's AI. Every tick rewrites twllm_state.txt. TWLLM_TEST loads the
 -- parser and returns before the game, the log, or any other file is touched.
 -- Log lines start "YYYY-MM-DD HH:MM:SS"; the test runner lines them up with
 -- the bridge log and treats 60 s without a new line as a freeze.
@@ -14,12 +14,38 @@ local last_seq_text, tick_count, last_reason, last_tick_error = nil, 0, nil, nil
 local shattered_logged = false
 local controllers = {}
 
+local test_lines = {}
+
 local function log(message)
+  -- Tests read these lines back. The game never sets TWLLM_TEST, so this
+  -- still appends to the bridge log and never touches another file.
+  if TWLLM_TEST then
+    test_lines[#test_lines + 1] = tostring(message)
+    return
+  end
   pcall(function()
     local handle = io.open(LOG_PATH, "a")
     handle:write(os.date("%Y-%m-%d %H:%M:%S"), " ", tostring(message), "\n")
     handle:close()
   end)
+end
+
+function twllm_test_lines()
+  return test_lines
+end
+
+function twllm_test_clear_lines()
+  test_lines = {}
+end
+
+function twllm_test_reset()
+  last_seq_text = nil
+  tick_count = 0
+  last_reason = nil
+  last_tick_error = nil
+  shattered_logged = false
+  controllers = {}
+  test_lines = {}
 end
 
 local function try(obj, method, ...)
@@ -36,6 +62,13 @@ local function finite_number(raw)
   end
   return n
 end
+
+-- Required keys per action. A new order adds one line here and one handler.
+local ACTION_KEYS = {
+  move = { "seq", "unit", "x", "z", "run" },
+  release = { "seq", "unit" },
+  halt = { "seq", "unit" },
+}
 
 function twllm_parse_orders(text)
   if type(text) ~= "string" then return nil, "not a string" end
@@ -59,13 +92,10 @@ function twllm_parse_orders(text)
   if values.action ~= nil then
     action = values.action:match("^%s*(.-)%s*$")
   end
-  if action ~= "move" and action ~= "release" then return nil, "bad action" end
+  local keys = ACTION_KEYS[action]
+  if keys == nil then return nil, "bad action" end
 
   local parsed = {}
-  local keys = { "seq", "unit" }
-  if action == "move" then
-    keys = { "seq", "unit", "x", "z", "run" }
-  end
   for _, key in ipairs(keys) do
     if values[key] == nil then return nil, "missing " .. key end
     parsed[key] = finite_number(values[key])
@@ -202,6 +232,51 @@ local function enemy_army()
   return battle:alliances():item(2):armies():item(1)
 end
 
+-- Each handler is function(order, unit, controller). A new order adds one.
+local order_handlers = {
+  move = function(order, unit, controller)
+    local position = unit:position()
+    local target = battle_vector:new()
+    target:set(order.x, 0, order.z)
+    log("order seq=" .. order.seq_text .. " unit " .. order.unit
+      .. string.format(" at (%.1f, %.1f) -> (%.1f, %.1f) run=%s",
+        position:get_x(), position:get_z(), order.x, order.z, tostring(order.run)))
+    controller:goto_location(target, order.run)
+  end,
+  release = function(order, unit, controller) -- luacheck: ignore 212
+    controller:release_control()
+  end,
+  halt = function(order, unit, controller) -- luacheck: ignore 212
+    controller:halt()
+  end,
+}
+
+function twllm_order_handlers()
+  return order_handlers
+end
+
+local function finish_order(order, ok, err)
+  if ok then
+    if order.action == "release" then
+      log("order seq=" .. order.seq_text .. " applied: released unit " .. order.unit)
+    else
+      log("order seq=" .. order.seq_text .. " applied")
+    end
+  else
+    log("order seq=" .. order.seq_text .. " FAILED: " .. tostring(err))
+  end
+end
+
+-- One pcall around the handler, then the applied or FAILED line. The tick
+-- uses the same handlers and the same lines, after taking control (except release).
+function twllm_perform_order(order, unit, controller)
+  local ok, err = pcall(function()
+    order_handlers[order.action](order, unit, controller)
+  end)
+  finish_order(order, ok, err)
+  return ok
+end
+
 local function apply_order()
   local text = read_orders()
   if text == nil then return end
@@ -226,45 +301,32 @@ local function apply_order()
     return
   end
 
-  if order.action == "release" then
-    local controller = controllers[order.unit]
-    if controller == nil then
-      log("unit " .. order.unit .. " not under our control")
-      return
-    end
-    local ok, err = pcall(function() controller:release_control() end)
-    controllers[order.unit] = nil
-    if ok then
-      log("order seq=" .. order.seq_text .. " applied: released unit " .. order.unit)
-    else
-      log("order seq=" .. order.seq_text .. " FAILED: " .. tostring(err))
-    end
+  local controller = controllers[order.unit]
+  -- Release only gives back a unit we already command. Every other action
+  -- takes control the first time, inside the same pcall as the handler.
+  if order.action == "release" and controller == nil then
+    log("unit " .. order.unit .. " not under our control")
     return
   end
 
   local ok, err = pcall(function()
-    local unit = units:item(order.unit)
-    local controller = controllers[order.unit]
-    if controller == nil then
-      controller = enemy_army():create_unit_controller()
-      controller:add_units(unit)
-      controller:take_control()
-      controllers[order.unit] = controller
-      log("took control of unit " .. order.unit)
+    local unit = nil
+    if order.action ~= "release" then
+      unit = units:item(order.unit)
+      if controller == nil then
+        controller = enemy_army():create_unit_controller()
+        controller:add_units(unit)
+        controller:take_control()
+        controllers[order.unit] = controller
+        log("took control of unit " .. order.unit)
+      end
     end
-    local position = unit:position()
-    local target = battle_vector:new()
-    target:set(order.x, 0, order.z)
-    log("order seq=" .. order.seq_text .. " unit " .. order.unit
-      .. string.format(" at (%.1f, %.1f) -> (%.1f, %.1f) run=%s",
-        position:get_x(), position:get_z(), order.x, order.z, tostring(order.run)))
-    controller:goto_location(target, order.run)
+    order_handlers[order.action](order, unit, controller)
   end)
-  if ok then
-    log("order seq=" .. order.seq_text .. " applied")
-  else
-    log("order seq=" .. order.seq_text .. " FAILED: " .. tostring(err))
+  if order.action == "release" then
+    controllers[order.unit] = nil
   end
+  finish_order(order, ok, err)
 end
 
 local function log_tick_error(err)

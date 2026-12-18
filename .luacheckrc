@@ -18,6 +18,11 @@ stds.napoleon = {
     "BattlePhaseChange",
     "twllm_parse_orders",
     "twllm_unit_line",
+    "twllm_perform_order",
+    "twllm_order_handlers",
+    "twllm_test_lines",
+    "twllm_test_clear_lines",
+    "twllm_test_reset",
     "TWLLM_TEST",
   },
   read_globals = {
