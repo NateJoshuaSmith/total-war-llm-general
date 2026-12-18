@@ -44,6 +44,16 @@ class AttackIntent(BaseModel):
     run: bool = True
 
 
+class ToggleIntent(BaseModel):
+    """Turn fire at will, skirmish or melee on or off. The unit stays under our control."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: Literal["fire_at_will", "skirmish", "melee"]
+    unit: int = Field(ge=1)
+    on: bool
+
+
 def _action_of(value: Any) -> str:
     if isinstance(value, dict):
         return str(value.get("action", "move"))
@@ -56,7 +66,10 @@ OrderIntent = Annotated[
     Annotated[MoveIntent, Tag("move")]
     | Annotated[ReleaseIntent, Tag("release")]
     | Annotated[HaltIntent, Tag("halt")]
-    | Annotated[AttackIntent, Tag("attack")],
+    | Annotated[AttackIntent, Tag("attack")]
+    | Annotated[ToggleIntent, Tag("fire_at_will")]
+    | Annotated[ToggleIntent, Tag("skirmish")]
+    | Annotated[ToggleIntent, Tag("melee")],
     Discriminator(_action_of),
 ]
 

@@ -3,7 +3,14 @@ import math
 import pytest
 from pydantic import ValidationError
 
-from tw_general.models.order import AttackOrder, HaltOrder, MoveOrder, ReleaseOrder
+from tw_general.models.order import (
+    AttackOrder,
+    HaltOrder,
+    MoveOrder,
+    ReleaseOrder,
+    ToggleAction,
+    ToggleOrder,
+)
 
 
 def test_valid_order() -> None:
@@ -85,3 +92,25 @@ def test_attack_rejects_fractional_target() -> None:
 def test_attack_rejects_unit_zero() -> None:
     with pytest.raises(ValidationError):
         AttackOrder(seq=1, unit=0, target=1, run=False)
+
+
+@pytest.mark.parametrize("action", ["fire_at_will", "skirmish", "melee"])
+def test_toggle_order(action: ToggleAction) -> None:
+    order = ToggleOrder(seq=1793900000000, unit=3, action=action, on=False)
+    assert order.seq == 1793900000000
+    assert order.unit == 3
+    assert order.action == action
+    assert order.on is False
+    with pytest.raises(ValidationError):
+        order.on = True
+
+
+@pytest.mark.parametrize("action", ["move", "halt", "attack", "guard", "change_melee", ""])
+def test_toggle_rejects_other_action_names(action: str) -> None:
+    with pytest.raises(ValidationError):
+        ToggleOrder(seq=1, unit=1, action=action, on=True)  # type: ignore[arg-type]
+
+
+def test_toggle_rejects_unit_zero() -> None:
+    with pytest.raises(ValidationError):
+        ToggleOrder(seq=1, unit=0, action="melee", on=True)

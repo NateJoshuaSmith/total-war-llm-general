@@ -293,6 +293,41 @@ describe("twllm_parse_orders", function()
     assert.are.equal("halt", order.action)
     assert.are.equal(2, order.unit)
   end)
+
+  for _, action in ipairs({ "fire_at_will", "skirmish", "melee" }) do
+    -- Lua 5.1 reuses the for-loop variable. Copy it so each spec keeps its own.
+    local name = action
+    it("parses " .. name .. " with on as a boolean", function()
+      local turned_on, on_reason = twllm_parse_orders(
+        "seq=6\nunit=3\naction=" .. name .. "\non=1\nend\n")
+      assert.is_nil(on_reason)
+      assert.are.equal(name, turned_on.action)
+      assert.are.equal("6", turned_on.seq_text)
+      assert.are.equal(3, turned_on.unit)
+      assert.is_true(turned_on.on)
+      assert.are.equal("boolean", type(turned_on.on))
+      assert.is_nil(turned_on.x)
+      assert.is_nil(turned_on.run)
+
+      local turned_off, off_reason = twllm_parse_orders(
+        "seq=6\nunit=3\naction=" .. name .. "\non=0\nend\n")
+      assert.is_nil(off_reason)
+      assert.is_false(turned_off.on)
+      assert.are.equal("boolean", type(turned_off.on))
+    end)
+
+    it("rejects " .. name .. " when on=2", function()
+      assert.are.equal(
+        "bad on",
+        assert_rejected("seq=6\nunit=3\naction=" .. name .. "\non=2\nend\n"))
+    end)
+
+    it("rejects " .. name .. " when on is missing", function()
+      assert.are.equal(
+        "missing on",
+        assert_rejected("seq=6\nunit=3\naction=" .. name .. "\nend\n"))
+    end)
+  end
 end)
 
 describe("order dispatch", function()
@@ -337,6 +372,43 @@ describe("order dispatch", function()
     assert.is_truthy(lines[1]:find("order seq=1 unit 1 halted at (12.3, -5.0)", 1, true))
     assert.are.equal("order seq=1 applied", lines[#lines])
   end)
+
+  for _, case in ipairs({
+    { action = "fire_at_will", on = true, text = "true" },
+    { action = "skirmish", on = false, text = "false" },
+    { action = "melee", on = true, text = "true" },
+  }) do
+    local sample = case
+    it(sample.action .. " calls " .. sample.action .. " with a boolean", function()
+      twllm_test_clear_lines()
+      local seen = {}
+      local controller = {
+        fire_at_will = function(_, flag)
+          seen.method = "fire_at_will"
+          seen.flag = flag
+        end,
+        skirmish = function(_, flag)
+          seen.method = "skirmish"
+          seen.flag = flag
+        end,
+        melee = function(_, flag)
+          seen.method = "melee"
+          seen.flag = flag
+        end,
+      }
+      local toggle = order(sample.action, 9)
+      toggle.unit = 4
+      toggle.on = sample.on
+      assert.is_true(twllm_perform_order(toggle, {}, controller))
+      assert.are.equal(sample.action, seen.method)
+      assert.are.equal(sample.on, seen.flag)
+      assert.are.equal("boolean", type(seen.flag))
+      local lines = twllm_test_lines()
+      assert.is_truthy(lines[1]:find(
+        "order seq=9 unit 4 " .. sample.action .. "=" .. sample.text, 1, true))
+      assert.are.equal("order seq=9 applied", lines[#lines])
+    end)
+  end
 
   it("move still calls goto_location and logs applied", function()
     local saved = battle_vector
@@ -562,6 +634,18 @@ describe("order tick", function()
         seen.primary = primary
         seen.run = run
       end,
+      fire_at_will = function(_, flag)
+        calls[#calls + 1] = "fire_at_will"
+        seen.on = flag
+      end,
+      skirmish = function(_, flag)
+        calls[#calls + 1] = "skirmish"
+        seen.on = flag
+      end,
+      melee = function(_, flag)
+        calls[#calls + 1] = "melee"
+        seen.on = flag
+      end,
     }
     local enemy_units = opts.enemy_units or { {} }
     local player_units = opts.player_units or {}
@@ -667,6 +751,33 @@ describe("order tick", function()
     restore()
     if not ok then error(err, 0) end
   end)
+
+  for _, case in ipairs({
+    { action = "fire_at_will", on = "0", flag = false, text = "false" },
+    { action = "skirmish", on = "1", flag = true, text = "true" },
+    { action = "melee", on = "0", flag = false, text = "false" },
+  }) do
+    local sample = case
+    it(sample.action .. " takes control, calls the method with a boolean, and logs applied", function()
+      orders_text = "seq=15\nunit=1\naction=" .. sample.action .. "\non=" .. sample.on .. "\nend\n"
+      install()
+      local ok, err = pcall(function()
+        twllm_tick()
+        assert.are.same({ "add_units", "take_control", sample.action }, calls)
+        assert.are.equal(sample.flag, seen.on)
+        assert.are.equal("boolean", type(seen.on))
+        local text = lines_text()
+        assert.is_truthy(text:find("order seq=15 read: " .. sample.action .. " unit 1", 1, true))
+        assert.is_truthy(text:find(
+          "order seq=15 unit 1 " .. sample.action .. "=" .. sample.text, 1, true))
+        assert.is_truthy(text:find("order seq=15 applied", 1, true))
+        assert.is_nil(text:find("FAILED", 1, true))
+        assert.are.equal(1, state_writes)
+      end)
+      restore()
+      if not ok then error(err, 0) end
+    end)
+  end
 
   it("halt calls halt() once, logs applied, and still writes state", function()
     local position = {

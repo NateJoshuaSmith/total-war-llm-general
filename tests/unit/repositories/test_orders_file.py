@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 import tw_general.repositories.orders_file as orders_file
-from tw_general.models.order import AttackOrder, HaltOrder, MoveOrder, ReleaseOrder
+from tw_general.models.order import AttackOrder, HaltOrder, MoveOrder, ReleaseOrder, ToggleOrder
 from tw_general.repositories.orders_file import OrdersFileRepository
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "orders_example.txt"
@@ -35,6 +35,36 @@ def test_attack_matches_fixture_bytes(tmp_path: Path) -> None:
     destination = tmp_path / "twllm_orders.txt"
     OrdersFileRepository(destination).write(ATTACK)
     assert destination.read_bytes() == ATTACK_FIXTURE.read_bytes()
+    assert not Path(str(destination) + ".tmp").exists()
+
+
+@pytest.mark.parametrize(
+    ("order", "expected"),
+    [
+        (
+            ToggleOrder(seq=3, unit=3, action="fire_at_will", on=False),
+            b"seq=3\nunit=3\naction=fire_at_will\non=0\nend\n",
+        ),
+        (
+            ToggleOrder(seq=3, unit=3, action="fire_at_will", on=True),
+            b"seq=3\nunit=3\naction=fire_at_will\non=1\nend\n",
+        ),
+        (
+            ToggleOrder(seq=4, unit=1, action="skirmish", on=True),
+            b"seq=4\nunit=1\naction=skirmish\non=1\nend\n",
+        ),
+        (
+            ToggleOrder(seq=5, unit=2, action="melee", on=False),
+            b"seq=5\nunit=2\naction=melee\non=0\nend\n",
+        ),
+    ],
+)
+def test_toggle_renders_on_as_one_or_zero(
+    tmp_path: Path, order: ToggleOrder, expected: bytes
+) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write(order)
+    assert destination.read_bytes() == expected
     assert not Path(str(destination) + ".tmp").exists()
 
 

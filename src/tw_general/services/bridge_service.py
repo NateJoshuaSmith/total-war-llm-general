@@ -14,8 +14,9 @@ from tw_general.models.decision import (
     MoveIntent,
     OrderIntent,
     ReleaseIntent,
+    ToggleIntent,
 )
-from tw_general.models.order import AttackOrder, HaltOrder, MoveOrder, ReleaseOrder
+from tw_general.models.order import AttackOrder, HaltOrder, MoveOrder, ReleaseOrder, ToggleOrder
 from tw_general.repositories.run_files import MetricsRepository, SnapshotRepository
 from tw_general.repositories.state_file import StateFileRepository
 from tw_general.services.order_service import OrderService
@@ -150,13 +151,17 @@ class BridgeService:
             self.metrics.first_order_seq = str(order.seq)
         self._log.info("order written: seq=%d %s", order.seq, _describe(order))
 
-    def _write(self, intent: OrderIntent) -> MoveOrder | ReleaseOrder | HaltOrder | AttackOrder:
+    def _write(
+        self, intent: OrderIntent
+    ) -> MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder:
         if isinstance(intent, ReleaseIntent):
             return self._orders.send_release(intent.unit)
         if isinstance(intent, HaltIntent):
             return self._orders.send_halt(intent.unit)
         if isinstance(intent, AttackIntent):
             return self._orders.send_attack(intent.unit, intent.target, run=intent.run)
+        if isinstance(intent, ToggleIntent):
+            return self._orders.send_toggle(intent.unit, intent.action, intent.on)
         if isinstance(intent, MoveIntent):
             return self._orders.send_move(intent.unit, intent.x, intent.z, run=intent.run)
         raise TypeError(f"no writer for order {intent!r}")
@@ -166,11 +171,14 @@ class BridgeService:
             self._metrics_file.write(self.metrics)
 
 
-def _describe(order: MoveOrder | ReleaseOrder | HaltOrder | AttackOrder) -> str:
+def _describe(order: MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder) -> str:
     if isinstance(order, ReleaseOrder):
         return f"release unit {order.unit}"
     if isinstance(order, HaltOrder):
         return f"halt unit {order.unit}"
     if isinstance(order, AttackOrder):
         return f"unit {order.unit} attacks enemy {order.target} run={order.run}"
+    if isinstance(order, ToggleOrder):
+        state = "on" if order.on else "off"
+        return f"unit {order.unit} {order.action} {state}"
     return f"unit {order.unit} -> ({order.x:.1f}, {order.z:.1f}) run={order.run}"

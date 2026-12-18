@@ -1,4 +1,8 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
+
+ToggleAction = Literal["fire_at_will", "skirmish", "melee"]
 
 
 class MoveOrder(BaseModel):
@@ -32,3 +36,14 @@ class AttackOrder(BaseModel):
     unit: int = Field(ge=1)
     target: int = Field(ge=1)
     run: bool
+
+
+class ToggleOrder(BaseModel):
+    """Fire at will, skirmish or melee, on or off."""
+
+    model_config = ConfigDict(frozen=True)
+
+    seq: int = Field(gt=0)
+    unit: int = Field(ge=1)
+    action: ToggleAction
+    on: bool
