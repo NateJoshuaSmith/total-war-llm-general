@@ -15,6 +15,7 @@ from tw_general.models.decision import (
     CameraIntent,
     Decision,
     HaltIntent,
+    LineIntent,
     MoveIntent,
     OrderIntent,
     ReleaseIntent,
@@ -31,7 +32,8 @@ from tw_general.services.auto_engage import (
     auto_engage_orders,
 )
 from tw_general.services.battle_over import battle_over
-from tw_general.services.order_validator import OrderValidator
+from tw_general.services.line_order import LINE_MARK, line_moves, line_problem
+from tw_general.services.order_validator import DEFAULT_MAX_COORD_M, OrderValidator
 from tw_general.services.report import (
     FULL_REPORT_EVERY,
     BattleWatch,
@@ -337,10 +339,11 @@ class CommanderDecider:
 
     def _accept(self, parsed: CommanderDecision, state: BattleState) -> Decision:
         owners = self._roster.owners() if self._wing is not None and self._roster else None
+        model_orders, line_orders = _split_line(parsed.orders)
         checked = self._validator.validate(
             state,
             self._our_alliance,
-            parsed.orders,
+            model_orders,
             owner=self._wing,
             owners=owners,
         )
@@ -369,6 +372,15 @@ class CommanderDecider:
                 for item in commands.rejected
             )
         accepted = list(checked.accepted)
+        line_accepted, line_rejected = self._expand_line(
+            state,
+            accepted,
+            model_orders,
+            line_orders,
+            owners,
+        )
+        accepted.extend(line_accepted)
+        rejected.extend(line_rejected)
         auto_accepted, auto_rejected = self._auto_engage(state, accepted, owners)
         accepted.extend(auto_accepted)
         rejected.extend(auto_rejected)
@@ -381,9 +393,9 @@ class CommanderDecider:
         for order in accepted:
             self._idle_watch.note_order(order.unit, self._our_alliance)
         auto_ids = {id(order) for order in auto_accepted}
+        line_ids = {id(order) for order in line_accepted}
         logged = [_order_json(order) for order in applied] + [
-            _order_json(order, mark=AUTO_ENGAGE_MARK if id(order) in auto_ids else None)
-            for order in accepted
+            _order_json(order, mark=_mark(order, auto_ids, line_ids)) for order in accepted
         ]
         self._record(parsed.request_id, parsed.plan, logged, rejected, seconds)
         return Decision(
@@ -438,6 +450,67 @@ class CommanderDecider:
             if isinstance(item.intent, AttackIntent) and item.intent in proposed
         ]
         return auto_accepted, auto_rejected
+
+    def _expand_line(
+        self,
+        state: BattleState,
+        accepted: list[OrderIntent],
+        model_orders: list[OrderIntent],
+        line_orders: list[LineIntent],
+        owners: dict[int, str] | None,
+    ) -> tuple[list[MoveIntent], list[dict[str, object]]]:
+        """Turn the general's line order into marked walk moves."""
+        if not line_orders:
+            return [], []
+        rejected: list[dict[str, object]] = []
+        if self._wing is not None:
+            rejected.extend(
+                {
+                    "order": _order_json(line),
+                    "reason": "only the general can form a line",
+                }
+                for line in line_orders
+            )
+            return [], rejected
+        line = line_orders[0]
+        rejected.extend(
+            {"order": _order_json(extra), "reason": "only one line order"}
+            for extra in line_orders[1:]
+        )
+        problem = line_problem(line, DEFAULT_MAX_COORD_M)
+        if problem is not None:
+            rejected.append({"order": _order_json(line), "reason": problem})
+            return [], rejected
+        named = {order.unit for order in model_orders if not isinstance(order, LineIntent)}
+        proposed = [
+            move
+            for move in line_moves(state, self._our_alliance, line, self._abilities)
+            if move.unit not in named
+        ]
+        if not proposed:
+            return [], rejected
+        extra = self._validator.validate(
+            state,
+            self._our_alliance,
+            [*accepted, *proposed],
+            owner=self._wing,
+            owners=owners,
+        )
+        proposed_units = {order.unit for order in proposed}
+        line_accepted = [
+            order
+            for order in extra.accepted
+            if isinstance(order, MoveIntent) and order.unit in proposed_units
+        ]
+        rejected.extend(
+            {
+                "order": _order_json(item.intent, mark=LINE_MARK),
+                "reason": f"{LINE_MARK}: {item.reason}",
+            }
+            for item in extra.rejected
+            if isinstance(item.intent, MoveIntent) and item.intent in proposed
+        )
+        return line_accepted, rejected
 
     def _auto_engage_owned(self, state: BattleState) -> frozenset[int] | None:
         if self._wing is not None:
@@ -707,6 +780,27 @@ def _indexes(state: BattleState, *, ours: bool, our_alliance: int) -> list[int]:
         seen.add(unit.index)
         found.append(unit.index)
     return sorted(found)
+
+
+def _split_line(
+    orders: list[OrderIntent],
+) -> tuple[list[OrderIntent], list[LineIntent]]:
+    model: list[OrderIntent] = []
+    lines: list[LineIntent] = []
+    for order in orders:
+        if isinstance(order, LineIntent):
+            lines.append(order)
+        else:
+            model.append(order)
+    return model, lines
+
+
+def _mark(order: OrderIntent, auto_ids: set[int], line_ids: set[int]) -> str | None:
+    if id(order) in auto_ids:
+        return AUTO_ENGAGE_MARK
+    if id(order) in line_ids:
+        return LINE_MARK
+    return None
 
 
 def _order_json(

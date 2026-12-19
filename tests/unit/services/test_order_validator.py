@@ -8,6 +8,7 @@ from tw_general.models.decision import (
     AttackIntent,
     CameraIntent,
     HaltIntent,
+    LineIntent,
     MoveIntent,
     OrderIntent,
     ReleaseIntent,
@@ -286,6 +287,14 @@ def test_a_second_movement_order_for_the_same_unit_is_rejected(second: OrderInte
     assert result.accepted == (first,)
     assert result.rejected[0].kind == "second_movement"
     assert result.rejected[0].reason == "unit 1: already has a movement order"
+
+
+def test_a_line_order_is_rejected_until_it_is_expanded() -> None:
+    line = LineIntent(z=200)
+    result = _check([line])
+    assert result.accepted == ()
+    assert result.rejected[0].kind == "line"
+    assert result.rejected[0].reason == "line is expanded into moves"
 
 
 def test_a_rejected_move_does_not_use_up_the_movement_order() -> None:

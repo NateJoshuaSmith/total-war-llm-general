@@ -1,0 +1,145 @@
+"""Turn one line order into a walk for each infantry unit in the row."""
+
+import math
+from collections.abc import Callable
+
+from tw_general.models.battle_state import BattleState, Unit, UnitType
+from tw_general.models.decision import LineIntent, MoveIntent
+from tw_general.services.unit_abilities import AbilityBook
+
+LINE_MARK = "line"
+LINE_WIDTH_M = 90.0
+SQUARE_ABILITY = "square_formation"
+
+
+def line_moves(
+    state: BattleState,
+    our_alliance: int,
+    line: LineIntent,
+    abilities: AbilityBook | None = None,
+) -> list[MoveIntent]:
+    """Walk each living infantry unit to its slot on the row.
+
+    Cavalry and guns stay out. Routing, shattered, dead and gone units are
+    skipped. Units that can form square take the two ends, strongest
+    outermost. Units that cannot form square take the middle, then the rest
+    fill in by men. Ties keep the lower unit index first.
+    """
+    units = _line_units(state, our_alliance)
+    if not units:
+        return []
+    ordered = slot_units(units, lambda unit: _can_square(unit, abilities))
+    enemy = _enemy_centroid(state, our_alliance)
+    moves: list[MoveIntent] = []
+    count = len(ordered)
+    for index, unit in enumerate(ordered):
+        x = line.x_center + (index - (count - 1) / 2) * line.spacing
+        moves.append(
+            MoveIntent(
+                unit=unit.index,
+                x=x,
+                z=line.z,
+                run=False,
+                angle=_facing(x, line.z, enemy),
+                width=LINE_WIDTH_M,
+            )
+        )
+    return moves
+
+
+def slot_units(units: list[Unit], can_square: Callable[[Unit], bool]) -> list[Unit]:
+    """Left-to-right slot order for one line."""
+    square = sorted(
+        (unit for unit in units if can_square(unit)),
+        key=lambda unit: (-unit.men, unit.index),
+    )
+    plain = sorted(
+        (unit for unit in units if not can_square(unit)),
+        key=lambda unit: (-unit.men, unit.index),
+    )
+    count = len(units)
+    if count == 0:
+        return []
+    if count == 1:
+        return [square[0] if square else plain[0]]
+
+    left = square.pop(0) if square else None
+    right = square.pop(0) if square else None
+    middle = [*plain, *square]
+    if left is None:
+        left = middle.pop(0)
+    if right is None:
+        right = middle.pop(0)
+    return [left, *middle, right]
+
+
+def line_problem(line: LineIntent, max_coord: float) -> str | None:
+    """Plain reason when the row itself sits off the map."""
+    if abs(line.z) > max_coord:
+        return f"z {_num(line.z)} is more than {_num(max_coord)} m from the map centre"
+    if abs(line.x_center) > max_coord:
+        return (
+            f"x_center {_num(line.x_center)} is more than {_num(max_coord)} m from the map centre"
+        )
+    return None
+
+
+def _line_units(state: BattleState, our_alliance: int) -> list[Unit]:
+    found: dict[int, Unit] = {}
+    for unit in state.units:
+        if unit.alliance != our_alliance or unit.army != 1:
+            continue
+        if unit.index in found:
+            continue
+        if not _controllable(unit):
+            continue
+        found[unit.index] = unit
+    return list(found.values())
+
+
+def _controllable(unit: Unit) -> bool:
+    if unit.type is not UnitType.inf:
+        return False
+    if unit.gone or unit.men <= 0 or unit.shattered or unit.routing:
+        return False
+    return True
+
+
+def _can_square(unit: Unit, abilities: AbilityBook | None) -> bool:
+    if abilities is None:
+        return True
+    return abilities.allows(unit.index, SQUARE_ABILITY)
+
+
+def _enemy_centroid(state: BattleState, our_alliance: int) -> tuple[float, float] | None:
+    enemies = [
+        unit
+        for unit in state.units
+        if unit.alliance != our_alliance and unit.army == 1 and unit.men > 0 and not unit.gone
+    ]
+    if not enemies:
+        return None
+    return (
+        sum(unit.x for unit in enemies) / len(enemies),
+        sum(unit.z for unit in enemies) / len(enemies),
+    )
+
+
+def _facing(x: float, z: float, enemy: tuple[float, float] | None) -> float:
+    if enemy is None:
+        return 0.0
+    dx = enemy[0] - x
+    dz = enemy[1] - z
+    if dx == 0.0 and dz == 0.0:
+        return 0.0
+    degrees = math.degrees(math.atan2(dx, dz))
+    if degrees < 0.0:
+        degrees += 360.0
+    return degrees
+
+
+def _num(value: float) -> str:
+    whole = int(value)
+    if value == whole:
+        return str(whole)
+    return f"{value:g}"

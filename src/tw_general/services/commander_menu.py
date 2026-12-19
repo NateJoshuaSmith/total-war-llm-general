@@ -10,11 +10,17 @@ from pydantic.fields import FieldInfo
 from pydantic.types import AllowInfNan
 
 from tw_general.models.commander import INTENT_MAX, AssignOrder, IntentOrder
-from tw_general.models.decision import OrderIntent
+from tw_general.models.decision import (
+    LINE_SPACING_MAX,
+    LINE_SPACING_MIN,
+    OrderIntent,
+)
 from tw_general.services.order_validator import MAX_WIDTH_M, MIN_WIDTH_M
 
 # The camera order is a test tool. The general's menu does not offer it.
 NOT_FOR_THE_GENERAL = frozenset({"camera"})
+# A wing commands its own units. The line is the general's.
+NOT_FOR_A_WING = frozenset({"line"})
 
 _EXAMPLE_VALUES: dict[str, object] = {
     "unit": 1,
@@ -51,6 +57,8 @@ def menu_text(*, for_general: bool = True) -> str:
     for action, model in iter_order_models():
         if action in NOT_FOR_THE_GENERAL:
             continue
+        if not for_general and action in NOT_FOR_A_WING:
+            continue
         example, notes = _example(model, action)
         lines.append("")
         lines.append(action)
@@ -62,6 +70,11 @@ def menu_text(*, for_general: bool = True) -> str:
             lines.append(f"  note: {note}")
         if action == "ability":
             lines.append("  note: abilities depend on the unit; see that unit's line in the report")
+        if action == "line":
+            lines.append(
+                "  note: places living infantry in a row; cavalry and guns stay out; "
+                "units that can form square take the ends"
+            )
         lines.append(f"  example: {json.dumps(example, ensure_ascii=False)}")
     if for_general:
         lines.extend(_command_lines())
@@ -129,6 +142,8 @@ def _example(model: type[BaseModel], action: str) -> tuple[dict[str, object], li
             data = trial
     built = model.model_validate(data)
     dumped = built.model_dump(mode="json", exclude_none=True)
+    if action == "line":
+        return {"action": "line", "z": 200}, notes
     return dict(dumped), notes
 
 
@@ -180,8 +195,12 @@ def _describe(name: str, field: FieldInfo) -> str:
     # Line width uses the order checker's limits.
     if name == "width":
         parts.append(f"{MIN_WIDTH_M:g} to {MAX_WIDTH_M:g} m")
+    if name == "spacing":
+        parts.append(f"{LINE_SPACING_MIN:g} to {LINE_SPACING_MAX:g} m")
     for item in field.metadata:
         if name == "width" and isinstance(item, (Ge, Gt, Le, Lt)):
+            continue
+        if name == "spacing" and isinstance(item, (Ge, Gt, Le, Lt)):
             continue
         if isinstance(item, Ge):
             parts.append(f">= {item.ge}")
