@@ -30,10 +30,10 @@ Guns stay 80 to 100 m behind our infantry line, never level with it or in front.
 
 ## Enemy cavalry
 
-Their cavalry rides round the ends of the line and breaks units one after another.
+Their cavalry rides round the ends of the line and breaks units.
 
-- Within 300 m of an exposed unit (a flank, the reserve), form `square_formation` now. Waiting for the charge is too late.
-- Square cannot move or form in melee, and guns hurt it. `square_formation` is a toggle: order it again to leave square once the cavalry has gone.
+- Do not order `square_formation` yourself: the game squares infantry when cavalry charges and leaves square when it has gone. It is a toggle, so your order can flip a good square back out. A unit stuck in square with no cavalry near: give it a move.
+- Guns hurt a square.
 - Turn nearby infantry to shoot cavalry that has stopped.
 
 ## Our cavalry
