@@ -25,6 +25,11 @@ from tw_general.repositories.commander_files import (
     CommanderFiles,
     DecisionLog,
 )
+from tw_general.services.auto_engage import (
+    AUTO_ENGAGE_MARK,
+    auto_engage_enabled,
+    auto_engage_orders,
+)
 from tw_general.services.battle_over import battle_over
 from tw_general.services.order_validator import OrderValidator
 from tw_general.services.report import (
@@ -103,6 +108,7 @@ class CommanderDecider:
         self._last_squared: set[int] = set()
         self._force_full = False
         self._idle_watch = IdleWatch()
+        self._idle_ids: frozenset[str] = frozenset()
         self._battle_watch = BattleWatch()
 
     def prepare(self) -> None:
@@ -116,6 +122,7 @@ class CommanderDecider:
         self._last_squared = set()
         self._force_full = False
         self._idle_watch.clear()
+        self._idle_ids = frozenset()
         self._battle_watch.clear()
 
     def set_log_wing(self, wing: str | None) -> None:
@@ -132,6 +139,7 @@ class CommanderDecider:
 
     def decide(self, state: BattleState, report: str) -> Decision:
         self._battle_over = self._battle_over or battle_over(state)
+        self._note_reflexes(state)
         # Handle a waiting decision first so this request carries its result.
         handled = self._take_decision(state)
         self._write_request(state, report)
@@ -202,6 +210,7 @@ class CommanderDecider:
         only_units = None if self._wing is None else set(owned)
         include_enemies = self._wing is None
         idle = self._idle_watch.observe(state, self._our_alliance, self._squared)
+        self._idle_ids = idle
         battle = self._battle_watch.observe(state, self._our_alliance)
         if full or self._last_state is None or self._last_request_id is None:
             report = build_report(
@@ -360,6 +369,9 @@ class CommanderDecider:
                 for item in commands.rejected
             )
         accepted = list(checked.accepted)
+        auto_accepted, auto_rejected = self._auto_engage(state, accepted, owners)
+        accepted.extend(auto_accepted)
+        rejected.extend(auto_rejected)
         seconds = self._seconds_since(parsed.request_id)
         self._plan = parsed.plan
         self._silence_from = self._clock()
@@ -368,14 +380,76 @@ class CommanderDecider:
         self._note_square_orders(accepted)
         for order in accepted:
             self._idle_watch.note_order(order.unit, self._our_alliance)
+        auto_ids = {id(order) for order in auto_accepted}
         logged = [_order_json(order) for order in applied] + [
-            _order_json(order) for order in accepted
+            _order_json(order, mark=AUTO_ENGAGE_MARK if id(order) in auto_ids else None)
+            for order in accepted
         ]
         self._record(parsed.request_id, parsed.plan, logged, rejected, seconds)
         return Decision(
             orders=accepted,
             plan=parsed.plan,
             note=_note(parsed.plan, accepted, rejected, commands=bool(applied)),
+        )
+
+    def _auto_engage(
+        self,
+        state: BattleState,
+        accepted: list[OrderIntent],
+        owners: dict[int, str] | None,
+    ) -> tuple[list[AttackIntent], list[dict[str, object]]]:
+        """Send idle infantry into the fight when the model left them standing."""
+        if not auto_engage_enabled():
+            return [], []
+        moved = {
+            order.unit
+            for order in accepted
+            if isinstance(order, (MoveIntent, HaltIntent, AttackIntent, ReleaseIntent))
+        }
+        proposed = auto_engage_orders(
+            state,
+            self._our_alliance,
+            self._idle_ids,
+            self._squared,
+            moved,
+            owned=self._auto_engage_owned(state),
+        )
+        if not proposed:
+            return [], []
+        extra = self._validator.validate(
+            state,
+            self._our_alliance,
+            [*accepted, *proposed],
+            owner=self._wing,
+            owners=owners,
+        )
+        proposed_units = {order.unit for order in proposed}
+        auto_accepted = [
+            order
+            for order in extra.accepted
+            if isinstance(order, AttackIntent) and order.unit in proposed_units
+        ]
+        auto_rejected = [
+            {
+                "order": _order_json(item.intent, mark=AUTO_ENGAGE_MARK),
+                "reason": f"{AUTO_ENGAGE_MARK}: {item.reason}",
+            }
+            for item in extra.rejected
+            if isinstance(item.intent, AttackIntent) and item.intent in proposed
+        ]
+        return auto_accepted, auto_rejected
+
+    def _auto_engage_owned(self, state: BattleState) -> frozenset[int] | None:
+        if self._wing is not None:
+            return self._owned_indexes()
+        if self._roster is None or not self._roster.roster().wings:
+            return None
+        return frozenset(
+            unit.index
+            for unit in state.units
+            if unit.alliance == self._our_alliance
+            and unit.army == 1
+            and self._general_owns(unit.index)
         )
 
     def _apply_commands(
@@ -635,8 +709,15 @@ def _indexes(state: BattleState, *, ours: bool, our_alliance: int) -> list[int]:
     return sorted(found)
 
 
-def _order_json(order: OrderIntent | AssignOrder | IntentOrder) -> dict[str, object]:
-    return order.model_dump(mode="json", exclude_none=True)
+def _order_json(
+    order: OrderIntent | AssignOrder | IntentOrder,
+    *,
+    mark: str | None = None,
+) -> dict[str, object]:
+    payload = order.model_dump(mode="json", exclude_none=True)
+    if mark:
+        payload["mark"] = mark
+    return payload
 
 
 def _roster_rows(roster: WingRosterService) -> list[dict[str, object]]:
