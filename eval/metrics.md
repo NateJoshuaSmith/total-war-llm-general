@@ -22,3 +22,7 @@ One row per `test_run --full-battle`, added by the run itself. Report chars is h
 | 2026-12-18 | test4 | commander | FAIL (Napoleon.exe exited (crash or closed)) | - | 2.2 | 2440 -> 2440 | 2256 -> 2256 | 3 | 12.091 / 63.039 | 2328 / 2332 | 20 | 0 | 0 | 0 | 3; centre 1 p50 6.051; left 3 p50 6.057; right 4 p50 6.049 |
 | 2026-12-18 | test4 | commander | FAIL (Napoleon.exe exited (crash or closed)) | - | 1.0 | 2440 -> 2440 | 2256 -> 2256 | 2 | 6.06 / 8.572 | 2330 / 2331 | 20 | 0 | 0 | 0 | 3; left 2 p50 6.051; centre 1 p50 6.062; right 2 p50 6.071 |
 | 2026-12-18 | test4 | commander | PASS | ours | 18.6 | 2440 -> 1486 | 2256 -> 167 | 35 | 9.076 / 24.176 | 2301 / 2445 | 212 | 0 | 0 | 0 | 3; left 45 p50 12.094; centre 1 p50 6.071; right 48 p50 6.052 |
+| 2026-12-19 | test2 | commander | PASS | none | 20.0 | 816 -> 378 | 548 -> 85 | 60 | 6.03 / 12.067 | 985 / 1238 | 100 | 0 | 0 | 0 | 0 |
+| 2026-12-19 | test3 | commander | PASS | none | 20.0 | 944 -> 515 | 476 -> 107 | 60 | 6.028 / 12.048 | 1006 / 1094 | 69 | 0 | 0 | 0 | 0 |
+| 2026-12-19 | test4 | commander | PASS | none | 20.0 | 2440 -> 1183 | 2256 -> 581 | 60 | 9.041 / 12.058 | 2545 / 2917 | 113 | 0 | 0 | 0 | 0 |
+| 2026-12-19 | ai_attacks | commander | PASS | none | 20.0 | 816 -> 816 | 588 -> 588 | 60 | 6.027 / 12.049 | 939 / 950 | 65 | 0 | 0 | 0 | 0 |
