@@ -16,9 +16,10 @@
 -- reflex_closing_m (0 to 50) is a test setting for how much closing counts.
 -- reflex_release_m (0 to 1000) is a test setting for how far cavalry must be
 -- before a square is left. Absent leaves that distance at 200.
--- Infantry and artillery that are standing still turn to face the nearest
--- enemy within 150 m when they are more than 35 degrees off. reflex_face_m
--- (0 to 300) is that distance. 0 turns the face reflex off.
+-- Infantry that are standing still turn to face the nearest enemy within
+-- 150 m when they are more than 35 degrees off. reflex_face_m (0 to 300)
+-- is that distance. 0 turns the face reflex off. Artillery is left out
+-- until a turn in place is checked in Napoleon.
 -- TWLLM_OUR_ALLIANCE is the first line when this script is deployed. It is
 -- the Lua alliance we command, 1 or 2. The battle file's our_side is the XML
 -- id, one less: 0 is the player (Lua alliance 1) and 1 is Lua alliance 2.
@@ -74,6 +75,10 @@ local last_move_width = {}
 local face_hold = {}
 local face_ready_tick = {}
 local face_last_pos = {}
+-- Last move, attack or halt for that unit. An attack stays until a move or halt.
+local last_face_order = {}
+-- Set on release so the reflex does not take the unit back from the game's AI.
+local released = {}
 -- A failed ability can make the next count() return a non-number. The skip
 -- line is once per battle. The following tick says whether it reads again.
 local count_skip_logged = false
@@ -138,6 +143,8 @@ function twllm_test_reset()
   face_hold = {}
   face_ready_tick = {}
   face_last_pos = {}
+  last_face_order = {}
+  released = {}
   count_skip_logged = false
   count_followup_due = false
   our_side_logged = false
@@ -875,9 +882,13 @@ local function apply_one(order)
     general_square[order.unit] = nil
   end
   -- A move, attack or halt stops the face reflex until this unit stands still
-  -- again. The order tick itself does not count as standing still.
+  -- again. The order tick itself does not count as standing still. Those three
+  -- also take a released unit back. An attack then keeps the reflex off until
+  -- a later move or halt, because the unit stops to shoot.
   if movement then
     face_hold[order.unit] = tick_count
+    last_face_order[order.unit] = order.action
+    released[order.unit] = nil
   end
   if order.action == "move" and order.width ~= nil then
     last_move_width[order.unit] = order.width
@@ -895,6 +906,7 @@ local function apply_one(order)
   end)
   if order.action == "release" then
     controllers[order.unit] = nil
+    released[order.unit] = true
   end
   finish_unless_skipped(order, ok, err)
 end
@@ -1217,8 +1229,9 @@ function twllm_bearing_off(bearing, facing)
   return delta
 end
 
+-- Infantry only. A turn in place on an unlimbered gun is untested in Napoleon.
 local function our_face_unit(row)
-  return (row.kind == "inf" or row.kind == "art") and row.men ~= nil and row.men > 0
+  return row.kind == "inf" and row.men ~= nil and row.men > 0
     and row.routing_no and row.shattered_no and row.x ~= nil
 end
 
@@ -1279,6 +1292,8 @@ end
 function twllm_face_decision(row, enemies, tick)
   if face_range_m <= 0 then return nil end
   if not our_face_unit(row) then return nil end
+  if released[row.index] then return nil end
+  if last_face_order[row.index] == "attack" then return nil end
   if in_square(row.index) then return nil end
   local held = face_hold[row.index]
   local still = stood_still(row)

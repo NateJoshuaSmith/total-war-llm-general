@@ -115,6 +115,8 @@ describe("face the enemy reflex", function()
         if fault.message then error(fault.message, 0) end
       end,
       halt = function() calls[#calls + 1] = "halt" end,
+      attack_unit = function() calls[#calls + 1] = "attack_unit" end,
+      release_control = function() calls[#calls + 1] = "release_control" end,
       perform_special_ability = function() calls[#calls + 1] = "perform_special_ability" end,
     }
     local army = {
@@ -304,6 +306,52 @@ describe("face the enemy reflex", function()
     if not ok then error(err, 0) end
   end)
 
+  it("skips a released unit until a move, attack or halt", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      orders_text = "seq=2\nunit=1\nx=0\nz=0\nrun=0\nend\n"
+      tick()
+      orders_text = "seq=3\nunit=1\naction=release\nend\n"
+      tick()
+      assert.are.equal(1, count_text("applied: released unit 1"))
+      local created_after_release = seen.created
+      tick()
+      tick()
+      tick()
+      tick()
+      tick()
+      assert.are.equal(0, face_calls())
+      assert.are.equal(created_after_release, seen.created)
+      orders_text = "seq=4\nunit=1\naction=halt\nend\n"
+      tick()
+      tick()
+      assert.are.equal(1, face_calls())
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("skips a unit whose last movement order was attack until a move or halt", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      orders_text = "seq=2\nunit=1\naction=attack\ntarget=1\nrun=0\nend\n"
+      tick()
+      assert.are.equal(1, count_text("-> target 1"))
+      tick()
+      tick()
+      tick()
+      assert.are.equal(0, face_calls())
+      orders_text = "seq=3\nunit=1\naction=halt\nend\n"
+      tick()
+      tick()
+      assert.are.equal(1, face_calls())
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
   it("uses the width of the last move that had one", function()
     install()
     local ok, err = pcall(function()
@@ -318,12 +366,12 @@ describe("face the enemy reflex", function()
     if not ok then error(err, 0) end
   end)
 
-  it("turns artillery and leaves cavalry and a routing enemy alone", function()
+  it("leaves artillery, cavalry and a routing enemy alone", function()
     install(live_unit("art", 0, 0, { bearing = 180 }), live_unit("inf", 0, 100))
     local ok, err = pcall(function()
       tick()
       tick()
-      assert.are.equal(1, face_calls())
+      assert.are.equal(0, face_calls())
     end)
     restore()
     if not ok then error(err, 0) end

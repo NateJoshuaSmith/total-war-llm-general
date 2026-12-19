@@ -248,9 +248,9 @@ If a side's unit count is not a finite number, the reflex skips that tick instea
 
 ## Face the enemy reflex
 
-Infantry and artillery turn to face a nearby enemy without waiting for the general. Each tick applies orders, then the cavalry-square reflex, then this reflex, then writes the state file. The whole reflex is in its own `pcall`. One unit's failure does not stop the others, and it does not stop the state write.
+Infantry turn to face a nearby enemy without waiting for the general. Artillery is left out for now: a move to the gun's own spot has not been checked in Napoleon, and it may limber the gun and stop firing. Guns can come back in a follow-up once that is tested. Each tick applies orders, then the cavalry-square reflex, then this reflex, then writes the state file. The whole reflex is in its own `pcall`. One unit's failure does not stop the others, and it does not stop the state write.
 
-The general is cavalry in the state file, so skipping cavalry leaves him alone. A unit of ours is checked when it is infantry or artillery, alive (`men` > 0), not routing and not shattered. If `is_shattered` or `is_routing` is missing or throws, that answer counts as no.
+The general is cavalry in the state file, so skipping cavalry leaves him alone. A unit of ours is checked when it is infantry, alive (`men` > 0), not routing and not shattered. If `is_shattered` or `is_routing` is missing or throws, that answer counts as no.
 
 The reflex picks the nearest living, non-routing enemy at or inside `reflex_face_m` (default 150 m). Among several at the same distance, it picks the lowest index. If the unit's `bearing` is more than 35° off the direction to that enemy, it turns in place: `goto_location_angle_width(own position, angle_to_enemy, width, false)`. 0 faces +z, clockwise, the same as `bearing`. The width is the width of that unit's last move order if the move had one, otherwise 90.
 
@@ -258,12 +258,16 @@ It turns only when all of these are true:
 
 - the unit stood still since the last tick (moved under 3 m)
 - the unit is not in square, whether the reflex or the general put it there
+- the unit has not been released
+- the unit's last move, attack or halt was not an attack
 - no living enemy is within 20 m
 - at least 15 s of game time have passed since that unit last turned
 
 The first tick has no previous position, so it never turns. At exactly 150 m it can turn. At exactly 35° off it does not. At exactly 20 m an enemy counts as melee and it does not turn.
 
-A `move`, `attack` or `halt` for that unit stops the reflex until the unit stands still again. The order tick itself does not count as standing still, so the reflex does not fight the general's order on the tick it arrives. Release, camera and the mode toggles do not stop it.
+A `move` or `halt` for that unit stops the reflex until the unit stands still again. The order tick itself does not count as standing still, so the reflex does not fight the general's order on the tick it arrives. An `attack` stops it until the general gives that unit a `move` or `halt`: after `attack_unit` the unit stops at about 90 m to shoot, so standing still is not a reason to turn. Camera and the mode toggles do not stop it.
+
+A `release` hands the unit back to the game's AI and sets a released flag. The reflex skips that unit, so it does not take control again. The general's silence fallback sends the same release orders. A later `move`, `attack` or `halt` for that unit clears the flag.
 
 If this reflex or an earlier order already took control, that same controller is reused. The first time, it creates one the same way an order does (`create_unit_controller`, `add_units`, `take_control`).
 
