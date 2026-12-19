@@ -11,6 +11,7 @@ CAVALRY_THREAT_METERS = 300
 WEAK_BELOW_PERCENT = 50
 FRONT_WITHIN_DEGREES = 45.0
 REAR_BEYOND_DEGREES = 135.0
+FLANKED_LIMIT = 8
 
 _COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 # atan2 can fall a hair short of an exact boundary (202.5 came back as 202.49999999999997).
@@ -296,6 +297,8 @@ def _nearest(unit: Unit, enemies: list[Unit]) -> Unit | None:
     best: Unit | None = None
     best_key: tuple[float, int, int, int] | None = None
     for enemy in enemies:
+        if enemy.routing is True:
+            continue
         key = (
             distance(unit.x, unit.z, enemy.x, enemy.z),
             enemy.alliance,
@@ -317,40 +320,40 @@ def _any_within(unit: Unit, others: list[Unit], limit: float) -> bool:
 
 
 def _flanked(ours: list[Unit], enemies: list[Unit]) -> str:
-    parts: list[str] = []
+    threats: list[tuple[float, Unit, Unit, str]] = []
     for unit in ours:
         threat = _flank_threat(unit, enemies)
         if threat is None:
             continue
-        enemy, side = threat
-        meters = _meters(distance(unit.x, unit.z, enemy.x, enemy.z))
-        parts.append(f"{_unit_id(unit)} {side} by {_unit_id(enemy)} {meters}m")
-    if not parts:
+        enemy, side, gap = threat
+        threats.append((gap, unit, enemy, side))
+    if not threats:
         return "none"
+    threats.sort(key=lambda item: (item[0], item[1].alliance, item[1].army, item[1].index))
+    shown = threats[:FLANKED_LIMIT]
+    parts = [
+        f"{_unit_id(unit)} {side} by {_unit_id(enemy)} {_meters(gap)}m"
+        for gap, unit, enemy, side in shown
+    ]
+    extra = len(threats) - len(shown)
+    if extra:
+        parts.append(f"+{extra} more")
     return "; ".join(parts)
 
 
-def _flank_threat(unit: Unit, enemies: list[Unit]) -> tuple[Unit, str] | None:
+def _flank_threat(unit: Unit, enemies: list[Unit]) -> tuple[Unit, str, float] | None:
     if unit.bearing is None:
         return None
-    best: Unit | None = None
-    best_side = ""
-    best_key: tuple[float, int, int, int] | None = None
-    for enemy in enemies:
-        gap = distance(unit.x, unit.z, enemy.x, enemy.z)
-        if gap > WITHIN_METERS:
-            continue
-        side = facing_side(unit.bearing, enemy.x - unit.x, enemy.z - unit.z)
-        if side == "front":
-            continue
-        key = (gap, enemy.alliance, enemy.army, enemy.index)
-        if best_key is None or key < best_key:
-            best_key = key
-            best = enemy
-            best_side = side
-    if best is None:
+    nearest = _nearest(unit, enemies)
+    if nearest is None:
         return None
-    return best, best_side
+    gap = distance(unit.x, unit.z, nearest.x, nearest.z)
+    if gap > WITHIN_METERS:
+        return None
+    side = facing_side(unit.bearing, nearest.x - unit.x, nearest.z - unit.z)
+    if side == "front":
+        return None
+    return nearest, side, gap
 
 
 def _cavalry_threats(ours: list[Unit], enemies: list[Unit]) -> list[Unit]:

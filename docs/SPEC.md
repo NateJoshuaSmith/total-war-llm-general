@@ -306,8 +306,8 @@ Each `u=` line gains, in this order after `men_alive`: `initial_men`, `bearing` 
 A service turns `BattleState` into a short text report for Claude (and people). It must include:
 - each of our units: index, type, strength as a % of starting men, position, and status (routing / shattered / ammo low). When the commander is running, the line also lists that unit's abilities (see Unit abilities)
 - each enemy unit, the same way
-- the **nearest enemy** to each of our units, with distance in meters and rough direction (N/NE/E/... using +z as north). When that unit's bearing is known, the line also says whether the enemy is on its `front` (within 45° of facing), `left`, `right` or `rear` (more than 135°), for example `near a1.1.4 85m N (on left)`. A missing bearing leaves the tag off.
-- simple flags: a unit with enemies within 150 m, enemy cavalry within 300 m of our infantry, our units below 50% strength, and a `flanked:` line of our units that have an enemy within 150 m on a side or rear (`a2.1.6 left by a1.1.4 85m`; `flanked: none` when there are none). A unit with no bearing is left off that line.
+- the **nearest enemy** to each of our units, with distance in meters and rough direction (N/NE/E/... using +z as north). Routing enemies are skipped. When that unit's bearing is known, the line also says whether the enemy is on its `front` (within 45° of facing), `left`, `right` or `rear` (more than 135°), for example `near a1.1.4 85m N (on left)`. A missing bearing leaves the tag off.
+- simple flags: a unit with enemies within 150 m, enemy cavalry within 300 m of our infantry, our units below 50% strength, and a `flanked:` line of our units whose nearest living enemy (the same one as `near`, routing skipped) is within 150 m on a side or rear (`a2.1.6 left by a1.1.4 85m`; `flanked: none` when there are none). Entries are closest first, at most 8, then `+N more`. A unit with no bearing is left off that line.
 - army totals for both sides (men now / at start)
 
 The report stays small, aiming for under 2,000 tokens for a 40-unit battle, because Phase 3 sends it every tick.

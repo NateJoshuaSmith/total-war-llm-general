@@ -23,6 +23,7 @@ def _unit(
     army: int = 1,
     ammo: int | None = None,
     bearing: float | None = None,
+    routing: bool | None = None,
 ) -> Unit:
     return Unit(
         alliance=alliance,
@@ -35,6 +36,7 @@ def _unit(
         type=kind,
         ammo=ammo,
         bearing=bearing,
+        routing=routing,
     )
 
 
@@ -450,7 +452,7 @@ def test_flanked_ignores_a_front_shot_and_a_far_flank() -> None:
     assert _flag(build_report(far), "flanked") == "flanked: none"
 
 
-def test_flanked_uses_a_side_enemy_even_when_the_nearest_is_in_front() -> None:
+def test_flanked_only_when_the_nearest_enemy_is_on_a_side_or_rear() -> None:
     state = BattleState(
         tick=1,
         units=[
@@ -461,7 +463,72 @@ def test_flanked_uses_a_side_enemy_even_when_the_nearest_is_in_front() -> None:
     )
     report = build_report(state)
     assert "near a1.1.1 50m N (on front)" in report
-    assert _flag(report, "flanked") == "flanked: a2.1.1 right by a1.1.2 80m"
+    assert _flag(report, "flanked") == "flanked: none"
+
+
+def test_near_and_flanked_skip_routing_enemies() -> None:
+    side_only = BattleState(
+        tick=1,
+        units=[
+            _unit(2, 1, 0, 0, bearing=0.0),
+            _unit(1, 1, 40, 0, routing=True),
+            _unit(1, 2, 0, 90),
+        ],
+    )
+    report = build_report(side_only)
+    assert "near a1.1.2 90m N (on front)" in report
+    assert "near a1.1.1" not in report
+    assert _flag(report, "flanked") == "flanked: none"
+
+    standing_flank = BattleState(
+        tick=1,
+        units=[
+            _unit(2, 1, 0, 0, bearing=0.0),
+            _unit(1, 1, 40, 0, routing=True),
+            _unit(1, 2, 85, 0),
+        ],
+    )
+    report = build_report(standing_flank)
+    assert "near a1.1.2 85m E (on right)" in report
+    assert _flag(report, "flanked") == "flanked: a2.1.1 right by a1.1.2 85m"
+
+    only_routing = BattleState(
+        tick=1,
+        units=[
+            _unit(2, 1, 0, 0, bearing=0.0),
+            _unit(1, 1, 40, 0, routing=True),
+        ],
+    )
+    report = build_report(only_routing)
+    assert "near none" in report
+    assert _flag(report, "flanked") == "flanked: none"
+
+
+def test_flanked_lists_closest_first_and_caps_at_eight() -> None:
+    units: list[Unit] = []
+    for index in range(1, 10):
+        units.append(_unit(2, index, index * 400, 0, bearing=0.0))
+        units.append(_unit(1, index, index * 400 + 40 + index, 0))
+    report = build_report(BattleState(tick=1, units=units))
+    line = _flag(report, "flanked")
+    assert line.startswith("flanked: a2.1.1 right by a1.1.1 41m;")
+    assert "a2.1.8 right by a1.1.8 48m" in line
+    assert "a2.1.9" not in line
+    assert line.endswith("; +1 more")
+    assert line.count(" by ") == 8
+
+    closer_later = BattleState(
+        tick=1,
+        units=[
+            _unit(2, 1, 0, 0, bearing=0.0),
+            _unit(2, 2, 200, 0, bearing=0.0),
+            _unit(1, 1, 120, 0),
+            _unit(1, 2, 250, 0),
+        ],
+    )
+    assert _flag(build_report(closer_later), "flanked") == (
+        "flanked: a2.1.2 right by a1.1.2 50m; a2.1.1 right by a1.1.1 120m"
+    )
 
 
 def test_replay_fixture_builds_a_report() -> None:
