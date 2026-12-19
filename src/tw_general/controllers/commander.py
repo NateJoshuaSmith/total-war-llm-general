@@ -4,6 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from tw_general.clients.claude_cli import ClaudeCliClient
 from tw_general.controllers.bridge import default_commander_dir
 from tw_general.models.wing import WING_NAME_ERROR, is_wing_name
 from tw_general.repositories.commander_files import CommanderFiles
@@ -12,6 +13,7 @@ from tw_general.repositories.playbook import (
     packaged_playbook,
     packaged_wing_playbook,
 )
+from tw_general.services.commander_auto import DEFAULT_EVERY_S, DEFAULT_MODEL, CommanderAuto
 from tw_general.services.commander_tool import CommanderTool
 
 
@@ -57,22 +59,47 @@ def _parser() -> argparse.ArgumentParser:
         parents=[common],
         help="Say whether the bridge is writing requests.",
     )
+    auto = commands.add_parser(
+        "auto",
+        parents=[common],
+        help="Decide each request with one short Claude call.",
+    )
+    auto.add_argument(
+        "--model",
+        default=DEFAULT_MODEL,
+        help="Claude model alias. Default haiku.",
+    )
+    auto.add_argument(
+        "--every",
+        type=float,
+        default=DEFAULT_EVERY_S,
+        help="Seconds to wait between decisions. Default 20.",
+    )
     return parser
 
 
-def _tool(folder: str | None, wing: str | None) -> CommanderTool:
+def _folder(folder: str | None, wing: str | None) -> Path:
     path = Path(folder) if folder else default_commander_dir()
     if wing is not None:
         if not is_wing_name(wing):
             print(WING_NAME_ERROR)
             raise SystemExit(2)
         path = path / wing
+    return path
+
+
+def _tool(folder: str | None, wing: str | None) -> CommanderTool:
+    path = _folder(folder, wing)
     book = packaged_wing_playbook() if wing is not None else packaged_playbook()
     return CommanderTool(
         CommanderFiles(path),
         PlaybookRepository(book),
         wing=wing,
     )
+
+
+def _claude_client() -> ClaudeCliClient:
+    return ClaudeCliClient()
 
 
 def _decision_text(args: argparse.Namespace) -> str:
@@ -106,6 +133,17 @@ def main(argv: list[str] | None = None) -> None:
         code, text = 0, tool.playbook()
     elif args.command == "status":
         code, text = 0, tool.status()
+    elif args.command == "auto":
+        path = _folder(args.commander_dir, args.wing)
+        loop = CommanderAuto(
+            tool,
+            CommanderFiles(path),
+            _claude_client(),
+            model=args.model,
+            every_s=args.every,
+            log=lambda line: sys.stdout.write(line if line.endswith("\n") else line + "\n"),
+        )
+        raise SystemExit(loop.run())
     else:
         print(f"unknown command: {args.command}")
         raise SystemExit(2)

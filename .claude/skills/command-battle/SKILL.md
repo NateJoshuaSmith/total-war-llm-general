@@ -5,7 +5,15 @@ description: Command a Napoleon battle as the general through the local commande
 
 # Command a battle
 
-You are the general for one battle. Do not call an API and do not import a Claude client. Read requests and send orders with the commander tool.
+You start the general. You do not decide each tick yourself. Do not call an API and do not import a Claude client. `commander auto` makes one short Claude call per decision.
+
+Nathan must install the Claude Code CLI once and log in with his Claude plan. In PowerShell:
+
+```
+irm https://claude.ai/install.ps1 | iex
+```
+
+Then open a new terminal, run `claude`, and finish the browser login. If `claude` is not on PATH, set `TWLLM_CLAUDE_CMD` to the full path of the CLI. If that variable is unset, auto also looks for `%USERPROFILE%\.local\bin\claude.exe`.
 
 ## Start the battle
 
@@ -19,22 +27,39 @@ It runs until one side is beaten or 25 minutes of battle pass (`--max-minutes` t
 
 The tool uses `runs/commander/`.
 
-## Read this once
+## Run the general
+
+Start this in the background and leave it running:
 
 ```
-python -m tw_general.controllers.commander playbook
-python -m tw_general.controllers.commander menu
+python -m tw_general.controllers.commander auto
 ```
 
-The camera is a test tool. It is not in the menu. Do not send a camera order.
+It waits for each request, asks Claude once, and sends the JSON decision. A bad reply sends nothing; the bridge already handles a quiet commander. It stops when the battle is over, or after 3 waits with no new request if the run has ended.
 
-## Every decision
+`--every 20` is the default gap between decisions. `--model haiku` is the default model. Pass `--model sonnet` to use Sonnet.
 
-Keep each decision short. The battle keeps moving. Give a few orders, not one for every unit. Silence for 60 seconds hands the army to the game's AI.
+The camera is a test tool. Auto will not be asked to send a camera order.
 
-1. `python -m tw_general.controllers.commander wait`
-2. Read the request. Pick a plan and a few orders.
-3. Send them. Leave out `request_id` to use the request `wait` just printed.
+## With wings
+
+Use this on a full army (`test4`). Start the battle as above, with `--battle test4`.
+
+Start the general with `commander auto` as above. After wings exist, start one `commander auto --wing NAME` per wing (`left`, `centre`, `right`, or `reserve`). Each wing loop uses that wing's folder and the wing playbook.
+
+```
+python -m tw_general.controllers.commander auto --wing left
+```
+
+The general still assigns units and sets intents. A wing never sends `assign` or `intent`.
+
+## After
+
+Read `summary.txt` in the run folder `runs/<date-time>-test1/` (or `test4` when using wings). Also read `runs/commander/auto.jsonl` for the model, seconds, and tokens of each decision.
+
+## Hand commanding
+
+`wait` and `send` still work if you need to decide yourself. Read `playbook` and `menu` once, then loop `wait` and `send` until `wait` exits 3. Prefer `auto` unless Nathan asks you to command by hand.
 
 ```
 python -m tw_general.controllers.commander send --file decision.json
@@ -46,31 +71,4 @@ python -m tw_general.controllers.commander send --file decision.json
 {"plan": "hold the line", "orders": [{"action": "move", "unit": 1, "x": 60, "z": 0}]}
 ```
 
-`plan` is one line, at most 120 characters. `orders` may be empty, which means hold. `run` defaults to true, so the example move runs. Set `"run": false` to walk, which keeps a line together. You can also pass the JSON as the argument to `send`, or set the id with `--request`.
-
-4. Go back to `wait`.
-
-Stop when `wait` exits 3 and prints `battle over`. Exit 4 means it timed out: the bridge is probably not running.
-
-If `wait` times out because the run has ended, stop and read the summary.
-
-## With wings
-
-Use this on a full army (`test4`). Start the battle as above, with `--battle test4`.
-
-At the first request, set up the wings. Assign units, then give each wing an intent:
-
-```json
-{"plan": "split the line", "orders": [
-  {"action": "assign", "wing": "left", "units": [2, 3, 4]},
-  {"action": "intent", "wing": "left", "text": "hold the left flank, square if cavalry comes"}
-]}
-```
-
-Then start one **background subagent** per wing. Each one follows the `command-wing` skill and loops for the whole battle. A faster model is fine (for example Sonnet). Do not start a new subagent for each decision.
-
-After that, decide every 30-60 s: watch the wings (`commander status`), move units between them with `assign`, and change intents. You may still order any unit. Your order wins. With wings, 60 seconds of quiet is normal. Units you still own go back to the game's AI after 120 seconds.
-
-## After
-
-Read `summary.txt` in the run folder `runs/<date-time>-test1/` (or `test4` when using wings).
+`plan` is one line, at most 120 characters. `orders` may be empty, which means hold. `run` defaults to true, so the example move runs. Set `"run": false` to walk, which keeps a line together.

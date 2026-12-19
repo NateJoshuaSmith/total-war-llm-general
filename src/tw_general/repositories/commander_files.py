@@ -12,6 +12,7 @@ DECISION_FILE = "decision.json"
 RESULT_FILE = "result.json"
 LAST_SEEN_FILE = "last_seen"
 DECISION_LOG = "decisions.jsonl"
+AUTO_LOG = "auto.jsonl"
 
 
 class CommanderFiles:
@@ -92,6 +93,14 @@ class CommanderFiles:
         temporary = Path(str(path) + ".tmp")
         temporary.write_text(f"{request_id}\n", encoding="utf-8")
         _replace(temporary, path)
+
+    def append_jsonl(self, name: str, record: dict[str, object]) -> None:
+        """Add one JSON line. Used for the auto commander's per-decision log."""
+        self._folder.mkdir(parents=True, exist_ok=True)
+        line = json.dumps(record, ensure_ascii=False) + "\n"
+        with self.path(name).open("a", encoding="utf-8") as handle:
+            handle.write(line)
+            handle.flush()
 
 
 class DecisionLog:
