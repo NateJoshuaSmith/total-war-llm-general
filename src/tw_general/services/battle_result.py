@@ -12,8 +12,12 @@ END_PHASES = ("VictoryCountdown", "Complete")
 
 def men_by_side(state: BattleState, our_alliance: int) -> dict[str, int]:
     """Men still alive on our side and theirs, every army counted."""
-    ours = sum(max(unit.men, 0) for unit in state.units if unit.alliance == our_alliance)
-    theirs = sum(max(unit.men, 0) for unit in state.units if unit.alliance != our_alliance)
+    ours = sum(
+        max(unit.men, 0) for unit in state.units if unit.alliance == our_alliance and not unit.gone
+    )
+    theirs = sum(
+        max(unit.men, 0) for unit in state.units if unit.alliance != our_alliance and not unit.gone
+    )
     return {"ours": ours, "theirs": theirs}
 
 

@@ -24,11 +24,13 @@ DEFAULT_MAX_COORD_M = 1500.0
 
 ReasonKind = Literal[
     "no_such_unit",
+    "gone",
     "not_owner",
     "dead",
     "shattered",
     "routing",
     "no_such_target",
+    "target_gone",
     "target_dead",
     "target_shattered",
     "off_map",
@@ -162,6 +164,8 @@ class OrderValidator:
         if unit is None:
             reason = f"unit {intent.unit}: no such unit (we have {len(ours)})"
             return RejectedOrder(intent, reason, "no_such_unit")
+        if unit.gone:
+            return RejectedOrder(intent, f"unit {intent.unit}: gone", "gone")
         if owner not in (None, "general"):
             actual = (owners or {}).get(intent.unit, "general")
             if actual != owner:
@@ -246,6 +250,14 @@ def _assign_result(
             reason = f"unit {unit}: no such unit (we have {len(ours)})"
             refused.append(RejectedCommand(AssignOrder(wing=command.wing, units=[unit]), reason))
             continue
+        if found.gone:
+            refused.append(
+                RejectedCommand(
+                    AssignOrder(wing=command.wing, units=[unit]),
+                    f"unit {unit}: gone",
+                )
+            )
+            continue
         if found.men <= 0:
             refused.append(
                 RejectedCommand(
@@ -298,6 +310,9 @@ def _target_problem(intent: AttackIntent, enemies: dict[int, Unit]) -> RejectedO
             f"unit {intent.unit}: target {intent.target} does not exist (enemy has {len(enemies)})"
         )
         return RejectedOrder(intent, reason, "no_such_target")
+    if target.gone:
+        reason = f"unit {intent.unit}: target {intent.target} is gone"
+        return RejectedOrder(intent, reason, "target_gone")
     if target.men <= 0:
         reason = f"unit {intent.unit}: target {intent.target} is dead"
         return RejectedOrder(intent, reason, "target_dead")

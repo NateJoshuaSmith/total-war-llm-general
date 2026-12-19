@@ -116,6 +116,7 @@ def neighbour_edges(
             if unit.alliance == our_alliance
             and unit.army == 1
             and unit.men > 0
+            and not unit.gone
             and unit.index in item.units
         ]
         if not xs:

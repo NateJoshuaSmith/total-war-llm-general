@@ -121,6 +121,31 @@ def test_each_state_fixture_matches_its_snapshot() -> None:
         assert b"\r" not in snapshot
 
 
+def test_a_gone_unit_is_shown_as_gone() -> None:
+    state = BattleState(
+        tick=8,
+        units=[
+            _unit(2, 1, 0, 0),
+            Unit(
+                alliance=2,
+                army=1,
+                index=3,
+                x=10.0,
+                z=-5.0,
+                men=0,
+                initial_men=160,
+                type=UnitType.inf,
+                gone=True,
+            ),
+            _unit(1, 1, 0, 20),
+        ],
+    )
+    report = build_report(state)
+    assert "a2.1.3 inf gone" in report
+    assert "a2.1.1" in report
+    assert "units 1 skipped 1" in report.splitlines()[1]
+
+
 def test_our_side_0_titles_alliance_1_as_ours() -> None:
     state = BattleState(
         tick=3,

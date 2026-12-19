@@ -11,6 +11,10 @@
 -- "plan: <text>". It may be the only line besides seq and end. The advisor
 -- is not used: our own words there crash the game.
 -- Every tick rewrites twllm_state.txt.
+-- Each unit keeps the number it had at the first scan (its place in the
+-- army list then). When a unit leaves and the list shrinks, later units
+-- keep those numbers. Orders, controllers, the square reflex, the face reflex
+-- and abilities all use that stable number. A unit that has left is written with gone=1.
 -- After orders, infantry forms square on its own when enemy cavalry closes,
 -- and leaves square once that cavalry has gone. reflex_square=0 turns it off.
 -- reflex_closing_m (0 to 50) is a test setting for how much closing counts.
@@ -43,6 +47,8 @@ local last_seq_text, tick_count, last_reason, last_tick_error = nil, 0, nil, nil
 local last_plan_text = nil
 local shattered_logged = false
 local controllers = {}
+-- Per army: stable id -> the unit that had that list place at the first scan.
+local rosters = {}
 
 -- Cavalry square reflex. Distances are metres. Closing is how much nearer
 -- the cavalry got since the previous tick (our infantry walking toward it counts).
@@ -118,6 +124,7 @@ function twllm_test_reset()
   last_plan_text = nil
   shattered_logged = false
   controllers = {}
+  rosters = {}
   test_lines = {}
   square_trigger_m = 120
   charge_closing_m = 15
@@ -583,6 +590,209 @@ local function unit_kind(unit)
   return "other"
 end
 
+local function roster_key(alliance, army)
+  return tostring(alliance) .. "." .. tostring(army)
+end
+
+local function army_units_count(army_obj)
+  if army_obj == nil then return nil, nil end
+  local units = try(army_obj, "units")
+  if call_failed(units) or units == nil then return nil, nil end
+  local count = finite_number(try(units, "count"))
+  if count == nil then return nil, nil end
+  return units, count
+end
+
+local function unit_coords(unit)
+  local position = try(unit, "position")
+  if call_failed(position) or position == nil then return nil, nil end
+  local x = finite_number(try(position, "get_x"))
+  local z = finite_number(try(position, "get_z"))
+  if x == nil or z == nil then return nil, nil end
+  return x, z
+end
+
+local function snapshot_unit(unit)
+  local x, z = unit_coords(unit)
+  return {
+    unit = unit,
+    kind = unit_kind(unit),
+    initial_men = finite_number(try(unit, "initial_number_of_men")),
+    men = finite_number(try(unit, "number_of_men_alive")),
+    x = x,
+    z = z,
+  }
+end
+
+-- Kind and starting men. A missing read does not reject a match, so a stub
+-- unit with no type still maps by list place while the list length holds.
+local function fingerprint_match(rec, snap)
+  if rec.kind ~= nil and rec.kind ~= "" and snap.kind ~= nil and snap.kind ~= "" then
+    if rec.kind ~= snap.kind then return false end
+  end
+  if rec.initial_men ~= nil and snap.initial_men ~= nil then
+    if rec.initial_men ~= snap.initial_men then return false end
+  end
+  return true
+end
+
+local function match_gap(rec, snap)
+  if rec.x == nil or rec.z == nil or snap.x == nil or snap.z == nil then
+    return 1000000
+  end
+  local dx = snap.x - rec.x
+  local dz = snap.z - rec.z
+  return math.sqrt(dx * dx + dz * dz)
+end
+
+local function fill_record(rec, snap, list_index)
+  rec.unit = snap.unit
+  rec.kind = snap.kind ~= "" and snap.kind or rec.kind
+  rec.initial_men = snap.initial_men or rec.initial_men
+  rec.men = snap.men
+  if snap.x ~= nil then rec.x = snap.x end
+  if snap.z ~= nil then rec.z = snap.z end
+  rec.list_index = list_index
+  rec.gone = false
+end
+
+local function seed_roster(units, count)
+  local roster = { count = count, max_id = count, units = {} }
+  for index = 1, count do
+    local unit_index = index
+    local ok, unit = pcall(function() return units:item(unit_index) end)
+    local rec = {
+      gone = false,
+      list_index = unit_index,
+      deploy_index = unit_index,
+    }
+    if ok and unit ~= nil then
+      fill_record(rec, snapshot_unit(unit), unit_index)
+    end
+    roster.units[unit_index] = rec
+  end
+  return roster
+end
+
+local function living_count(roster)
+  local n = 0
+  for id = 1, roster.max_id do
+    local rec = roster.units[id]
+    if rec ~= nil and not rec.gone then n = n + 1 end
+  end
+  return n
+end
+
+local function slots_still_match(roster, units)
+  if living_count(roster) ~= roster.count then return false end
+  for id = 1, roster.max_id do
+    local rec = roster.units[id]
+    if rec ~= nil and not rec.gone then
+      if rec.list_index == nil then return false end
+      local list_index = rec.list_index
+      local ok, unit = pcall(function() return units:item(list_index) end)
+      if not ok or unit == nil then return false end
+      if not fingerprint_match(rec, snapshot_unit(unit)) then return false end
+    end
+  end
+  return true
+end
+
+local function update_slots(roster, units)
+  for id = 1, roster.max_id do
+    local rec = roster.units[id]
+    if rec ~= nil and not rec.gone and rec.list_index ~= nil then
+      local list_index = rec.list_index
+      local ok, unit = pcall(function() return units:item(list_index) end)
+      if ok and unit ~= nil then
+        fill_record(rec, snapshot_unit(unit), list_index)
+      end
+    end
+  end
+end
+
+-- List length changed, or a remembered slot no longer matches. Match each
+-- current unit to a living stable id by fingerprint, then by last position.
+-- Units that nothing matches are marked gone. No object-identity compare.
+local function rematch_roster(roster, units, count)
+  local current = {}
+  for index = 1, count do
+    local unit_index = index
+    local ok, unit = pcall(function() return units:item(unit_index) end)
+    if ok and unit ~= nil then
+      current[unit_index] = snapshot_unit(unit)
+    else
+      current[unit_index] = { unit = nil, kind = "", initial_men = nil, x = nil, z = nil }
+    end
+  end
+  local used = {}
+  for index = 1, count do
+    local snap = current[index]
+    local best_id, best_gap = nil, nil
+    for id = 1, roster.max_id do
+      local rec = roster.units[id]
+      if rec ~= nil and not rec.gone and not used[id] and fingerprint_match(rec, snap) then
+        local distance = match_gap(rec, snap)
+        if best_id == nil or distance < best_gap
+          or (distance == best_gap and id < best_id) then
+          best_id = id
+          best_gap = distance
+        end
+      end
+    end
+    if best_id ~= nil then
+      used[best_id] = true
+      fill_record(roster.units[best_id], snap, index)
+    end
+  end
+  for id = 1, roster.max_id do
+    local rec = roster.units[id]
+    if rec ~= nil and not rec.gone and not used[id] then
+      rec.gone = true
+      rec.list_index = nil
+      rec.unit = nil
+      rec.men = 0
+    end
+  end
+  roster.count = count
+end
+
+local function refresh_army(alliance, army, army_obj)
+  local units, count = army_units_count(army_obj)
+  if units == nil then return false end
+  local key = roster_key(alliance, army)
+  local roster = rosters[key]
+  if roster == nil then
+    rosters[key] = seed_roster(units, count)
+    return true
+  end
+  if count == roster.count and slots_still_match(roster, units) then
+    update_slots(roster, units)
+    return true
+  end
+  rematch_roster(roster, units, count)
+  return true
+end
+
+local function refresh_rosters()
+  local alliances = battle:alliances()
+  for alliance = 1, alliances:count() do
+    local armies = alliances:item(alliance):armies()
+    for army = 1, armies:count() do
+      refresh_army(alliance, army, armies:item(army))
+    end
+  end
+end
+
+local function roster_record(alliance, army, stable_id)
+  local roster = rosters[roster_key(alliance, army)]
+  if roster == nil then return nil, "missing" end
+  local rec = roster.units[stable_id]
+  if rec == nil then return nil, "missing" end
+  if rec.gone then return rec, "gone" end
+  return rec, nil
+end
+
 function twllm_unit_line(alliance, army, index, unit)
   local x, z = "", ""
   local position = try(unit, "position")
@@ -617,6 +827,41 @@ local function read_orders()
   return text or ""
 end
 
+local function gone_coord(value)
+  if value == nil then return "0.0" end
+  return string.format("%.1f", value)
+end
+
+local function gone_unit_line(alliance, army, index, rec)
+  local initial = ""
+  if rec.initial_men ~= nil then initial = string.format("%d", rec.initial_men) end
+  local kind = rec.kind or ""
+  return "u=" .. table.concat({
+    tostring(alliance),
+    tostring(army),
+    tostring(index),
+    gone_coord(rec.x),
+    gone_coord(rec.z),
+    "0",
+    initial,
+    "",
+    kind,
+    "",
+    "",
+    "",
+    "1",
+  }, ",")
+end
+
+local function write_live_line(parts, alliance, army, index, unit, ok)
+  local line, shattered_err = twllm_unit_line(alliance, army, index, unit)
+  if ok and shattered_err and not shattered_logged then
+    shattered_logged = true
+    log("is_shattered unavailable: " .. shattered_err)
+  end
+  parts[#parts + 1] = line .. ",0"
+end
+
 local function write_state()
   local parts = { "tick=" .. tick_count, "last_seq=" .. (last_seq_text or "") }
   local unit_count = 0
@@ -624,17 +869,27 @@ local function write_state()
   for alliance = 1, alliances:count() do
     local armies = alliances:item(alliance):armies()
     for army = 1, armies:count() do
-      local units = armies:item(army):units()
-      for index = 1, units:count() do
-        local ok, unit = pcall(function() return units:item(index) end)
-        if not ok then unit = nil end
-        local line, shattered_err = twllm_unit_line(alliance, army, index, unit)
-        if ok and shattered_err and not shattered_logged then
-          shattered_logged = true
-          log("is_shattered unavailable: " .. shattered_err)
+      local roster = rosters[roster_key(alliance, army)]
+      if roster ~= nil then
+        for id = 1, roster.max_id do
+          local rec = roster.units[id]
+          if rec ~= nil then
+            if rec.gone then
+              parts[#parts + 1] = gone_unit_line(alliance, army, id, rec)
+            else
+              write_live_line(parts, alliance, army, id, rec.unit or {}, rec.unit ~= nil)
+            end
+            unit_count = unit_count + 1
+          end
         end
-        parts[#parts + 1] = line
-        unit_count = unit_count + 1
+      else
+        local units = armies:item(army):units()
+        for index = 1, units:count() do
+          local ok, unit = pcall(function() return units:item(index) end)
+          if not ok then unit = nil end
+          write_live_line(parts, alliance, army, index, unit, ok)
+          unit_count = unit_count + 1
+        end
       end
     end
   end
@@ -696,9 +951,17 @@ local function their_army()
   return army_at(their_index())
 end
 
--- Their army. Nil when target is past the end; the log line is the whole
--- result, and the caller must not order the unit.
+-- Their army. Nil when the target is gone or unknown; the log line is the
+-- whole result, and the caller must not order the unit.
 local function attack_target_unit(order)
+  local rec, why = roster_record(their_index(), 1, order.target)
+  if why == "gone" then
+    log("order seq=" .. order_label(order) .. " target " .. order.target .. " is gone")
+    return nil
+  end
+  if rec ~= nil and rec.unit ~= nil then
+    return rec.unit
+  end
   local targets = their_army():units()
   local count = targets:count()
   if order.target > count then
@@ -841,9 +1104,14 @@ end
 local function apply_one(order)
   log("order seq=" .. order_label(order) .. " read: " .. order.action .. " unit " .. order.unit)
 
+  local rec, why = roster_record(our_index(), 1, order.unit)
   local units = our_army():units()
   local count = units:count()
-  if order.unit > count then
+  if why == "gone" then
+    log("order seq=" .. order_label(order) .. " unit " .. order.unit .. " is gone")
+    return
+  end
+  if rec == nil and order.unit > count then
     log("order seq=" .. order_label(order) .. " unit " .. order.unit
       .. " is out of range (" .. tostring(count) .. " units)")
     return
@@ -897,7 +1165,11 @@ local function apply_one(order)
   local ok, err = pcall(function()
     local unit = nil
     if order.action ~= "release" then
-      unit = units:item(order.unit)
+      if rec ~= nil and rec.unit ~= nil then
+        unit = rec.unit
+      else
+        unit = units:item(order.unit)
+      end
       if order.action ~= "camera" then
         controller = command_unit(order.unit, unit)
       end
@@ -1035,7 +1307,38 @@ local function units_and_count(army_obj)
   return units, count
 end
 
-local function read_side(army_obj)
+local function row_from_unit(index, unit)
+  local x, z = unit_xz(unit)
+  return {
+    index = index,
+    unit = unit,
+    x = x,
+    z = z,
+    men = finite_number(try(unit, "number_of_men_alive")),
+    kind = unit_kind(unit),
+    -- A missing call is not a yes. Napoleon has no is_shattered, and
+    -- answered_no would treat that error as shattered and skip every unit.
+    routing_no = not answered_yes(try(unit, "is_routing")),
+    shattered_no = not answered_yes(try(unit, "is_shattered")),
+    bearing = finite_number(try(unit, "bearing")),
+  }
+end
+
+local function read_side(army_obj, alliance)
+  if alliance ~= nil then
+    local roster = rosters[roster_key(alliance, 1)]
+    -- Refresh runs first each tick. A missing roster means the count could
+    -- not be read, so the reflex skips this tick.
+    if roster == nil then return nil end
+    local rows = {}
+    for id = 1, roster.max_id do
+      local rec = roster.units[id]
+      if rec ~= nil and not rec.gone and rec.unit ~= nil then
+        rows[#rows + 1] = row_from_unit(id, rec.unit)
+      end
+    end
+    return rows
+  end
   local units, count = units_and_count(army_obj)
   if units == nil then return nil end
   local rows = {}
@@ -1044,20 +1347,7 @@ local function read_side(army_obj)
     local unit_index = index
     local ok, unit = pcall(function() return units:item(unit_index) end)
     if ok and unit ~= nil then
-      local x, z = unit_xz(unit)
-      rows[#rows + 1] = {
-        index = unit_index,
-        unit = unit,
-        x = x,
-        z = z,
-        men = finite_number(try(unit, "number_of_men_alive")),
-        kind = unit_kind(unit),
-        -- A missing call is not a yes. Napoleon has no is_shattered, and
-        -- answered_no would treat that error as shattered and skip every unit.
-        routing_no = not answered_yes(try(unit, "is_routing")),
-        shattered_no = not answered_yes(try(unit, "is_shattered")),
-        bearing = finite_number(try(unit, "bearing")),
-      }
+      rows[#rows + 1] = row_from_unit(unit_index, unit)
     end
   end
   return rows
@@ -1184,8 +1474,8 @@ end
 
 -- Orders have already run this tick. The state write that follows records reflex= lines.
 local function apply_square_reflex()
-  local ours = read_side(our_army())
-  local enemies = read_side(their_army())
+  local ours = read_side(our_army(), our_index())
+  local enemies = read_side(their_army(), their_index())
   if not note_unit_count(ours ~= nil and enemies ~= nil) then return end
   if reflex_enabled then
     for _, row in ipairs(ours) do
@@ -1345,8 +1635,8 @@ end
 -- Orders and the square reflex have already run. Positions from last tick
 -- decide whether the unit stood still.
 local function apply_face_reflex()
-  local ours = read_side(our_army())
-  local enemies = read_side(their_army())
+  local ours = read_side(our_army(), our_index())
+  local enemies = read_side(their_army(), their_index())
   if ours == nil or enemies == nil then return end
   if face_range_m > 0 then
     for _, row in ipairs(ours) do
@@ -1390,6 +1680,18 @@ end
 
 -- One line, so a minute of the log shows whether the French moved.
 local function log_opponent_positions()
+  local roster = rosters[roster_key(their_index(), 1)]
+  if roster ~= nil then
+    local parts = {}
+    for id = 1, roster.max_id do
+      local rec = roster.units[id]
+      if rec ~= nil and not rec.gone and rec.unit ~= nil then
+        parts[#parts + 1] = format_unit_pos(id, rec.unit)
+      end
+    end
+    log("opponent: positions " .. table.concat(parts, " "))
+    return
+  end
   local units = their_army():units()
   local count = units:count()
   if type(count) ~= "number" then
@@ -1423,6 +1725,8 @@ end
 function twllm_tick()
   tick_count = tick_count + 1
   reflex_lines = {}
+  local ok_ids, err_ids = pcall(refresh_rosters)
+  if not ok_ids then log_tick_error(err_ids) end
   local ok_order, err_order = pcall(apply_order)
   if not ok_order then log_tick_error(err_order) end
   local ok_reflex, err_reflex = pcall(apply_square_reflex)

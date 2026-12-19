@@ -40,6 +40,7 @@ class Unit(BaseModel):
     routing: bool | None = None
     shattered: bool | None = None
     ammo: int | None = None
+    gone: bool = False
 
 
 class BattleState(BaseModel):

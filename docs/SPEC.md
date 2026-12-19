@@ -29,10 +29,10 @@ All three are plain ASCII text, one `key=value` per line, and **last line `end`*
 | Key | Meaning | Rules |
 | --- | --- | --- |
 | `seq` | Order ID | Positive integer, written as text. Lua acts when the text **differs** from the last one it handled. Python makes it from the clock in ms, always increasing. |
-| `unit` | Enemy unit index (1-based) into `alliances():item(2):armies():item(1):units()` | Positive integer. An index in our first army; see Order validation |
+| `unit` | Our unit's stable id: the 1-based place it had in our first army at the first scan | Positive integer. Same number as `a2.1.N` / `a1.1.N` in the report. See Stable unit ids and Order validation |
 | `action` | `move`, `release` (#20), `halt` (#41), `attack` (#42), `fire_at_will`, `skirmish` or `melee` (#43), `camera` (#54), `ability` (#44) | Optional; missing means `move` |
 | `x`, `z` | Target, meters from map center | Finite numbers; required for `move`. See Order validation for the map limit |
-| `target` | Enemy unit index (1-based) into `alliances():item(1):armies():item(1):units()` | Positive whole number; required for `attack`. Same numbering as `a1.1.N` in the report. Alive and not shattered; see Order validation |
+| `target` | Enemy unit's stable id: the 1-based place it had in their first army at the first scan | Positive whole number; required for `attack`. Same numbering as `a1.1.N` in the report. Alive, not shattered, and not gone; see Order validation |
 | `run` | `1` run, `0` walk | Required for `move` and `attack` |
 | `on` | `1` on, `0` off | Required for `fire_at_will`, `skirmish` and `melee`. Must be 0 or 1 |
 | `name` | Special ability for `ability` | Required for `ability`. One of `square_formation`, `fire_and_advance`, `wedge_formation`, `unlimber`, `rally`. Letters and `_` only |
@@ -125,17 +125,18 @@ The bridge takes `--display plan|off`. The default is `plan`. `off` never writes
 
 The bridge checks every order against the live state before writing the orders file. An order that fails is not written. The bridge logs `order rejected: <reason>` and counts it in `invalid_orders`, plus one count per reason kind in `metrics.json` (`rejections`). The reason is short enough to show back to the general. Nothing else is written for a rejection. A speed on the same decision is still written, with the orders that passed or on its own when every order was refused. A plan is written the same way when the display is `plan`.
 
-- `unit` must be an index in our first army (our alliance, army 1). Example: `unit 7: no such unit (we have 6)`.
+- `unit` must be a stable id in our first army (our alliance, army 1). Example: `unit 7: no such unit (we have 6)`.
+- A unit marked gone is rejected: `unit 3: gone`.
 - A wing may only order a unit it owns. The general may order any of our units. Example: `unit 7: owned by wing right`. A unit listed in no wing belongs to the general: `unit 7: owned by the general`. A missing unit is still `no such unit`.
 - The unit must be alive (`men` > 0) and not shattered.
 - A routing unit may get `release` or `camera`. It may also get `rally` when that unit's type has rally, or when the type is not in the ability table and this battle has not already refused rally for that unit. The reason names only what that unit may still do: `unit 1: routing (only release, camera, or rally)` or `unit 1: routing (only release or camera)`.
 - An ability the unit's type does not list is rejected: `unit 3: no rally ability`. A type with no table entry is allowed, and so is a unit whose type the battle file does not map. See Unit abilities.
-- `attack`: `target` must be an index in the enemy's first army (army 1 of the other alliance, the same indexes Lua uses), alive, and not shattered.
+- `attack`: `target` must be a stable id in the enemy's first army (army 1 of the other alliance, the same numbers Lua uses), alive, not shattered, and not gone. A gone target is `unit 1: target 2 is gone`.
 - `move`: `x` and `z` each within `max_coord` metres of the map centre (`max_coord` defaults to 1500). `width`, when set, from 10 to 400 m.
 - At most one movement order per unit in a batch. Movement orders are `move`, `halt`, `attack` and `release`. The first that passes the checks above is kept; a later one is rejected. Toggles, abilities and `camera` may be combined with a movement order. A move that was itself rejected does not use up that one slot.
 - At most 30 orders in a batch, the same limit as Lua. Orders after the 30th are rejected. The first 30 are still checked against the rules above.
 
-Reason kinds: `no_such_unit`, `not_owner`, `dead`, `shattered`, `routing`, `no_such_target`, `target_dead`, `target_shattered`, `off_map`, `bad_width`, `second_movement`, `too_many`, `no_ability`.
+Reason kinds: `no_such_unit`, `gone`, `not_owner`, `dead`, `shattered`, `routing`, `no_such_target`, `target_gone`, `target_dead`, `target_shattered`, `off_map`, `bad_width`, `second_movement`, `too_many`, `no_ability`.
 
 ## Unit abilities
 
@@ -178,8 +179,18 @@ end
 
 - `tick`: ticks since deploy.
 - `last_seq`: the last order ID Lua handled (text, exactly as Python wrote it), or empty.
-- One `u=` line per unit: `alliance,army,index,x,z,men_alive,initial_men,bearing,type,routing,shattered,ammo`. x, z and bearing are to 0.1 m. A field that can't be read is empty, so the columns stay put. New fields go **on the end** of the line so old readers keep working.
-- `reflex=<unit>,<square|unsquare|face>` on the tick the cavalry-square reflex forms or leaves square, or the face reflex turns a unit. `unit` is our army's index. Several lines are allowed. A bad `reflex=` line is skipped and counted, the same as a bad `u=` line. See "Cavalry square reflex" and "Face the enemy reflex".
+- One `u=` line per unit: `alliance,army,index,x,z,men_alive,initial_men,bearing,type,routing,shattered,ammo,gone`. x, z and bearing are to 0.1 m. A field that can't be read is empty, so the columns stay put. New fields go **on the end** of the line so old readers keep working. A 12-field line (no `gone`) is still read, and that unit is not gone.
+- `index` is the unit's stable id for the whole battle: the place it had in that army's list at the first scan. It does not change when a later unit leaves and the game's list shifts up. See "Stable unit ids".
+- `gone` is `1` when that unit has left the field, otherwise `0`. A gone unit keeps its old `index`. Lua writes its last known x and z, `men_alive` 0, and the type and starting men it had. Python shows it as gone and refuses orders to it.
+- `reflex=<unit>,<square|unsquare|face>` on the tick the cavalry-square reflex forms or leaves square, or the face reflex turns a unit. `unit` is our army's stable id. Several lines are allowed. A bad `reflex=` line is skipped and counted, the same as a bad `u=` line. See "Cavalry square reflex" and "Face the enemy reflex".
+
+## Stable unit ids
+
+A unit's number used to be its place in the game's unit list. When a unit left the field, every unit after it moved up one place, so orders, controllers, the square reflex, the face reflex and abilities hit the wrong unit.
+
+Each army now keeps a stable id per unit: the list place at the first scan. Lua records that place plus a fingerprint (`is_cavalry` / `is_infantry` / `is_artillery` and `initial_number_of_men`) and the last known position. It does not match units by object identity. While the list length stays the same, each stable id keeps its current list place if the fingerprint still matches. When the list length changes, Lua rescans the list and matches each current unit to a living stable id by fingerprint, then by nearest last position. A stable id that nothing matches is marked gone for the rest of the battle.
+
+Orders, controllers, attack targets, the square reflex, the face reflex, abilities and the state file all use the stable id. An order for a gone unit is refused and logged (`unit N is gone` / `target N is gone`). The state file keeps writing every stable id, including gone ones.
 
 ## Cavalry square reflex
 
@@ -195,7 +206,7 @@ Settings are plain Lua locals at the top of the battle script:
 | `square_release_ticks` | 2 | How many ticks in a row that has to be true |
 | `square_cooldown_ticks` | 3 | After leaving square, that unit does not leave again until this many ticks have passed. The same wait applies before a cancelled reflex square may form again |
 
-Our side is the Lua alliance named by `TWLLM_OUR_ALLIANCE` (1 or 2), army 1. Their side is the other alliance, army 1. When that setting is missing or not 1 or 2, Lua logs one line and uses today's side: we are alliance 2 and they are alliance 1. The battle file's `our_side` is the XML id, one less than the Lua index. A unit of ours is checked when it is infantry, alive (`men` > 0), not routing and not shattered. If `is_shattered` or `is_routing` is missing or throws, that answer counts as no. Napoleon has no `is_shattered` in this battle, and the state writer already leaves a failed flag empty. An enemy cavalry unit triggers square when it is alive, not routing, at or inside `square_trigger_m`, and the straight-line gap has shrunk by at least `charge_closing_m` since the previous tick. Our infantry walking toward cavalry that is standing still counts: closing is the change in the gap, not only the cavalry's own move. The first tick has no previous positions, so it never forms square. At exactly 120 m and exactly 15 m of closing, it does. Among several cavalry that qualify, the log names the one that closed the most, then the nearest, then the lowest index.
+Our side is the Lua alliance named by `TWLLM_OUR_ALLIANCE` (1 or 2), army 1. Their side is the other alliance, army 1. When that setting is missing or not 1 or 2, Lua logs one line and uses today's side: we are alliance 2 and they are alliance 1. The battle file's `our_side` is the XML id, one less than the Lua index. Unit numbers here are stable ids (see "Stable unit ids"). A unit of ours is checked when it is infantry, alive (`men` > 0), not routing and not shattered. If `is_shattered` or `is_routing` is missing or throws, that answer counts as no. Napoleon has no `is_shattered` in this battle, and the state writer already leaves a failed flag empty. An enemy cavalry unit triggers square when it is alive, not routing, at or inside `square_trigger_m`, and the straight-line gap has shrunk by at least `charge_closing_m` since the previous tick. Our infantry walking toward cavalry that is standing still counts: closing is the change in the gap, not only the cavalry's own move. The first tick has no previous positions, so it never forms square. At exactly 120 m and exactly 15 m of closing, it does. Among several cavalry that qualify, the log names the one that closed the most, then the nearest, then the lowest index.
 
 Forming square calls `perform_special_ability("square_formation")` on a controller for that unit. If this reflex or an earlier order already took control, that same controller is reused, so a later order from the general still finds it. The first time, it creates one the same way an order does (`create_unit_controller`, `add_units`, `take_control`).
 
@@ -250,7 +261,7 @@ If a side's unit count is not a finite number, the reflex skips that tick instea
 
 Infantry turn to face a nearby enemy without waiting for the general. Artillery is left out for now: a move to the gun's own spot has not been checked in Napoleon, and it may limber the gun and stop firing. Guns can come back in a follow-up once that is tested. Each tick applies orders, then the cavalry-square reflex, then this reflex, then writes the state file. The whole reflex is in its own `pcall`. One unit's failure does not stop the others, and it does not stop the state write.
 
-The general is cavalry in the state file, so skipping cavalry leaves him alone. A unit of ours is checked when it is infantry, alive (`men` > 0), not routing and not shattered. If `is_shattered` or `is_routing` is missing or throws, that answer counts as no.
+The general is cavalry in the state file, so skipping cavalry leaves him alone. Unit numbers here are stable ids (see "Stable unit ids"). A unit of ours is checked when it is infantry, alive (`men` > 0), not routing and not shattered. If `is_shattered` or `is_routing` is missing or throws, that answer counts as no.
 
 The reflex picks the nearest living, non-routing enemy at or inside `reflex_face_m` (default 150 m). Among several at the same distance, it picks the lowest index. If the unit's `bearing` is more than 35° off the direction to that enemy, it turns in place: `goto_location_angle_width(own position, angle_to_enemy, width, false)`. 0 faces +z, clockwise, the same as `bearing`. The width is the width of that unit's last move order if the move had one, otherwise 90.
 
@@ -346,14 +357,14 @@ Each `u=` line gains, in this order after `men_alive`: `initial_men`, `bearing` 
 ### Python: state reader
 
 - A repository reads `twllm_state.txt` and returns the raw text, or nothing if the file is missing or has no `end` line.
-- A parser turns it into a Pydantic `BattleState`: `tick`, `last_seq`, and a list of `Unit` (alliance, army, index, x, z, men, initial_men, bearing, type, routing, shattered, ammo). A bad `u=` line is skipped and counted, not fatal.
+- A parser turns it into a Pydantic `BattleState`: `tick`, `last_seq`, and a list of `Unit` (alliance, army, index, x, z, men, initial_men, bearing, type, routing, shattered, ammo, gone). A missing `gone` field means not gone. A bad `u=` line is skipped and counted, not fatal.
 - Which alliance is ours is the battle file's `our_side`. Left out, alliance 2 is ours, as on test1 and Lodi. `0` commands the player (Lua alliance 1) so the game's AI is the opponent.
 
 ### Python: report builder
 
 A service turns `BattleState` into a short text report for Claude (and people). It must include:
-- each of our units: index, type, strength as a % of starting men, position, and status (routing / shattered / ammo low). When the commander is running, the line also lists that unit's abilities (see Unit abilities)
-- each enemy unit, the same way
+- each of our units: index, type, strength as a % of starting men, position, and status (routing / shattered / ammo low). A gone unit is listed as `a2.1.3 inf gone`. When the commander is running, a living unit's line also lists that unit's abilities (see Unit abilities)
+- each enemy unit, the same way, including gone enemies
 - the **nearest enemy** to each of our units, with distance in meters and rough direction (N/NE/E/... using +z as north). Routing enemies are skipped. When that unit's bearing is known, the line also says whether the enemy is on its `front` (within 45° of facing), `left`, `right` or `rear` (more than 135°), for example `near a1.1.4 85m N (on left)`. A missing bearing leaves the tag off.
 - simple flags: a unit with enemies within 150 m, enemy cavalry within 300 m of our infantry, our units below 50% strength, and a `flanked:` line of our units whose nearest living enemy (the same one as `near`, routing skipped) is within 150 m on a side or rear (`a2.1.6 left by a1.1.4 85m`; `flanked: none` when there are none). Entries are closest first, at most 8, then `+N more`. A unit with no bearing is left off that line.
 - army totals for both sides (men now / at start)

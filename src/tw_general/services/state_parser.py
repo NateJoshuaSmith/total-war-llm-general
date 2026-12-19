@@ -6,6 +6,7 @@ from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit
 
 _OLD_FIELD_COUNT = 6
 _NEW_FIELD_COUNT = 12
+_GONE_FIELD_COUNT = 13
 
 
 class _BadLine(Exception):
@@ -78,7 +79,7 @@ def _parse_reflex(value: str) -> Reflex | None:
 
 def _parse_unit(value: str) -> Unit | None:
     fields = [field.strip() for field in value.split(",")]
-    if len(fields) not in (_OLD_FIELD_COUNT, _NEW_FIELD_COUNT):
+    if len(fields) not in (_OLD_FIELD_COUNT, _NEW_FIELD_COUNT, _GONE_FIELD_COUNT):
         return None
     try:
         return _unit(fields)
@@ -95,6 +96,12 @@ def _unit(fields: list[str]) -> Unit:
     men = _require_int(fields[5])
     if len(fields) == _OLD_FIELD_COUNT:
         return Unit(alliance=alliance, army=army, index=index, x=x, z=z, men=men)
+    gone = False
+    if len(fields) == _GONE_FIELD_COUNT:
+        gone_flag = _optional_flag(fields[12])
+        if gone_flag is None:
+            raise _BadLine
+        gone = gone_flag
     return Unit(
         alliance=alliance,
         army=army,
@@ -108,6 +115,7 @@ def _unit(fields: list[str]) -> Unit:
         routing=_optional_flag(fields[9]),
         shattered=_optional_flag(fields[10]),
         ammo=_optional_int(fields[11]),
+        gone=gone,
     )
 
 

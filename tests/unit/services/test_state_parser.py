@@ -196,6 +196,32 @@ def test_empty_last_seq_is_none() -> None:
     assert state.reflexes == []
 
 
+def test_gone_flag_on_the_end_of_a_unit_line() -> None:
+    text = "\n".join(
+        [
+            "tick=4",
+            "u=2,1,3,10.0,-5.0,0,160,,inf,,,,1",
+            "u=2,1,5,40.0,-10.0,160,160,0.0,inf,0,0,10,0",
+            "end",
+        ]
+    )
+    state = parse_state(text)
+    gone = _unit(state, alliance=2, index=3)
+    kept = _unit(state, alliance=2, index=5)
+    assert gone.gone is True
+    assert gone.men == 0
+    assert gone.index == 3
+    assert kept.gone is False
+    assert kept.index == 5
+    assert state.skipped_lines == 0
+
+
+def test_a_bad_gone_flag_is_skipped() -> None:
+    state = parse_state("tick=1\nu=2,1,3,10.0,-5.0,0,160,,inf,,,,yes\nend\n")
+    assert state.units == []
+    assert state.skipped_lines == 1
+
+
 def test_reflex_lines_on_the_tick_they_happen() -> None:
     text = "\n".join(
         [
