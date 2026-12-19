@@ -2,6 +2,16 @@
 
 Newest first.
 
+## 2026-12-18: A fresh, short context for every decision
+
+The first gate battles ran the general as one long Claude Code conversation: every decision re-read the whole battle, and the run hit Nathan's usage limit after three battles. Nathan made this a rule: every commander, general or wing, decides through one `claude -p` call per decision (`commander auto`, #107) with a fresh, short prompt.
+
+- **Sent each call:** our own system prompt (playbook + order menu, identical every call so prompt caching reuses it), a memory of at most ~600 characters (plan, last 2 decisions, last rejections), and the report, changes only (#108).
+- **Not sent:** Claude Code's own system prompt and tools, settings, CLAUDE.md, MCP servers (`--system-prompt`, `--tools ""`, `--setting-sources ""`, `--strict-mcp-config`, `--no-session-persistence`, run from an empty folder). Measured: about 1,000 input tokens of fixed overhead, 0.6 s on Haiku.
+- **Model:** Haiku by default, Sonnet as an option; tokens are logged per decision so the choice is made from battle results.
+- **Pace:** one decision every 20 s or more; the Lua reflexes (square, face the enemy) do the fast work.
+- Still Nathan's own plan through the Claude Code CLI: no paid API.
+
 ## 2026-12-18: Wing commanders for full-size battles
 
 Nathan wants battles at Napoleon's full army size (20 units a side). One general reading the whole report every decision is too slow there: the report is about three times longer, and today's orders already arrive about 8.5 s after each report. So command gets three layers, like a real army:

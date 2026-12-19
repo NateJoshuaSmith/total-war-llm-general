@@ -144,6 +144,7 @@ We move on when the gate passes, not on a date.
 
 - **Several orders per tick:** one orders file, one `seq` per batch, one `o=` line per order (`o=action=move;unit=3;x=60;z=0;run=1`). A file without `o=` lines is still one order in the old format.
 - **No paid API.** A live Claude session commands the army through the `commander` tool (wait for a request, send orders). Nathan is on Claude Pro, which has no API credits, and doesn't want API costs. Nothing in the plan calls the Claude API.
+- **Fresh, short context for every decision (rule, Nathan 2026-12-18).** Every commander (general and each wing) decides through one short `claude -p` call per decision (`commander auto`, #107), never one long conversation that re-reads the battle. Each call sends only our own system prompt (playbook + order menu, the same every call so it is cached), a memory of at most ~600 characters (plan, last 2 decisions, last rejections), and the report (changes only, #108). No Claude Code tools, settings, CLAUDE.md or MCP servers in the call. Cheapest model that wins: Haiku by default, Sonnet as the option. Log tokens per decision. A long-running general session is only for starting runs and reading summaries.
 - **Slow general.** A live session takes about 10-30 s per decision, so the bridge never blocks on it: units keep their last orders, and the battle slows down or pauses while the general thinks if Napoleon allows it (to be probed).
 
 ## Open decisions (ask Nathan)
