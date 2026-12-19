@@ -261,7 +261,8 @@ describe("face the enemy reflex", function()
   end)
 
   it("does not turn a unit in a square the general ordered", function()
-    install()
+    -- Cavalry inside the release distance keeps the general's square up.
+    install(nil, live_unit("cav", 0, 100))
     local ok, err = pcall(function()
       tick()
       orders_text = "seq=1\nunit=1\naction=ability\nname=square_formation\nend\n"

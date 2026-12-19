@@ -52,9 +52,10 @@ local rosters = {}
 
 -- Cavalry square reflex. Distances are metres. Closing is how much nearer
 -- the cavalry got since the previous tick (our infantry walking toward it counts).
--- square_formation is a toggle, so only a unit this reflex put in square is
--- toggled back out. reflex_square=0 in the orders file turns the reflex off.
-local square_trigger_m = 120
+-- square_formation is a toggle. Every square on our infantry, including one
+-- the general ordered, is toggled back out once the cavalry has gone.
+-- reflex_square=0 in the orders file turns the reflex off.
+local square_trigger_m = 250
 local charge_closing_m = 15
 local square_release_m = 200
 local square_release_ticks = 2
@@ -132,7 +133,7 @@ function twllm_test_reset()
   controllers = {}
   rosters = {}
   test_lines = {}
-  square_trigger_m = 120
+  square_trigger_m = 250
   charge_closing_m = 15
   square_release_m = 200
   square_release_ticks = 2
@@ -1514,6 +1515,7 @@ local function leave_square(row, enemies)
   if quiet < square_release_ticks then return end
   if not toggle_square(row.index, row.unit) then return end
   in_reflex_square[row.index] = nil
+  general_square[row.index] = nil
   quiet_ticks[row.index] = 0
   leave_not_before[row.index] = tick_count + square_cooldown_ticks
   log("reflex: unit " .. row.index .. " leaves square")
@@ -1557,9 +1559,9 @@ local function apply_square_reflex()
     for _, row in ipairs(ours) do
       local ready = reflex_ready_tick[row.index]
       local cooling = ready ~= nil and tick_count < ready
-      local hands_off = square_failed[row.index] or general_square[row.index] or cooling
+      local hands_off = square_failed[row.index] or cooling
       if our_infantry(row) and not hands_off then
-        if in_reflex_square[row.index] then
+        if in_reflex_square[row.index] or general_square[row.index] then
           leave_square(row, enemies)
         else
           local threat = best_threat(row, enemies)
