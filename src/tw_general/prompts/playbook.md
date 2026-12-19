@@ -42,7 +42,7 @@ Their cavalry rides round the ends of the line and breaks units.
 
 ## Our cavalry
 
-The general is our only cavalry. Keep him behind the centre. Counter-charge enemy cavalry at our guns only if he has at least half their men; otherwise the guard defends. Chase routing units or hit guns. Never charge formed infantry from the front, or any square.
+The general is our only cavalry, and if he dies our whole army routs, even when we are ahead. Never attack with him and never send him near the front. Keep him behind the guns. Do not counter-charge: the guard defends the guns.
 
 ## Morale
 
