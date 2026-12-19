@@ -381,7 +381,7 @@ Commands (run from the repo with the venv's Python):
 
 `bridge_started` → `game_launched` (Napoleon.exe appears, 90 s limit) → `script_loaded` (240 s limit) → `deployment` (clicks Start Battle, again every 10 s) → `battle_started` → `state_written` → `order_sent` → `order_applied` → `unit_moved` (the unit is 10 m or more from where it was when the order was applied). Pass = `unit_moved`.
 
-It fails fast when Napoleon.exe or the bridge exits, a Lua line contains `tick ERR`, `baseline ERR` or the order's `FAILED`, the Lua log is silent for 60 s once the script is loaded, or 420 s pass. Whatever happens, it stops the bridge, kills the Napoleon process it started, and removes the `game_startup_mode` line. Before launching it moves any leftover `twllm_state.txt` aside, so the bridge never acts on an old battle.
+It fails fast when Napoleon.exe or the bridge exits, a Lua line contains `tick ERR`, `baseline ERR` or the order's `FAILED`, the Lua log is silent for 60 s once the script is loaded, or 420 s pass. When Napoleon.exe exits, `summary.txt` adds one crash line: the last Lua log line, seconds since `Deployed`, and the last Start Battle click (seconds from the start of the run). Whatever happens, it stops the bridge, kills the Napoleon process it started, and removes the `game_startup_mode` line. Before launching it moves any leftover `twllm_state.txt` aside, so the bridge never acts on an old battle.
 
 ### Full battles (#70)
 
