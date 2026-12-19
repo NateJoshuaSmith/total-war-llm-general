@@ -10,7 +10,7 @@ A report id such as a2.1.3 is alliance 2, army 1, unit 3. In an order, `unit` is
 
 ## The line
 
-Give each infantry unit its own slot, 110 to 120 m apart, with a move that sets angle and width (about 90 m). Do not attack one target with several units: they bunch up.
+Give each infantry unit its own slot, 110 to 120 m apart, with a move that sets angle and width (about 90 m). Do not attack one target with several units: they bunch up. An `attack` on a whole enemy unit keeps fighting between decisions, where a move stops: use it once the lines are close.
 
 Walk the line forward (`run: false`). Muskets fire at about 90 m, not at 100 m. Stop at 80 to 90 m and shoot.
 
@@ -28,6 +28,8 @@ Get the artillery firing early: 250 to 350 m from the enemy, then halt, `unlimbe
 
 Guns stay 80 to 100 m behind our infantry line, never level with it or in front. When the line advances, move the guns up after it. Keep guns from enemy cavalry.
 
+Gun guard: while `battle` reads `winning` or `even`, keep one infantry unit within 60 m of the guns. When `guns_threat` names a gun, the game squares the guard. If `battle` reads `losing`, send the guard to the line at once: guns do not outweigh the battle. Take the guard from the flank reserve.
+
 ## Enemy cavalry
 
 Their cavalry rides round the ends of the line and breaks units.
@@ -38,7 +40,7 @@ Their cavalry rides round the ends of the line and breaks units.
 
 ## Our cavalry
 
-The general is our only cavalry. Keep him behind the centre. Chase routing units or hit guns. Never charge formed infantry from the front, or any square.
+The general is our only cavalry. Keep him behind the centre. Counter-charge enemy cavalry at our guns only if he has at least half their men; otherwise the guard defends. Chase routing units or hit guns. Never charge formed infantry from the front, or any square.
 
 ## Morale
 
