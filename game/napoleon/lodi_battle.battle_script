@@ -72,6 +72,8 @@ local pending_after_square_due = {}
 -- Tick before which a unit whose reflex square was cancelled may form again.
 local reflex_ready_tick = {}
 local square_failed = {}
+local square_fail_count = {}
+local square_retry_tick = {}
 local quiet_ticks = {}
 local leave_not_before = {}
 local last_pos = {}
@@ -146,6 +148,8 @@ function twllm_test_reset()
   pending_after_square_due = {}
   reflex_ready_tick = {}
   square_failed = {}
+  square_fail_count = {}
+  square_retry_tick = {}
   quiet_ticks = {}
   leave_not_before = {}
   last_pos = {}
@@ -1468,15 +1472,26 @@ local function best_threat(row, enemies)
   return best
 end
 
--- One failure per unit (no square, or the call throws). Later ticks skip that unit.
+-- A failed toggle is retried 3 ticks later. Five failures in a row give up.
 local function toggle_square(index, unit)
   local ok, err = pcall(function()
     local controller = command_unit(index, unit)
     controller:perform_special_ability("square_formation")
   end)
-  if ok then return true end
-  square_failed[index] = true
-  log("reflex: unit " .. index .. " square FAILED: " .. tostring(err))
+  if ok then
+    square_fail_count[index] = nil
+    square_retry_tick[index] = nil
+    return true
+  end
+  local n = (square_fail_count[index] or 0) + 1
+  square_fail_count[index] = n
+  log("reflex: unit " .. index .. " square FAILED (" .. n .. " of 5): " .. tostring(err))
+  if n >= 5 then
+    square_failed[index] = true
+    log("reflex: unit " .. index .. " square gave up")
+  else
+    square_retry_tick[index] = tick_count + 3
+  end
   return false
 end
 
@@ -1559,7 +1574,9 @@ local function apply_square_reflex()
     for _, row in ipairs(ours) do
       local ready = reflex_ready_tick[row.index]
       local cooling = ready ~= nil and tick_count < ready
-      local hands_off = square_failed[row.index] or cooling
+      local retry = square_retry_tick[row.index]
+      local waiting = retry ~= nil and tick_count < retry
+      local hands_off = square_failed[row.index] or cooling or waiting
       if our_infantry(row) and not hands_off then
         if in_reflex_square[row.index] or general_square[row.index] then
           leave_square(row, enemies)
