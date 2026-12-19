@@ -23,6 +23,8 @@ MIN_WIDTH_M = 10.0
 MAX_WIDTH_M = 400.0
 DEFAULT_MAX_COORD_M = 1500.0
 GUN_BEHIND_M = 60.0
+GENERAL_BEHIND_M = 80.0
+GENERAL_EXPOSED = "the general never attacks: if he dies the army routs"
 
 ReasonKind = Literal[
     "no_such_unit",
@@ -41,6 +43,7 @@ ReasonKind = Literal[
     "too_many",
     "no_ability",
     "gun_forward",
+    "general_exposed",
 ]
 
 # One of these per unit per batch. Toggles, abilities and camera are not movement.
@@ -184,6 +187,8 @@ class OrderValidator:
             if refused is not None:
                 return refused
         if isinstance(intent, AttackIntent):
+            if _is_general(unit):
+                return RejectedOrder(intent, GENERAL_EXPOSED, "general_exposed")
             target_problem = _target_problem(intent, enemies)
             if target_problem is not None:
                 return target_problem
@@ -191,7 +196,10 @@ class OrderValidator:
             problem = self._move_problem(intent)
             if problem is not None:
                 return problem
-            return _gun_forward_problem(intent, unit, ours, enemies)
+            gun = _gun_forward_problem(intent, unit, ours, enemies)
+            if gun is not None:
+                return gun
+            return _general_exposed_problem(intent, unit, ours, enemies)
         return None
 
     def _move_problem(self, intent: MoveIntent) -> RejectedOrder | None:
@@ -365,15 +373,20 @@ def _median(values: list[float]) -> float:
     return (ordered[mid - 1] + ordered[mid]) / 2.0
 
 
-def _gun_forward_problem(
-    intent: MoveIntent,
-    unit: Unit,
+def _is_general(unit: Unit) -> bool:
+    """Our general is army-1 unit 1, and the state file marks him as cavalry."""
+    return unit.index == 1 and unit.type is UnitType.cav
+
+
+def _front_axis(
     ours: dict[int, Unit],
     enemies: dict[int, Unit],
-) -> RejectedOrder | None:
-    """Keep a gun's move target behind the infantry line."""
-    if unit.type is not UnitType.art:
-        return None
+) -> tuple[float, float, float, float, float] | None:
+    """Infantry centroid, unit vector toward the enemy, and the median infantry line.
+
+    None when we have no living infantry, the enemy has no living units, or the
+    two centres sit on the same spot.
+    """
     infantry = [item for item in ours.values() if item.type is UnitType.inf and _living(item)]
     living_enemies = [item for item in enemies.values() if _living(item)]
     if not infantry or not living_enemies:
@@ -387,15 +400,57 @@ def _gun_forward_problem(
         return None
     ux = dx / span
     uz = dz / span
+    line = _median([(item.x - ix) * ux + (item.z - iz) * uz for item in infantry])
+    return ix, iz, ux, uz, line
 
-    def projected(x: float, z: float) -> float:
-        return (x - ix) * ux + (z - iz) * uz
 
-    line = _median([projected(item.x, item.z) for item in infantry])
-    if projected(intent.x, intent.z) > line - GUN_BEHIND_M:
+def _projected(x: float, z: float, axis: tuple[float, float, float, float, float]) -> float:
+    ix, iz, ux, uz, _line = axis
+    return (x - ix) * ux + (z - iz) * uz
+
+
+def _gun_forward_problem(
+    intent: MoveIntent,
+    unit: Unit,
+    ours: dict[int, Unit],
+    enemies: dict[int, Unit],
+) -> RejectedOrder | None:
+    """Keep a gun's move target behind the infantry line."""
+    if unit.type is not UnitType.art:
+        return None
+    axis = _front_axis(ours, enemies)
+    if axis is None:
+        return None
+    line = axis[4]
+    if _projected(intent.x, intent.z, axis) > line - GUN_BEHIND_M:
         reason = (
             f"unit {intent.unit} (gun): target is level with or ahead of our infantry; "
             "keep guns 80 to 100 m behind the line"
         )
         return RejectedOrder(intent, reason, "gun_forward")
+    return None
+
+
+def _general_exposed_problem(
+    intent: MoveIntent,
+    unit: Unit,
+    ours: dict[int, Unit],
+    enemies: dict[int, Unit],
+) -> RejectedOrder | None:
+    """Keep the general's move target at least 80 m behind the infantry line.
+
+    A move that takes him farther from the front than he is now is allowed, so
+    he can retreat even when the target is still inside that 80 m.
+    """
+    if not _is_general(unit):
+        return None
+    axis = _front_axis(ours, enemies)
+    if axis is None:
+        return None
+    line = axis[4]
+    target = _projected(intent.x, intent.z, axis)
+    if target < _projected(unit.x, unit.z, axis):
+        return None
+    if target > line - GENERAL_BEHIND_M:
+        return RejectedOrder(intent, GENERAL_EXPOSED, "general_exposed")
     return None

@@ -101,7 +101,8 @@ def test_every_snapshot_parses_cleanly(folder: Path) -> None:
 
 @pytest.mark.parametrize("folder", BATTLES, ids=lambda p: p.name)
 def test_scripted_decider_sends_one_valid_order(folder: Path, tmp_path: Path) -> None:
-    service, written = _run(folder, ScriptedDecider(), tmp_path)
+    # Unit 1 is the general; a scripted step toward the centre is now refused.
+    service, written = _run(folder, ScriptedDecider(unit=5), tmp_path)
     assert len(written) == 1
     order = written[0]
     assert 1 <= int(order["unit"]) <= _our_unit_count(folder)

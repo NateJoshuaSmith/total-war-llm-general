@@ -427,3 +427,91 @@ def test_unlimber_and_fire_orders_are_not_gun_forward() -> None:
     result = _check(orders, state)
     assert result.accepted == tuple(orders)
     assert result.rejected == ()
+
+
+def _general_line(
+    *,
+    general_z: float = -120.0,
+    infantry: bool = True,
+    enemy: bool = True,
+) -> BattleState:
+    units = [_placed(2, 1, 0, general_z, UnitType.cav)]
+    if infantry:
+        units.extend(
+            [
+                _placed(2, 2, -40, 0, UnitType.inf),
+                _placed(2, 3, 40, 0, UnitType.inf),
+            ]
+        )
+    else:
+        units.append(_placed(2, 2, 0, 0, UnitType.art))
+    if enemy:
+        units.append(_placed(1, 1, 0, 400, UnitType.inf))
+    return _state(*units)
+
+
+def test_the_general_may_not_attack() -> None:
+    attack = AttackIntent(unit=1, target=1)
+    result = _check([attack], _general_line())
+    assert result.accepted == ()
+    assert result.rejected[0].kind == "general_exposed"
+    assert result.rejected[0].reason == "the general never attacks: if he dies the army routs"
+
+
+def test_a_general_move_50_m_behind_the_line_is_rejected() -> None:
+    move = MoveIntent(unit=1, x=0, z=-50)
+    result = _check([move], _general_line())
+    assert result.accepted == ()
+    assert result.rejected[0].kind == "general_exposed"
+    assert result.rejected[0].reason == "the general never attacks: if he dies the army routs"
+
+
+def test_a_general_move_100_m_behind_the_line_is_accepted() -> None:
+    move = MoveIntent(unit=1, x=0, z=-100)
+    result = _check([move], _general_line())
+    assert result.accepted == (move,)
+    assert result.rejected == ()
+
+
+def test_a_retreating_general_move_is_accepted_when_already_at_the_front() -> None:
+    move = MoveIntent(unit=1, x=0, z=-50)
+    result = _check([move], _general_line(general_z=0))
+    assert result.accepted == (move,)
+    assert result.rejected == ()
+
+
+def test_halt_and_release_are_accepted_for_the_general() -> None:
+    halt = HaltIntent(unit=1)
+    release = ReleaseIntent(unit=1)
+    halt_result = _check([halt], _general_line(general_z=0))
+    release_result = _check([release], _general_line(general_z=0))
+    assert halt_result.accepted == (halt,)
+    assert release_result.accepted == (release,)
+
+
+def test_other_units_are_not_held_as_the_general() -> None:
+    state = _general_line()
+    infantry_move = MoveIntent(unit=2, x=0, z=80)
+    infantry_attack = AttackIntent(unit=3, target=1)
+    result = _check([infantry_move, infantry_attack], state)
+    assert result.accepted == (infantry_move, infantry_attack)
+    assert result.rejected == ()
+
+
+def test_general_moves_are_accepted_without_infantry_or_an_enemy() -> None:
+    move = MoveIntent(unit=1, x=0, z=40)
+    no_infantry = _check([move], _general_line(infantry=False))
+    no_enemy = _check([move], _general_line(enemy=False))
+    assert no_infantry.accepted == (move,)
+    assert no_enemy.accepted == (move,)
+
+
+def test_abilities_and_camera_are_accepted_for_the_general() -> None:
+    state = _general_line(general_z=0)
+    orders = [
+        AbilityIntent(unit=1, name="rally"),
+        CameraIntent(unit=1),
+    ]
+    result = _check(orders, state)
+    assert result.accepted == tuple(orders)
+    assert result.rejected == ()
