@@ -232,6 +232,7 @@ def test_reflex_lines_on_the_tick_they_happen() -> None:
             "reflex=nope",
             "reflex=0,square",
             "reflex=3,unsquare",
+            "reflex=3,face",
             "end",
         ]
     )
@@ -239,6 +240,7 @@ def test_reflex_lines_on_the_tick_they_happen() -> None:
     assert state.reflexes == [
         Reflex(unit=3, action=ReflexKind.square),
         Reflex(unit=3, action=ReflexKind.unsquare),
+        Reflex(unit=3, action=ReflexKind.face),
     ]
     assert state.skipped_lines == 2
     assert len(state.units) == 1

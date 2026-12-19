@@ -77,6 +77,11 @@ def format_release(metres: float) -> str:
     return _format_metres(metres, 1000, "reflex_release_m")
 
 
+def format_face(metres: float) -> str:
+    """Text for reflex_face_m. 0 stays 0, 150 stays 150. Refuses anything outside 0 to 300."""
+    return _format_metres(metres, 300, "reflex_face_m")
+
+
 _PLAN_MAX = 120
 
 
@@ -98,6 +103,7 @@ def _finish(
     reflex_square: bool | None = None,
     reflex_closing_m: float | None = None,
     reflex_release_m: float | None = None,
+    reflex_face_m: float | None = None,
 ) -> bytes:
     lines = [f"seq={seq}"]
     if speed is not None:
@@ -111,6 +117,8 @@ def _finish(
         lines.append(f"reflex_closing_m={format_closing(reflex_closing_m)}")
     if reflex_release_m is not None:
         lines.append(f"reflex_release_m={format_release(reflex_release_m)}")
+    if reflex_face_m is not None:
+        lines.append(f"reflex_face_m={format_face(reflex_face_m)}")
     lines.extend(body)
     lines.append("end")
     return ("\n".join(lines) + "\n").encode("ascii")
@@ -124,6 +132,7 @@ def _render_batch(
     reflex_square: bool | None = None,
     reflex_closing_m: float | None = None,
     reflex_release_m: float | None = None,
+    reflex_face_m: float | None = None,
 ) -> bytes:
     return _finish(
         seq,
@@ -133,6 +142,7 @@ def _render_batch(
         reflex_square,
         reflex_closing_m,
         reflex_release_m,
+        reflex_face_m,
     )
 
 
@@ -177,9 +187,17 @@ def _render(
     reflex_square: bool | None = None,
     reflex_closing_m: float | None = None,
     reflex_release_m: float | None = None,
+    reflex_face_m: float | None = None,
 ) -> bytes:
     return _finish(
-        order.seq, _body(order), speed, plan, reflex_square, reflex_closing_m, reflex_release_m
+        order.seq,
+        _body(order),
+        speed,
+        plan,
+        reflex_square,
+        reflex_closing_m,
+        reflex_release_m,
+        reflex_face_m,
     )
 
 
@@ -195,8 +213,19 @@ class OrdersFileRepository:
         reflex_square: bool | None = None,
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
+        reflex_face_m: float | None = None,
     ) -> None:
-        self._commit(_render(order, speed, plan, reflex_square, reflex_closing_m, reflex_release_m))
+        self._commit(
+            _render(
+                order,
+                speed,
+                plan,
+                reflex_square,
+                reflex_closing_m,
+                reflex_release_m,
+                reflex_face_m,
+            )
+        )
 
     def write_batch(
         self,
@@ -207,10 +236,18 @@ class OrdersFileRepository:
         reflex_square: bool | None = None,
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
+        reflex_face_m: float | None = None,
     ) -> None:
         self._commit(
             _render_batch(
-                seq, orders, speed, plan, reflex_square, reflex_closing_m, reflex_release_m
+                seq,
+                orders,
+                speed,
+                plan,
+                reflex_square,
+                reflex_closing_m,
+                reflex_release_m,
+                reflex_face_m,
             )
         )
 
@@ -236,14 +273,21 @@ class OrdersFileRepository:
         """A file with seq, reflex_release_m and end, and no orders. 0 to 1000 metres."""
         self._commit(_finish(seq, [], None, None, None, None, metres))
 
+    def write_reflex_face(self, seq: int, metres: float) -> None:
+        """A file with seq, reflex_face_m and end, and no orders. 0 to 300 metres."""
+        self._commit(_finish(seq, [], None, None, None, None, None, metres))
+
     def write_reflex_settings(
         self,
         seq: int,
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
+        reflex_face_m: float | None = None,
     ) -> None:
         """A file with seq, whichever reflex distances are set, and end. No orders."""
-        self._commit(_finish(seq, [], None, None, None, reflex_closing_m, reflex_release_m))
+        self._commit(
+            _finish(seq, [], None, None, None, reflex_closing_m, reflex_release_m, reflex_face_m)
+        )
 
     def _commit(self, payload: bytes) -> None:
         temporary = Path(str(self._path) + ".tmp")

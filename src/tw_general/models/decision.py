@@ -118,6 +118,8 @@ class Decision(BaseModel):
     reflex_closing_m: float | None = Field(default=None, ge=0, le=50, allow_inf_nan=False)
     # Test setting for how far cavalry must be before square is left. None leaves it alone.
     reflex_release_m: float | None = Field(default=None, ge=0, le=1000, allow_inf_nan=False)
+    # Test setting for how far the face reflex looks. 0 turns it off. None leaves it alone.
+    reflex_face_m: float | None = Field(default=None, ge=0, le=300, allow_inf_nan=False)
     note: str = ""
 
 

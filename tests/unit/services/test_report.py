@@ -355,11 +355,13 @@ def test_reflex_lines_tell_the_general_what_the_script_did() -> None:
         reflexes=[
             Reflex(unit=3, action=ReflexKind.square),
             Reflex(unit=3, action=ReflexKind.unsquare),
+            Reflex(unit=3, action=ReflexKind.face),
         ],
     )
     report = build_report(state)
     assert "unit 3 formed square (reflex)" in report
     assert "unit 3 left square (reflex)" in report
+    assert "unit 3 turned to face (reflex)" in report
     assert report.index("unit 3 formed square (reflex)") < report.index(
         "unit 3 left square (reflex)"
     )

@@ -13,6 +13,7 @@ class UnitType(StrEnum):
 class ReflexKind(StrEnum):
     square = "square"
     unsquare = "unsquare"
+    face = "face"
 
 
 class Reflex(BaseModel):

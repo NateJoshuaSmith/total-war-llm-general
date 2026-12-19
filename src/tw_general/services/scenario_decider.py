@@ -16,6 +16,7 @@ from tw_general.models.scenario import (
     PlanStep,
     ReflexCheck,
     ReflexClosingStep,
+    ReflexFaceStep,
     ReflexReleaseStep,
     Scenario,
     ScenarioProgress,
@@ -62,8 +63,9 @@ class ScenarioDecider:
         plan = ""
         closing: float | None = None
         release: float | None = None
+        face: float | None = None
         if self.progress.status == "running":
-            orders, speed, plan, closing, release = self._advance(state)
+            orders, speed, plan, closing, release, face = self._advance(state)
         self.progress.step = self._index
         self._save(self.progress)
         note = f"scenario {self.progress.status}, step {self._index}/{len(self._scenario.steps)}"
@@ -73,22 +75,26 @@ class ScenarioDecider:
             plan=plan,
             reflex_closing_m=closing,
             reflex_release_m=release,
+            reflex_face_m=face,
             note=note,
         )
 
     def _advance(
         self, state: BattleState
-    ) -> tuple[list[OrderIntent], float | None, str, float | None, float | None]:
+    ) -> tuple[list[OrderIntent], float | None, str, float | None, float | None, float | None]:
         now = self._clock()
         orders: list[OrderIntent] = []
         speed: float | None = None
         plan = ""
         closing: float | None = None
         release: float | None = None
+        face: float | None = None
         steps = self._scenario.steps
 
-        def pending() -> tuple[list[OrderIntent], float | None, str, float | None, float | None]:
-            return orders, speed, plan, closing, release
+        def pending() -> tuple[
+            list[OrderIntent], float | None, str, float | None, float | None, float | None
+        ]:
+            return orders, speed, plan, closing, release, face
 
         while self._index < len(steps):
             step = steps[self._index]
@@ -107,19 +113,19 @@ class ScenarioDecider:
                 detail = str(path) if path else "screenshot failed (not a scenario failure)"
                 self._done("screenshot", True, detail)
             elif isinstance(step, SpeedStep):
-                if self._busy(orders, speed, plan, closing, release):
+                if self._busy(orders, speed, plan, closing, release, face):
                     return pending()  # a speed step is its own file
                 speed = step.speed
                 self._done("speed", True, f"sent speed {step.speed:g}")
                 break
             elif isinstance(step, PlanStep):
-                if self._busy(orders, speed, plan, closing, release):
+                if self._busy(orders, speed, plan, closing, release, face):
                     return pending()  # a plan step is its own file
                 plan = step.plan
                 self._done("plan", True, f"sent plan {step.plan!r}")
                 break
             elif isinstance(step, ReflexClosingStep):
-                if self._busy(orders, speed, plan, closing, release):
+                if self._busy(orders, speed, plan, closing, release, face):
                     return pending()  # its own file, like speed
                 closing = step.reflex_closing_m
                 self._done(
@@ -129,7 +135,7 @@ class ScenarioDecider:
                 )
                 break
             elif isinstance(step, ReflexReleaseStep):
-                if self._busy(orders, speed, plan, closing, release):
+                if self._busy(orders, speed, plan, closing, release, face):
                     return pending()  # its own file, like speed
                 release = step.reflex_release_m
                 detail = f"sent reflex release {step.reflex_release_m:g} m"
@@ -138,13 +144,23 @@ class ScenarioDecider:
                     detail = f"{detail}, reflex closing {step.reflex_closing_m:g} m"
                 self._done("reflex_release_m", True, detail)
                 break
+            elif isinstance(step, ReflexFaceStep):
+                if self._busy(orders, speed, plan, closing, release, face):
+                    return pending()  # its own file, like speed
+                face = step.reflex_face_m
+                self._done(
+                    "reflex_face_m",
+                    True,
+                    f"sent reflex face {step.reflex_face_m:g} m",
+                )
+                break
             elif isinstance(step, OrdersStep):
-                if self._busy(orders, speed, plan, closing, release):
+                if self._busy(orders, speed, plan, closing, release, face):
                     return pending()  # one batch per tick
                 orders.extend(step.orders)
                 self._done("orders", True, f"sent {len(step.orders)} orders")
             elif isinstance(step, OrderStep):
-                if self._busy(orders, speed, plan, closing, release):
+                if self._busy(orders, speed, plan, closing, release, face):
                     # One order step per tick, so Phase 2 files stay one order.
                     return pending()
                 orders.append(step.order)
@@ -152,11 +168,15 @@ class ScenarioDecider:
                     closing = step.reflex_closing_m
                 if step.reflex_release_m is not None:
                     release = step.reflex_release_m
+                if step.reflex_face_m is not None:
+                    face = step.reflex_face_m
                 detail = f"sent {step.order!r}"
                 if step.reflex_closing_m is not None:
                     detail = f"{detail}, reflex closing {step.reflex_closing_m:g} m"
                 if step.reflex_release_m is not None:
                     detail = f"{detail}, reflex release {step.reflex_release_m:g} m"
+                if step.reflex_face_m is not None:
+                    detail = f"{detail}, reflex face {step.reflex_face_m:g} m"
                 self._done("order", True, detail)
             elif isinstance(step, PaceCheck):
                 ok, detail = evaluate_pace(step, self._marks)
@@ -208,6 +228,7 @@ class ScenarioDecider:
         plan: str,
         closing: float | None,
         release: float | None,
+        face: float | None,
     ) -> bool:
         return (
             bool(orders)
@@ -215,6 +236,7 @@ class ScenarioDecider:
             or bool(plan)
             or closing is not None
             or release is not None
+            or face is not None
         )
 
     def _done(self, kind: str, ok: bool, detail: str) -> None:

@@ -182,14 +182,24 @@ class OrderService:
         self._last_seq = seq
         return seq
 
+    def send_reflex_face(self, metres: float) -> int:
+        """A file with seq, reflex_face_m and end, and no orders."""
+        seq = self._take_seq()
+        self._repository.write_reflex_face(seq, metres)
+        self._last_seq = seq
+        return seq
+
     def send_reflex_settings(
         self,
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
+        reflex_face_m: float | None = None,
     ) -> int:
         """A file with seq and whichever reflex distances are set. No orders."""
         seq = self._take_seq()
-        self._repository.write_reflex_settings(seq, reflex_closing_m, reflex_release_m)
+        self._repository.write_reflex_settings(
+            seq, reflex_closing_m, reflex_release_m, reflex_face_m
+        )
         self._last_seq = seq
         return seq
 
@@ -200,6 +210,7 @@ class OrderService:
         plan: str | None = None,
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
+        reflex_face_m: float | None = None,
     ) -> list[Order]:
         """One seq for the whole list. One order keeps today's file; several are o= lines."""
         if not intents:
@@ -213,6 +224,7 @@ class OrderService:
                 plan=plan,
                 reflex_closing_m=reflex_closing_m,
                 reflex_release_m=reflex_release_m,
+                reflex_face_m=reflex_face_m,
             )
         else:
             self._repository.write_batch(
@@ -222,6 +234,7 @@ class OrderService:
                 plan=plan,
                 reflex_closing_m=reflex_closing_m,
                 reflex_release_m=reflex_release_m,
+                reflex_face_m=reflex_face_m,
             )
         self._last_seq = seq
         return orders

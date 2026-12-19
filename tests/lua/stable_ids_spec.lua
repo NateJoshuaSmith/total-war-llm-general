@@ -30,6 +30,7 @@ describe("stable unit ids", function()
       kind = kind,
       routing = false,
       shattered = false,
+      bearing = 0,
     }
     return {
       state = state,
@@ -41,7 +42,7 @@ describe("stable unit ids", function()
       end,
       number_of_men_alive = function() return state.men end,
       initial_number_of_men = function() return state.initial end,
-      bearing = function() return 0 end,
+      bearing = function() return state.bearing end,
       is_cavalry = function() return state.kind == "cav" end,
       is_infantry = function() return state.kind == "inf" end,
       is_artillery = function() return state.kind == "art" end,
@@ -59,7 +60,7 @@ describe("stable unit ids", function()
     return {
       units = function() return collection(units) end,
       create_unit_controller = function()
-        local held = { unit = nil, moves = 0, ability = nil }
+        local held = { unit = nil, moves = 0, faces = 0, ability = nil }
         local controller = {
           add_units = function(_, unit)
             held.unit = unit
@@ -71,6 +72,7 @@ describe("stable unit ids", function()
           end,
           goto_location_angle_width = function()
             held.moves = held.moves + 1
+            held.faces = held.faces + 1
           end,
           halt = function() end,
           attack_unit = function(_, target)
@@ -237,6 +239,43 @@ describe("stable unit ids", function()
       assert.is_truthy(lines_text():find("reflex: unit 5 square", 1, true))
       assert.are.equal("square_formation", by_unit[fifth].ability)
       assert.is_truthy(state_text:find("reflex=5,square", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("turns the stable id to face after a shift", function()
+    install()
+    local ok, err = pcall(function()
+      twllm_test_reset()
+      by_unit = {}
+      ours = {
+        live("cav", 0, -10, 24),
+        live("art", 10, -10, 32),
+        live("inf", 20, -10, 160),
+        live("inf", 30, -10, 120),
+        live("inf", 40, -10, 160),
+      }
+      ours[5].state.bearing = 180
+      local fifth = ours[5]
+      -- 90 m north of unit 5, so the face reflex can turn that unit.
+      theirs = { live("inf", 40, 80, 160) }
+      local first = { armies = function() return collection({ army(theirs) }) end }
+      local second = { armies = function() return collection({ army(ours) }) end }
+      _G.battle = {
+        alliances = function() return collection({ first, second }) end,
+      }
+      orders_text = nil
+      twllm_tick()
+      drop_third()
+      twllm_test_clear_lines()
+      twllm_tick()
+      assert.is_truthy(lines_text():find("reflex: unit 5 face", 1, true))
+      assert.is_nil(lines_text():find("reflex: unit 4 face", 1, true))
+      assert.are.equal(1, by_unit[fifth].faces)
+      assert.is_nil(by_unit[ours[3]])
+      assert.is_truthy(state_text:find("reflex=5,face", 1, true))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
     end)
     restore()
     if not ok then error(err, 0) end

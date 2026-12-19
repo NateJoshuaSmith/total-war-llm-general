@@ -18,6 +18,7 @@ from tw_general.models.order import (
 )
 from tw_general.repositories.orders_file import (
     format_closing,
+    format_face,
     format_release,
     format_speed,
     sanitize_plan,
@@ -141,6 +142,7 @@ class BridgeService:
             self._plan_for(decision.plan),
             decision.reflex_closing_m,
             decision.reflex_release_m,
+            decision.reflex_face_m,
         )
         self._save_metrics()
 
@@ -170,6 +172,7 @@ class BridgeService:
         plan: str | None,
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
+        reflex_face_m: float | None = None,
     ) -> None:
         result = self._validator.validate(state, self._our_alliance, intents)
         for rejection in result.rejected:
@@ -180,11 +183,13 @@ class BridgeService:
             elif plan is not None:
                 self._write_plan(plan)
             elif reflex_closing_m is not None and reflex_release_m is not None:
-                self._write_reflex_settings(reflex_closing_m, reflex_release_m)
+                self._write_reflex_settings(reflex_closing_m, reflex_release_m, reflex_face_m)
             elif reflex_closing_m is not None:
                 self._write_closing(reflex_closing_m)
             elif reflex_release_m is not None:
                 self._write_release(reflex_release_m)
+            elif reflex_face_m is not None:
+                self._write_face(reflex_face_m)
             return
         try:
             written = self._orders.send_batch(
@@ -193,6 +198,7 @@ class BridgeService:
                 plan=plan,
                 reflex_closing_m=reflex_closing_m,
                 reflex_release_m=reflex_release_m,
+                reflex_face_m=reflex_face_m,
             )
         except ValidationError as exc:
             self.metrics.invalid_orders += len(result.accepted)
@@ -222,6 +228,12 @@ class BridgeService:
                 written[0].seq,
                 format_release(reflex_release_m),
             )
+        if reflex_face_m is not None and written:
+            self._log.info(
+                "reflex face written: seq=%s face=%s",
+                written[0].seq,
+                format_face(reflex_face_m),
+            )
 
     def _write_speed(self, speed: float, plan: str | None = None) -> None:
         try:
@@ -249,14 +261,35 @@ class BridgeService:
             return
         self._log.info("reflex release written: seq=%s release=%s", seq, format_release(metres))
 
-    def _write_reflex_settings(self, closing: float, release: float) -> None:
+    def _write_face(self, metres: float) -> None:
         try:
-            seq = self._orders.send_reflex_settings(closing, release)
+            seq = self._orders.send_reflex_face(metres)
+        except (ValidationError, ValueError) as exc:
+            self._log.warning("reflex face dropped: %s", exc)
+            return
+        self._log.info("reflex face written: seq=%s face=%s", seq, format_face(metres))
+
+    def _write_reflex_settings(
+        self,
+        closing: float | None,
+        release: float | None,
+        face: float | None = None,
+    ) -> None:
+        try:
+            seq = self._orders.send_reflex_settings(closing, release, face)
         except (ValidationError, ValueError) as exc:
             self._log.warning("reflex settings dropped: %s", exc)
             return
-        self._log.info("reflex closing written: seq=%s closing=%s", seq, format_closing(closing))
-        self._log.info("reflex release written: seq=%s release=%s", seq, format_release(release))
+        if closing is not None:
+            self._log.info(
+                "reflex closing written: seq=%s closing=%s", seq, format_closing(closing)
+            )
+        if release is not None:
+            self._log.info(
+                "reflex release written: seq=%s release=%s", seq, format_release(release)
+            )
+        if face is not None:
+            self._log.info("reflex face written: seq=%s face=%s", seq, format_face(face))
 
     def _write_plan(self, plan: str) -> None:
         try:

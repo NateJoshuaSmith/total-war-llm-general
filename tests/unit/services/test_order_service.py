@@ -35,6 +35,9 @@ class _Repository:
         self.releases: list[float | None] = []
         self.batch_releases: list[float | None] = []
         self.release_files: list[tuple[int, float]] = []
+        self.faces: list[float | None] = []
+        self.batch_faces: list[float | None] = []
+        self.face_files: list[tuple[int, float]] = []
         self.setting_files: list[tuple[int, float | None, float | None]] = []
 
     def write(
@@ -50,12 +53,14 @@ class _Repository:
         plan: str | None = None,
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
+        reflex_face_m: float | None = None,
     ) -> None:
         self.orders.append(order)
         self.order_speeds.append(speed)
         self.order_plans.append(plan)
         self.closings.append(reflex_closing_m)
         self.releases.append(reflex_release_m)
+        self.faces.append(reflex_face_m)
 
     def write_batch(
         self,
@@ -65,12 +70,14 @@ class _Repository:
         plan: str | None = None,
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
+        reflex_face_m: float | None = None,
     ) -> None:
         self.batches.append((seq, list(orders)))
         self.batch_speeds.append(speed)
         self.batch_plans.append(plan)
         self.batch_closings.append(reflex_closing_m)
         self.batch_releases.append(reflex_release_m)
+        self.batch_faces.append(reflex_face_m)
 
     def write_reflex_closing(self, seq: int, metres: float) -> None:
         self.closing_files.append((seq, metres))
@@ -78,11 +85,15 @@ class _Repository:
     def write_reflex_release(self, seq: int, metres: float) -> None:
         self.release_files.append((seq, metres))
 
+    def write_reflex_face(self, seq: int, metres: float) -> None:
+        self.face_files.append((seq, metres))
+
     def write_reflex_settings(
         self,
         seq: int,
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
+        reflex_face_m: float | None = None,
     ) -> None:
         self.setting_files.append((seq, reflex_closing_m, reflex_release_m))
 
@@ -237,6 +248,21 @@ def test_send_batch_passes_reflex_release_through() -> None:
     service = OrderService(repository, clock=lambda: 50)
     service.send_batch([HaltIntent(unit=1)], reflex_release_m=200)
     assert repository.releases == [200]
+
+
+def test_send_reflex_face_writes_a_face_only_file() -> None:
+    repository = _Repository()
+    service = OrderService(repository, clock=lambda: 1000)
+    seq = service.send_reflex_face(0)
+    assert seq == 1000
+    assert repository.face_files == [(1000, 0)]
+
+
+def test_send_batch_passes_reflex_face_through() -> None:
+    repository = _Repository()
+    service = OrderService(repository, clock=lambda: 50)
+    service.send_batch([HaltIntent(unit=1)], reflex_face_m=150)
+    assert repository.faces == [150]
 
 
 def test_send_speed_writes_a_speed_only_file_and_advances_seq() -> None:
