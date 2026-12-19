@@ -19,3 +19,5 @@ cav300: none
 flanked: none
 below50: none
 idle: none
+guns_threat: none
+battle: winning (ours 816 men, theirs 588, ratio 1.39)
