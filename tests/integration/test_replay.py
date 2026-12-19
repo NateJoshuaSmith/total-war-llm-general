@@ -15,13 +15,18 @@ import pytest
 
 from tw_general.models.battle_state import BattleState
 from tw_general.models.decision import Decision, MoveIntent
+from tw_general.models.wing import Wing, WingRoster
 from tw_general.repositories.orders_file import OrdersFileRepository
 from tw_general.repositories.run_files import MetricsRepository
+from tw_general.repositories.wing_roster import WingRosterRepository
 from tw_general.services.bridge_service import BridgeService
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.deciders import ScriptedDecider
 from tw_general.services.order_service import OrderService
+from tw_general.services.report import build_report
 from tw_general.services.state_parser import parse_state
+from tw_general.services.wing_loops import WingLoops
+from tw_general.services.wing_roster import neighbour_edges
 
 REPLAY_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "replay"
 BATTLES = sorted(p for p in REPLAY_DIR.iterdir() if p.is_dir())
@@ -181,6 +186,104 @@ def test_commander_decider_reads_a_decision_written_between_ticks(tmp_path: Path
     assert later["plan"] == "Move the cavalry up"
     assert later["last_result"]["request_id"] == request["request_id"]
     assert service.metrics.orders_sent == 1
+    assert max(service.metrics.decision_ms) < DECISION_LIMIT_MS
+
+
+def _batch_orders(path: Path) -> list[dict[str, str]]:
+    lines = path.read_text(encoding="ascii").splitlines()
+    assert lines[-1] == "end"
+    return [
+        dict(part.split("=", 1) for part in line[2:].split(";"))
+        for line in lines
+        if line.startswith("o=")
+    ]
+
+
+def test_two_wings_merge_into_one_orders_file(tmp_path: Path) -> None:
+    folder = REPLAY_DIR / "commander_full"
+    replay = _Replay(folder)
+    commander_dir = tmp_path / "commander"
+    run_dir = tmp_path / "run"
+    loops = WingLoops(commander_dir, run_dir)
+    loops.prepare()
+    roster = WingRoster(
+        wings=[
+            Wing(name="left", units=[3, 4], intent="Hold the flank"),
+            Wing(name="right", units=[6, 7], intent="Push past the guns"),
+        ]
+    )
+    WingRosterRepository(commander_dir / "roster.json").save(roster)
+    orders_path = tmp_path / "twllm_orders.txt"
+    service = BridgeService(
+        replay,
+        OrderService(OrdersFileRepository(orders_path)),
+        loops,
+        logging.getLogger("replay.wings"),
+        metrics_file=MetricsRepository(tmp_path / "metrics.json"),
+    )
+
+    service.tick()
+    state = parse_state(replay.texts[0])
+    left = json.loads((commander_dir / "left" / "request.json").read_text(encoding="utf-8"))
+    assert left["wing"] == "left"
+    assert left["intent"] == "Hold the flank"
+    assert left["our_units"] == [3, 4]
+    assert left["report"] == build_report(state, only_units={3, 4}, include_enemies=False)
+    assert "a2.1.6" not in left["report"]
+    assert "a1.1.1" in left["summary"]
+    assert "wing right" in left["summary"]
+    assert left["neighbours"] == neighbour_edges(roster, state, "left", 2)
+    general = json.loads((commander_dir / "request.json").read_text(encoding="utf-8"))
+    assert "wing" not in general
+    request_id = general["request_id"]
+
+    def _write(path: Path, orders: list[dict[str, object]], plan: str) -> None:
+        payload = {"request_id": request_id, "plan": plan, "orders": orders}
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+    _write(
+        commander_dir / "decision.json",
+        [
+            {"action": "move", "unit": 1, "x": 10, "z": -20, "run": True},
+            {"action": "move", "unit": 7, "x": 1, "z": 2, "run": True},
+        ],
+        "Hold the centre",
+    )
+    _write(
+        commander_dir / "left" / "decision.json",
+        [{"action": "move", "unit": 4, "x": -100, "z": 300, "run": False}],
+        "Guard the flank",
+    )
+    _write(
+        commander_dir / "right" / "decision.json",
+        [
+            {"action": "move", "unit": 6, "x": 90, "z": 300, "run": True},
+            {"action": "move", "unit": 7, "x": 200, "z": 300, "run": True},
+        ],
+        "Push",
+    )
+
+    service.tick()
+    lines = orders_path.read_text(encoding="ascii").splitlines()
+    assert lines[-1] == "end"
+    assert "plan=Hold the centre" in lines
+    assert "Guard the flank" not in orders_path.read_text(encoding="ascii")
+    by_unit = {item["unit"]: item for item in _batch_orders(orders_path)}
+    assert set(by_unit) == {"1", "4", "6", "7"}
+    assert by_unit["1"]["x"] == "10.0"
+    assert by_unit["7"]["x"] == "1.0"
+    assert by_unit["7"]["z"] == "2.0"
+    assert by_unit["6"]["x"] == "90.0"
+    assert by_unit["4"]["z"] == "300.0"
+    assert (run_dir / "decisions" / f"{request_id}.json").is_file()
+    assert (run_dir / "decisions" / f"left-{request_id}.json").is_file()
+    assert (run_dir / "decisions" / f"right-{request_id}.json").is_file()
+    records = [json.loads(line) for line in (run_dir / "decisions.jsonl").read_text().splitlines()]
+    assert {record["wing"] for record in records} == {"general", "left", "right"}
+    kept = orders_path.read_bytes()
+    service.tick()
+    assert orders_path.read_bytes() == kept
+    assert service.metrics.orders_sent == 4
     assert max(service.metrics.decision_ms) < DECISION_LIMIT_MS
 
 

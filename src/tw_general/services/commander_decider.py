@@ -23,6 +23,9 @@ from tw_general.repositories.commander_files import (
 )
 from tw_general.services.battle_over import battle_over
 from tw_general.services.order_validator import OrderValidator
+from tw_general.services.report import build_report, summarize_others
+from tw_general.services.unit_abilities import AbilityBook
+from tw_general.services.wing_roster import HandoverNotes, WingRosterService, neighbour_edges
 
 # The battle script's repeating timer. Decision age is counted in these, not wall-clock time.
 SCRIPT_TICK_S = 3.0
@@ -45,26 +48,45 @@ class CommanderDecider:
         clock: Callable[[], float] = time.monotonic,
         logger: logging.Logger | None = None,
         validator: OrderValidator | None = None,
+        wing: str | None = None,
+        wings: WingRosterService | None = None,
+        notes: HandoverNotes | None = None,
+        hand_back_s: float = 120.0,
+        abilities: AbilityBook | None = None,
     ) -> None:
+        if wing is not None and (wings is None or notes is None):
+            raise ValueError("a wing loop needs a roster and a place to record hand-backs")
         self._files = CommanderFiles(commander_dir)
         self._log = DecisionLog(run_dir)
         self._our_alliance = our_alliance
         self._max_age_s = max_decision_age_s
         self._silence_s = silence_s
+        self._hand_back_s = hand_back_s
         self._clock = clock
         self._logger = logger or logging.getLogger("tw_general.commander")
         self._validator = validator or OrderValidator()
+        self._wing = wing
+        self._log_wing = wing
+        self._roster = wings
+        self._notes = notes
+        self._abilities = abilities
+        self._keep_noted = False
         self._plan = ""
         self._last_result: dict[str, object] | None = None
         self._request_at: dict[int, float] = {}
         self._report_chars: dict[int, int] = {}
         self._controlled: set[int] = set()
         self._silence_from: float | None = None
+        self._pending_drops: list[tuple[object, list[OrderIntent]]] = []
         self._battle_over = False
 
     def prepare(self) -> None:
         """Empty the commander folder. The bridge calls this once, at start."""
         self._files.prepare()
+
+    def set_log_wing(self, wing: str | None) -> None:
+        """Tag this loop's log lines. None leaves them as they are today."""
+        self._log_wing = wing
 
     def decide(self, state: BattleState, report: str) -> Decision:
         self._battle_over = self._battle_over or battle_over(state)
@@ -75,13 +97,30 @@ class CommanderDecider:
             return handled
         return self._idle(state)
 
+    def note_dropped(self, orders: Sequence[OrderIntent]) -> None:
+        """Remember orders the merge left out, so the next result can say why."""
+        if not orders:
+            return
+        request_id: object = None
+        if isinstance(self._last_result, dict):
+            request_id = self._last_result.get("request_id")
+        self._pending_drops.append((request_id, list(orders)))
+
     def _write_request(self, state: BattleState, report: str) -> None:
+        self._flush_drops()
         now = self._clock()
         if self._silence_from is None:
             self._silence_from = now
+        returned: list[str] = []
+        if self._wing is None and self._notes is not None:
+            returned = self._notes.take()
+        if self._wing is not None:
+            report = self._wing_report(state)
+        elif returned:
+            report = _append_notes(report, returned)
         self._request_at[state.tick] = now
         self._report_chars[state.tick] = len(report)
-        payload = {
+        payload: dict[str, object] = {
             "request_id": state.tick,
             "written_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "battle_over": self._battle_over,
@@ -91,15 +130,63 @@ class CommanderDecider:
             "plan": self._plan,
             "last_result": self._last_result,
         }
+        if self._wing is not None:
+            payload = self._wing_payload(state, payload, report)
+        if returned:
+            payload["returned"] = returned
         self._files.write_json(REQUEST_FILE, payload)
         self._log.append(
-            {
-                "kind": "request",
-                "id": state.tick,
-                "tick": state.tick,
-                "report_size": len(report),
-            }
+            self._tagged(
+                {
+                    "kind": "request",
+                    "id": state.tick,
+                    "tick": state.tick,
+                    "report_size": len(report),
+                }
+            )
         )
+
+    def _wing_report(self, state: BattleState) -> str:
+        assert self._roster is not None and self._wing is not None
+        owned = set(self._roster.roster().units_of(self._wing))
+        return build_report(
+            state,
+            self._our_alliance,
+            self._abilities,
+            only_units=owned,
+            include_enemies=False,
+        )
+
+    def _wing_payload(
+        self,
+        state: BattleState,
+        payload: dict[str, object],
+        report: str,
+    ) -> dict[str, object]:
+        assert self._roster is not None and self._wing is not None
+        roster = self._roster.roster()
+        owned = set(roster.units_of(self._wing))
+        ours = payload["our_units"]
+        assert isinstance(ours, list)
+        return {
+            "request_id": payload["request_id"],
+            "written_at": payload["written_at"],
+            "battle_over": payload["battle_over"],
+            "wing": self._wing,
+            "intent": roster.intent_of(self._wing),
+            "report": report,
+            "summary": summarize_others(
+                state,
+                self._our_alliance,
+                skip=owned,
+                owner_of=roster.owner,
+            ),
+            "neighbours": neighbour_edges(roster, state, self._wing, self._our_alliance),
+            "our_units": [index for index in ours if index in owned],
+            "enemy_units": payload["enemy_units"],
+            "plan": payload["plan"],
+            "last_result": payload["last_result"],
+        }
 
     def _take_decision(self, state: BattleState) -> Decision | None:
         try:
@@ -107,16 +194,16 @@ class CommanderDecider:
         except FileNotFoundError:
             return None
         except UnicodeDecodeError:
-            self._files.move_decision(self._log.archive_path(None))
+            self._files.move_decision(self._log.archive_path(None, self._wing))
             return self._unreadable("decision.json could not be read: not utf-8", None)
         except OSError as exc:
-            self._files.move_decision(self._log.archive_path(None))
+            self._files.move_decision(self._log.archive_path(None, self._wing))
             detail = exc.strerror or "could not read the file"
             return self._unreadable(f"decision.json could not be read: {detail}", None)
         if text is None:
             return None
         request_id = _peek_request_id(text)
-        self._files.move_decision(self._log.archive_path(request_id))
+        self._files.move_decision(self._log.archive_path(request_id, self._wing))
         parsed, reason = _parse(text)
         if parsed is None:
             return self._unreadable(reason, request_id)
@@ -132,7 +219,14 @@ class CommanderDecider:
         return self._accept(parsed, state)
 
     def _accept(self, parsed: CommanderDecision, state: BattleState) -> Decision:
-        checked = self._validator.validate(state, self._our_alliance, parsed.orders)
+        owners = self._roster.owners() if self._wing is not None and self._roster else None
+        checked = self._validator.validate(
+            state,
+            self._our_alliance,
+            parsed.orders,
+            owner=self._wing,
+            owners=owners,
+        )
         rejected = [
             {"order": _order_json(item.intent), "reason": item.reason} for item in checked.rejected
         ]
@@ -140,6 +234,7 @@ class CommanderDecider:
         seconds = self._seconds_since(parsed.request_id)
         self._plan = parsed.plan
         self._silence_from = self._clock()
+        self._keep_noted = False
         self._remember(accepted)
         self._record(parsed.request_id, parsed.plan, accepted, rejected, seconds)
         return Decision(
@@ -177,13 +272,23 @@ class CommanderDecider:
         return Decision(note="commander: waiting")
 
     def _silence(self, state: BattleState) -> Decision | None:
-        """Hand controlled units back once, after silence_s with no accepted decision."""
+        """Release the general's own units once, after he has been silent too long.
+
+        With wings on the roster he decides more slowly, so the limit is the hand-back
+        time, and a unit a wing owns is never released here.
+        """
+        if self._wing is not None:
+            self._wing_silence()
+            return None
         if not self._controlled or self._silence_from is None:
             return None
-        if self._clock() - self._silence_from < self._silence_s:
+        if self._clock() - self._silence_from < self._silence_limit():
             return None
-        pending = [ReleaseIntent(unit=unit) for unit in sorted(self._controlled)]
+        pending_units = [unit for unit in sorted(self._controlled) if self._general_owns(unit)]
         self._controlled.clear()
+        if not pending_units:
+            return None
+        pending = [ReleaseIntent(unit=unit) for unit in pending_units]
         checked = self._validator.validate(state, self._our_alliance, pending)
         orders = list(checked.accepted)
         if not orders:
@@ -191,6 +296,67 @@ class CommanderDecider:
         message = f"general silent: {len(orders)} units handed to the game AI"
         self._logger.info("%s", message)
         return Decision(orders=orders, note=message)
+
+    def _wing_silence(self) -> None:
+        """Keep last orders at silence_s. At hand_back_s, the units return to the general."""
+        if self._silence_from is None or self._roster is None or self._notes is None:
+            return
+        if self._wing is None:
+            return
+        elapsed = self._clock() - self._silence_from
+        if elapsed < self._silence_s:
+            return
+        owns = self._roster.roster().units_of(self._wing)
+        if not self._keep_noted and (owns or self._controlled):
+            self._keep_noted = True
+            self._logger.info("wing %s silent: units keep their orders", self._wing)
+        if elapsed < self._hand_back_s:
+            return
+        units = self._roster.hand_back(self._wing)
+        if units:
+            self._notes.add(_hand_back_sentence(self._wing, units, self._hand_back_s))
+            self._logger.info(
+                "wing %s silent: %d units handed to the general", self._wing, len(units)
+            )
+        self._controlled.clear()
+        self._silence_from = self._clock()
+        self._keep_noted = False
+
+    def _silence_limit(self) -> float:
+        """60 s with no wings. With wings, the slower hand-back limit, so 60 s is normal."""
+        if self._roster is not None and self._roster.roster().wings:
+            return self._hand_back_s
+        return self._silence_s
+
+    def _general_owns(self, unit: int) -> bool:
+        if self._roster is None:
+            return True
+        return self._roster.owner(unit) == "general"
+
+    def _flush_drops(self) -> None:
+        """Add orders the merge could not fit to the result this loop shows next."""
+        if not self._pending_drops:
+            return
+        pending = self._pending_drops
+        self._pending_drops = []
+        current = self._last_result if isinstance(self._last_result, dict) else {}
+        accepted = current.get("accepted")
+        kept: list[object] = list(accepted) if isinstance(accepted, list) else []
+        rejected = current.get("rejected")
+        rows: list[object] = list(rejected) if isinstance(rejected, list) else []
+        current_id = current.get("request_id")
+        for request_id, orders in pending:
+            dumped = [_order_json(order) for order in orders]
+            if request_id == current_id:
+                kept = _without(kept, dumped)
+            rows.extend({"order": order, "reason": "batch full"} for order in dumped)
+        result: dict[str, object] = {
+            "request_id": current_id,
+            "accepted": kept,
+            "rejected": rows,
+        }
+        self._files.write_json(RESULT_FILE, result)
+        self._last_result = result
 
     def _remember(self, orders: Sequence[OrderIntent]) -> None:
         for order in orders:
@@ -225,21 +391,47 @@ class CommanderDecider:
         self._files.write_json(RESULT_FILE, result)
         self._last_result = result
         self._log.append(
-            {
-                "kind": "decision",
-                "id": request_id,
-                "plan": plan,
-                "accepted": result["accepted"],
-                "rejected": rejected,
-                "seconds": seconds,
-                "report_chars": self._report_chars_for(request_id),
-            }
+            self._tagged(
+                {
+                    "kind": "decision",
+                    "id": request_id,
+                    "plan": plan,
+                    "accepted": result["accepted"],
+                    "rejected": rejected,
+                    "seconds": seconds,
+                    "report_chars": self._report_chars_for(request_id),
+                }
+            )
         )
+
+    def _tagged(self, record: dict[str, object]) -> dict[str, object]:
+        if self._log_wing is None:
+            return record
+        stamped: dict[str, object] = {}
+        for key, value in record.items():
+            stamped[key] = value
+            if key == "kind":
+                stamped["wing"] = self._log_wing
+        return stamped
 
     def _report_chars_for(self, request_id: int | None) -> int | None:
         if request_id is None:
             return None
         return self._report_chars.get(request_id)
+
+
+def _append_notes(report: str, notes: list[str]) -> str:
+    base = report if report.endswith("\n") else f"{report}\n"
+    return base + "\n".join(notes) + "\n"
+
+
+def _hand_back_sentence(wing: str, units: list[int], seconds: float) -> str:
+    listed = ", ".join(str(unit) for unit in units)
+    if len(units) == 1:
+        body = f"Unit {listed} is yours again."
+    else:
+        body = f"Units {listed} are yours again."
+    return f"Wing {wing} was silent for {_num(seconds)} s. {body}"
 
 
 def _note(plan: str, accepted: list[OrderIntent], rejected: list[dict[str, object]]) -> str:
@@ -274,6 +466,18 @@ def _indexes(state: BattleState, *, ours: bool, our_alliance: int) -> list[int]:
 
 def _order_json(order: OrderIntent) -> dict[str, object]:
     return order.model_dump(mode="json", exclude_none=True)
+
+
+def _without(accepted: list[object], dropped: list[dict[str, object]]) -> list[object]:
+    """Drop orders the merge left out of the file, once each."""
+    remaining = list(dropped)
+    kept: list[object] = []
+    for item in accepted:
+        if item in remaining:
+            remaining.remove(item)
+            continue
+        kept.append(item)
+    return kept
 
 
 def _peek_request_id(text: str) -> int | None:

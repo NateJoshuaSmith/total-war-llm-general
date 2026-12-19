@@ -1,4 +1,5 @@
 import math
+from collections.abc import Callable, Collection
 
 from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit, UnitType
 from tw_general.services.unit_abilities import AbilityBook
@@ -33,22 +34,76 @@ def build_report(
     state: BattleState,
     our_alliance: int = 2,
     abilities: AbilityBook | None = None,
+    *,
+    only_units: Collection[int] | None = None,
+    include_enemies: bool = True,
 ) -> str:
+    """The battlefield report. ``only_units`` keeps those of our army-1 indexes.
+
+    ``include_enemies`` false leaves out the enemy block. Near, within 150 m and
+    cavalry still use the enemy. Defaults match the full report.
+    """
     ours = [unit for unit in state.units if unit.alliance == our_alliance]
     enemies = [unit for unit in state.units if unit.alliance != our_alliance]
+    wanted = None if only_units is None else set(only_units)
+    if wanted is not None:
+        ours = [unit for unit in ours if unit.army == 1 and unit.index in wanted]
     ours_alive = [unit for unit in ours if unit.men > 0]
     enemies_alive = [unit for unit in enemies if unit.men > 0]
 
     lines = [_tick_line(state)]
     lines.append(_header(_ours_title(our_alliance), ours, ours_alive))
     lines.extend(_our_unit_line(unit, enemies_alive, abilities) for unit in ours_alive)
-    lines.append(_header(_enemy_title(enemies), enemies, enemies_alive))
-    lines.extend(_enemy_unit_line(unit) for unit in enemies_alive)
+    if include_enemies:
+        lines.append(_header(_enemy_title(enemies), enemies, enemies_alive))
+        lines.extend(_enemy_unit_line(unit) for unit in enemies_alive)
     lines.append("within150: " + _ids(_within(ours_alive, enemies_alive, WITHIN_METERS)))
     lines.append("cav300: " + _ids(_cavalry_threats(ours_alive, enemies_alive)))
     lines.append("below50: " + _ids(_weak(ours_alive)))
-    lines.extend(_reflex_line(reflex) for reflex in state.reflexes)
+    if wanted is None:
+        reflexes = state.reflexes
+    else:
+        reflexes = [reflex for reflex in state.reflexes if reflex.unit in wanted]
+    lines.extend(_reflex_line(reflex) for reflex in reflexes)
     return "\n".join(lines) + "\n"
+
+
+def summarize_others(
+    state: BattleState,
+    our_alliance: int,
+    *,
+    skip: set[int],
+    owner_of: Callable[[int], str],
+) -> str:
+    """One line per living unit outside this wing's own detail."""
+    others = [
+        unit
+        for unit in state.units
+        if unit.men > 0
+        and not (unit.alliance == our_alliance and unit.army == 1 and unit.index in skip)
+    ]
+    others.sort(
+        key=lambda unit: (
+            unit.alliance != our_alliance,
+            unit.alliance,
+            unit.army,
+            unit.index,
+        )
+    )
+
+    def label(unit: Unit) -> str:
+        if unit.alliance != our_alliance:
+            return "enemy"
+        if unit.army != 1:
+            return "general"
+        owner = owner_of(unit.index)
+        if owner == "general":
+            return "general"
+        return f"wing {owner}"
+
+    if not others:
+        return ""
+    return "\n".join(f"{_body(unit)} {label(unit)}" for unit in others) + "\n"
 
 
 def _reflex_line(reflex: Reflex) -> str:
