@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from tw_general.models.battle_state import BattleState, Unit
+from tw_general.models.commander import AssignOrder, IntentOrder
 from tw_general.models.decision import (
     AbilityIntent,
     AttackIntent,
@@ -12,6 +13,7 @@ from tw_general.models.decision import (
     OrderIntent,
     ReleaseIntent,
 )
+from tw_general.models.wing import WING_NAME_ERROR, is_owner_name, is_wing_name
 from tw_general.services.unit_abilities import AbilityBook
 
 # Same cap as Lua's MAX_ORDERS. Orders past this are not written.
@@ -53,6 +55,20 @@ class RejectedOrder:
 class OrderValidation:
     accepted: tuple[OrderIntent, ...]
     rejected: tuple[RejectedOrder, ...]
+
+
+@dataclass(frozen=True)
+class RejectedCommand:
+    """One assign or intent turned down, with a reason the general can be shown."""
+
+    order: AssignOrder | IntentOrder
+    reason: str
+
+
+@dataclass(frozen=True)
+class CommandValidation:
+    accepted: tuple[AssignOrder | IntentOrder, ...]
+    rejected: tuple[RejectedCommand, ...]
 
 
 class OrderValidator:
@@ -100,6 +116,39 @@ class OrderValidator:
                 moved.add(intent.unit)
 
         return OrderValidation(tuple(accepted), tuple(rejected))
+
+    def validate_commands(
+        self,
+        state: BattleState,
+        our_alliance: int,
+        commands: Sequence[AssignOrder | IntentOrder],
+        *,
+        sender: str,
+    ) -> CommandValidation:
+        """Check assign and intent. Only the general may give them.
+
+        An assign moves the units that exist and are alive. A dead or missing
+        unit is refused on its own, and the accepted order lists the units that moved.
+        """
+        ours = _our_first_army(state, our_alliance)
+        accepted: list[AssignOrder | IntentOrder] = []
+        rejected: list[RejectedCommand] = []
+        for command in commands:
+            if sender != "general":
+                rejected.append(RejectedCommand(command, _only_general(command)))
+                continue
+            if isinstance(command, IntentOrder):
+                problem = _intent_problem(command)
+                if problem is not None:
+                    rejected.append(RejectedCommand(command, problem))
+                    continue
+                accepted.append(command)
+                continue
+            moved, refused = _assign_result(command, ours)
+            rejected.extend(refused)
+            if moved is not None:
+                accepted.append(moved)
+        return CommandValidation(tuple(accepted), tuple(rejected))
 
     def _problem(
         self,
@@ -167,6 +216,48 @@ class OrderValidator:
             f"unit {intent.unit}: no {intent.name} ability",
             "no_ability",
         )
+
+
+def _only_general(command: AssignOrder | IntentOrder) -> str:
+    if isinstance(command, AssignOrder):
+        return "only the general can assign units"
+    return "only the general can set a wing's intent"
+
+
+def _intent_problem(command: IntentOrder) -> str | None:
+    if command.wing == "general":
+        return "intent is for a wing, not the general"
+    if not is_wing_name(command.wing):
+        return WING_NAME_ERROR
+    return None
+
+
+def _assign_result(
+    command: AssignOrder,
+    ours: dict[int, Unit],
+) -> tuple[AssignOrder | None, list[RejectedCommand]]:
+    if not is_owner_name(command.wing):
+        return None, [RejectedCommand(command, WING_NAME_ERROR)]
+    moved: list[int] = []
+    refused: list[RejectedCommand] = []
+    for unit in command.units:
+        found = ours.get(unit)
+        if found is None:
+            reason = f"unit {unit}: no such unit (we have {len(ours)})"
+            refused.append(RejectedCommand(AssignOrder(wing=command.wing, units=[unit]), reason))
+            continue
+        if found.men <= 0:
+            refused.append(
+                RejectedCommand(
+                    AssignOrder(wing=command.wing, units=[unit]),
+                    f"unit {unit}: dead",
+                )
+            )
+            continue
+        moved.append(unit)
+    if not moved:
+        return None, refused
+    return command.model_copy(update={"units": moved}), refused
 
 
 def _owned_by(unit: int, owner: str) -> str:

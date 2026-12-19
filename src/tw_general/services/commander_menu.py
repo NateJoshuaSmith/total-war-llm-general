@@ -9,6 +9,7 @@ from pydantic import BaseModel, ValidationError
 from pydantic.fields import FieldInfo
 from pydantic.types import AllowInfNan
 
+from tw_general.models.commander import INTENT_MAX, AssignOrder, IntentOrder
 from tw_general.models.decision import OrderIntent
 from tw_general.services.order_validator import MAX_WIDTH_M, MIN_WIDTH_M
 
@@ -41,8 +42,11 @@ def action_tags() -> frozenset[str]:
     return frozenset(action for action, _model in iter_order_models())
 
 
-def menu_text() -> str:
-    """Every order the general can give, with fields, ranges and an example."""
+def menu_text(*, for_general: bool = True) -> str:
+    """Every order the general can give, with fields, ranges and an example.
+
+    A wing's menu leaves out assign and intent. Those are the general's.
+    """
     lines = ["Orders"]
     for action, model in iter_order_models():
         if action in NOT_FOR_THE_GENERAL:
@@ -59,7 +63,39 @@ def menu_text() -> str:
         if action == "ability":
             lines.append("  note: abilities depend on the unit; see that unit's line in the report")
         lines.append(f"  example: {json.dumps(example, ensure_ascii=False)}")
+    if for_general:
+        lines.extend(_command_lines())
     return "\n".join(lines) + "\n"
+
+
+_ASSIGN_EXAMPLE = {"action": "assign", "wing": "left", "units": [3, 4, 9]}
+_INTENT_TEXT = "hold z=250 west of x=-100, protect the guns, square if cavalry comes"
+_INTENT_EXAMPLE = {"action": "intent", "wing": "left", "text": _INTENT_TEXT}
+
+
+def command_actions() -> frozenset[str]:
+    return frozenset({"assign", "intent"})
+
+
+def _command_lines() -> list[str]:
+    assign = AssignOrder.model_validate(_ASSIGN_EXAMPLE)
+    intent = IntentOrder.model_validate(_INTENT_EXAMPLE)
+    return [
+        "",
+        "assign",
+        "  wing: text, a wing name or general, required",
+        "  units: integers, at least one, required",
+        "  note: general takes those units back",
+        "  note: checked and logged, and not sent to the game",
+        f"  example: {json.dumps(assign.model_dump(mode='json'), ensure_ascii=False)}",
+        "",
+        "intent",
+        "  wing: text, a wing name, required",
+        f"  text: text, at most {INTENT_MAX} characters, one line, required",
+        "  note: shown on that wing's requests until it is changed",
+        "  note: checked and logged, and not sent to the game",
+        f"  example: {json.dumps(intent.model_dump(mode='json'), ensure_ascii=False)}",
+    ]
 
 
 def _example(model: type[BaseModel], action: str) -> tuple[dict[str, object], list[str]]:

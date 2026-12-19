@@ -68,6 +68,31 @@ def build_report(
     return "\n".join(lines) + "\n"
 
 
+def wing_summary_line(
+    state: BattleState,
+    our_alliance: int,
+    name: str,
+    units: list[int],
+    plan: str,
+) -> str:
+    """One line: a wing's strength, where its living units are, and its last plan."""
+    owned = [
+        unit
+        for unit in state.units
+        if unit.alliance == our_alliance and unit.army == 1 and unit.index in set(units)
+    ]
+    alive = [unit for unit in owned if unit.men > 0]
+    strength = _men(owned) if owned else "men 0/0"
+    if alive:
+        x = sum(unit.x for unit in alive) / len(alive)
+        z = sum(unit.z for unit in alive) / len(alive)
+        where = f"({_meters(x)},{_meters(z)})"
+    else:
+        where = "none"
+    plan_text = plan if plan else "(none)"
+    return f"{name}: {strength} at {where}; plan: {plan_text}"
+
+
 def summarize_others(
     state: BattleState,
     our_alliance: int,

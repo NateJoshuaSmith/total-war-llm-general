@@ -6,7 +6,7 @@ from typing import get_args
 
 from pydantic import TypeAdapter
 
-from tw_general.models.commander import CommanderDecision
+from tw_general.models.commander import AssignOrder, CommanderDecision, IntentOrder
 from tw_general.models.decision import OrderIntent
 from tw_general.repositories.commander_files import CommanderFiles
 from tw_general.repositories.playbook import PlaybookRepository, packaged_playbook
@@ -299,9 +299,17 @@ def test_menu_lists_every_action_except_camera() -> None:
     for line in text.splitlines():
         if "example:" not in line:
             continue
-        order = adapter.validate_json(line.split("example:", 1)[1].strip())
+        raw = line.split("example:", 1)[1].strip()
+        payload = json.loads(raw)
+        if payload["action"] == "assign":
+            examples.append(AssignOrder.model_validate(payload).action)
+            continue
+        if payload["action"] == "intent":
+            examples.append(IntentOrder.model_validate(payload).action)
+            continue
+        order = adapter.validate_json(raw)
         examples.append(order.action)
-    assert examples == [action for action in actions if action != "camera"]
+    assert examples == [action for action in actions if action != "camera"] + ["assign", "intent"]
     assert ">= 1" in text
     assert "finite" in text
     assert "square_formation" in text
@@ -327,6 +335,89 @@ def test_playbook_is_one_page_of_tactics() -> None:
     ):
         assert phrase in text
     assert "camera is for tests only" in text
+
+
+def test_general_menu_lists_assign_and_intent_and_a_wing_menu_does_not() -> None:
+    general = menu_text()
+    wing = menu_text(for_general=False)
+    assert "\nassign\n" in general
+    assert "\nintent\n" in general
+    assert '{"action": "assign", "wing": "left", "units": [3, 4, 9]}' in general
+    assert "hold z=250 west of x=-100, protect the guns, square if cavalry comes" in general
+    assert "\nassign\n" not in wing
+    assert "\nintent\n" not in wing
+    assert "\nmove\n" in wing
+
+
+def test_send_refuses_an_intent_over_200_characters(tmp_path: Path) -> None:
+    tool, folder = _tool(tmp_path)
+    long_text = "x" * 201
+    raw = json.dumps(
+        {
+            "request_id": 1,
+            "plan": "",
+            "orders": [{"action": "intent", "wing": "left", "text": long_text}],
+        }
+    )
+    code, text = tool.send(raw)
+    assert code == EXIT_BAD_DECISION
+    assert "200" in text
+    assert not (folder / "decision.json").exists()
+
+    ok = json.dumps(
+        {
+            "request_id": 1,
+            "plan": "",
+            "orders": [{"action": "intent", "wing": "left", "text": "x" * 200}],
+        }
+    )
+    code, text = tool.send(ok)
+    assert code == EXIT_OK
+    saved = json.loads((folder / "decision.json").read_text(encoding="utf-8"))
+    assert saved["orders"][0]["text"] == "x" * 200
+
+
+def test_wait_prints_the_roster_and_a_wings_intent(tmp_path: Path) -> None:
+    tool, folder = _tool(tmp_path)
+    _write_request(
+        folder,
+        4,
+        roster=[{"name": "left", "units": [3, 4], "intent": "Hold the flank"}],
+        wing_summaries=["left: men 200/200 at (-50,0); plan: Hold the guns"],
+        last_result={
+            "request_id": 3,
+            "accepted": [{"action": "assign", "wing": "left", "units": [3, 4]}],
+            "rejected": [],
+        },
+    )
+    code, text = tool.wait(0)
+    assert code == EXIT_OK
+    assert "roster:" in text
+    assert "left: units 3, 4; intent: Hold the flank" in text
+    assert "left: men 200/200 at (-50,0); plan: Hold the guns" in text
+    assert "accepted: assign units 3, 4 to left" in text
+
+
+def test_general_status_lists_each_wing(tmp_path: Path) -> None:
+    wall = _Clock()
+    tool, folder = _tool(tmp_path, now=wall)
+    roster = {
+        "wings": [
+            {"name": "left", "units": [3, 4, 9], "intent": "Hold the flank"},
+            {"name": "reserve", "units": [], "intent": ""},
+        ]
+    }
+    (folder / "roster.json").write_text(json.dumps(roster), encoding="utf-8")
+    left = folder / "left"
+    left.mkdir()
+    result = left / "result.json"
+    result.write_text(
+        json.dumps({"request_id": 2, "accepted": [], "rejected": []}), encoding="utf-8"
+    )
+    wall.now = result.stat().st_mtime + 8.4
+    text = tool.status()
+    assert "wing left: units 3, 4, 9; intent: Hold the flank; last decision 8s ago" in text
+    assert "wing reserve: units none; intent: (none); last decision none" in text
 
 
 def test_status_reports_age_and_counts(tmp_path: Path) -> None:

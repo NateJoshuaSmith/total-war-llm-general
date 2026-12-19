@@ -8,7 +8,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from tw_general.models.battle_state import BattleState
-from tw_general.models.commander import CommanderDecision
+from tw_general.models.commander import AssignOrder, CommanderDecision, IntentOrder
 from tw_general.models.decision import (
     CameraIntent,
     Decision,
@@ -23,7 +23,7 @@ from tw_general.repositories.commander_files import (
 )
 from tw_general.services.battle_over import battle_over
 from tw_general.services.order_validator import OrderValidator
-from tw_general.services.report import build_report, summarize_others
+from tw_general.services.report import build_report, summarize_others, wing_summary_line
 from tw_general.services.unit_abilities import AbilityBook
 from tw_general.services.wing_roster import HandoverNotes, WingRosterService, neighbour_edges
 
@@ -79,6 +79,7 @@ class CommanderDecider:
         self._silence_from: float | None = None
         self._pending_drops: list[tuple[object, list[OrderIntent]]] = []
         self._battle_over = False
+        self._wing_plans: dict[str, str] = {}
 
     def prepare(self) -> None:
         """Empty the commander folder. The bridge calls this once, at start."""
@@ -87,6 +88,14 @@ class CommanderDecider:
     def set_log_wing(self, wing: str | None) -> None:
         """Tag this loop's log lines. None leaves them as they are today."""
         self._log_wing = wing
+
+    def set_wing_plans(self, plans: dict[str, str]) -> None:
+        """Last plan from each wing, shown on the general's next request."""
+        self._wing_plans = dict(plans)
+
+    @property
+    def plan(self) -> str:
+        return self._plan
 
     def decide(self, state: BattleState, report: str) -> Decision:
         self._battle_over = self._battle_over or battle_over(state)
@@ -132,6 +141,14 @@ class CommanderDecider:
         }
         if self._wing is not None:
             payload = self._wing_payload(state, payload, report)
+        elif self._roster is not None and self._roster.roster().wings:
+            payload["roster"] = _roster_rows(self._roster)
+            payload["wing_summaries"] = _wing_summaries(
+                state,
+                self._our_alliance,
+                self._roster,
+                self._wing_plans,
+            )
         if returned:
             payload["returned"] = returned
         self._files.write_json(REQUEST_FILE, payload)
@@ -227,28 +244,75 @@ class CommanderDecider:
             owner=self._wing,
             owners=owners,
         )
+        sender = "general" if self._wing is None else self._wing
         rejected = [
             {"order": _order_json(item.intent), "reason": item.reason} for item in checked.rejected
         ]
+        applied: list[AssignOrder | IntentOrder] = []
+        if self._roster is None:
+            rejected.extend(
+                {"order": _order_json(command), "reason": "no roster"}
+                for command in parsed.commands
+            )
+        else:
+            commands = self._validator.validate_commands(
+                state,
+                self._our_alliance,
+                parsed.commands,
+                sender=sender,
+            )
+            applied = self._apply_commands(commands.accepted)
+            rejected.extend(
+                {"order": _order_json(item.order), "reason": item.reason}
+                for item in commands.rejected
+            )
         accepted = list(checked.accepted)
         seconds = self._seconds_since(parsed.request_id)
         self._plan = parsed.plan
         self._silence_from = self._clock()
         self._keep_noted = False
         self._remember(accepted)
-        self._record(parsed.request_id, parsed.plan, accepted, rejected, seconds)
+        logged = [_order_json(order) for order in applied] + [
+            _order_json(order) for order in accepted
+        ]
+        self._record(parsed.request_id, parsed.plan, logged, rejected, seconds)
         return Decision(
             orders=accepted,
             plan=parsed.plan,
-            note=_note(parsed.plan, accepted, rejected),
+            note=_note(parsed.plan, accepted, rejected, commands=bool(applied)),
         )
+
+    def _apply_commands(
+        self,
+        commands: tuple[AssignOrder | IntentOrder, ...],
+    ) -> list[AssignOrder | IntentOrder]:
+        """Save accepted assign and intent. They never become orders for the game."""
+        if not commands:
+            return []
+        if self._roster is None:
+            return []
+        applied: list[AssignOrder | IntentOrder] = []
+        for command in commands:
+            if isinstance(command, AssignOrder):
+                for unit in command.units:
+                    self._roster.reassign(unit, command.wing)
+                self._logger.info(
+                    "assign: units %s to %s",
+                    ", ".join(str(unit) for unit in command.units),
+                    command.wing,
+                )
+            else:
+                self._roster.set_intent(command.wing, command.text)
+                self._logger.info("intent: %s", command.wing)
+            applied.append(command)
+        return applied
 
     def _refuse(self, parsed: CommanderDecision, reason: str, note: str) -> Decision:
         self._record(
             parsed.request_id,
             parsed.plan,
             [],
-            _rejected_all(parsed.orders, reason),
+            _rejected_all([*parsed.commands, *parsed.orders], reason),
             self._seconds_since(parsed.request_id),
         )
         return Decision(note=note)
@@ -379,13 +443,13 @@ class CommanderDecider:
         self,
         request_id: int | None,
         plan: str,
-        accepted: list[OrderIntent],
+        accepted: list[dict[str, object]],
         rejected: list[dict[str, object]],
         seconds: float | None,
     ) -> None:
         result: dict[str, object] = {
             "request_id": request_id,
-            "accepted": [_order_json(order) for order in accepted],
+            "accepted": accepted,
             "rejected": rejected,
         }
         self._files.write_json(RESULT_FILE, result)
@@ -434,17 +498,28 @@ def _hand_back_sentence(wing: str, units: list[int], seconds: float) -> str:
     return f"Wing {wing} was silent for {_num(seconds)} s. {body}"
 
 
-def _note(plan: str, accepted: list[OrderIntent], rejected: list[dict[str, object]]) -> str:
+def _note(
+    plan: str,
+    accepted: list[OrderIntent],
+    rejected: list[dict[str, object]],
+    *,
+    commands: bool = False,
+) -> str:
     if plan:
         return plan
     if accepted:
         return f"commander: {len(accepted)} orders"
+    if commands:
+        return "commander: commands"
     if rejected:
         return "commander: no orders passed"
     return "commander: hold"
 
 
-def _rejected_all(orders: Sequence[OrderIntent], reason: str) -> list[dict[str, object]]:
+def _rejected_all(
+    orders: Sequence[OrderIntent | AssignOrder | IntentOrder],
+    reason: str,
+) -> list[dict[str, object]]:
     if not orders:
         return [{"order": None, "reason": reason}]
     return [{"order": _order_json(order), "reason": reason} for order in orders]
@@ -464,8 +539,33 @@ def _indexes(state: BattleState, *, ours: bool, our_alliance: int) -> list[int]:
     return sorted(found)
 
 
-def _order_json(order: OrderIntent) -> dict[str, object]:
+def _order_json(order: OrderIntent | AssignOrder | IntentOrder) -> dict[str, object]:
     return order.model_dump(mode="json", exclude_none=True)
+
+
+def _roster_rows(roster: WingRosterService) -> list[dict[str, object]]:
+    return [
+        {"name": wing.name, "units": list(wing.units), "intent": wing.intent}
+        for wing in roster.roster().wings
+    ]
+
+
+def _wing_summaries(
+    state: BattleState,
+    our_alliance: int,
+    roster: WingRosterService,
+    plans: dict[str, str],
+) -> list[str]:
+    return [
+        wing_summary_line(
+            state,
+            our_alliance,
+            wing.name,
+            list(wing.units),
+            plans.get(wing.name, ""),
+        )
+        for wing in roster.roster().wings
+    ]
 
 
 def _without(accepted: list[object], dropped: list[dict[str, object]]) -> list[object]:
