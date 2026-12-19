@@ -2,6 +2,45 @@
 
 What broke, why, and how we fixed it. Newest first. Open follow-ups are listed first.
 
+## 2026-12-18: early game crashes (#113)
+
+Napoleon sometimes dies in the first minutes of a test run with a native access violation. The Start Battle click is not the cause. The crash is inside `Napoleon.exe`. No battle-script change.
+
+Each Windows Application Error for these runs names faulting module `Napoleon.exe` and exception `0xc0000005`. Windows writes two records a couple of seconds apart; both are the same crash.
+
+### 20261218-173853-test4 (no wings)
+
+- Fault: `Napoleon.exe` offset `0x002549ac`, Event Viewer 17:41:48.
+- Last Lua: `2026-12-18 17:41:44 tick 45 state written (40 units)`. Deployed at 17:39:29, so about 135 s of battle. Last orders were fire-at-will on the guns at 17:40:53, then quiet ticks. No camera, speed change, or reflex square.
+- Click: Deployment lasted 2.5 s (`step_seconds` 35.0 → 37.5). One Start Battle click, about two minutes before the crash. The runner only clicks while the step is still `deployment`, and `Deployed` was already in the log.
+- Conclusion: **unknown**. Not the click. The script had finished a normal tick.
+
+### 20261218-181911-test4 (wings)
+
+- Fault: `Napoleon.exe` offset `0x002549ac`, Event Viewer 18:21:49.
+- Last Lua: `2026-12-18 18:21:46 tick 40 state written (40 units)`. Deployed at 18:19:46, about 120 s of battle. Wings had taken control of the army at 18:20:43–18:20:46, then a minute of quiet ticks and one plan line. No camera, speed, or reflex.
+- Click: Deployment lasted 2.5 s (32.8 → 35.3). One click, about two minutes before the crash.
+- Conclusion: **unknown**. Same offset as the no-wing crash. The later wing run `20261218-182514-test4` took control of the same army and finished.
+
+### 20261218-182256-test4 (wings)
+
+- Fault: `Napoleon.exe` offset `0x00216b2f`, Event Viewer 18:24:17. That is the same offset as the Phase 3 crash while Nathan alt-tabbed.
+- Last Lua: `2026-12-18 18:24:17 opponent: positions ...` on tick 16. `last_state.txt` is still tick 15, so the game died during `write_state`, after the opponent line and before `tick 16 state written`. Deployed at 18:23:29, about 48 s of battle. Mass `take_control` was at 18:23:53, 24 s earlier. No camera, speed, or reflex.
+- Click: Deployment lasted 2.5 s (31.7 → 34.2). One click, about 48 s before the crash.
+- Conclusion: **unknown**. The shared alt-tab offset does not mean a click: this crash is mid-tick, and nobody touched the window. The same mass move on `20261218-182514-test4` did not crash.
+
+### What the good runs show
+
+- `20261218-175956-test4` sat in deployment for 23 s (27.6 → 50.7), so the runner clicked more than once, and the battle still ran 17 minutes. Extra clicks on the Start Battle screen did not crash it.
+- `20261218-174501-test4` and `20261218-182514-test4` left deployment in 2.5 s, same as the crashed runs, and finished.
+- The same offsets showed up outside this gate: test1 run `20261218-091524-test1` died at 09:20:54 after `tick 97 state written` (`0x00216b2f`, 5.1 min of battle), and scenario `cavalry_square` (`twllm-review-105/runs/20261218-202255-cavalry_square`) died at 20:24 after `tick 20 state written` (`0x002549ac`). Both also left deployment in 2.5 s.
+
+### Clicking after the battle starts
+
+The runner already stops clicking once the Lua log shows `Deployed` (`run_service._watch` only clicks while the step is `deployment`). These three crashes are 48–135 s after `Deployed`, with a 2.5 s deployment, so a late click or Alt tap is not plausible. No click-path change.
+
+`test_run` now writes the crash line in `summary.txt` so the next crash is easier to line up: last Lua line, seconds since `Deployed`, and last click time.
+
 ## Open follow-ups (as of 2026-12-17)
 
 Ideas to make the test loop better, most useful first:
@@ -43,7 +82,7 @@ Known problems:
 ## Phase 4 gate runs (2026-12-18, live general)
 
 - **#106 unit numbers shift** when a unit leaves the field; renumbered units ignore orders (controllers cached by index), attack targets and abilities land on the wrong unit. Seen in every test4 battle.
-- **Crashes on test4:** 3 of 6 starts crashed in the first 1-2.5 min (Napoleon access violation 0x002549ac twice, 0x00216b2f once), with no order in flight. 2 of the 3 were wing runs. Cause unknown; nobody touched the PC.
+- **Crashes on test4:** 3 of 6 starts crashed in the first 1-2.5 min (Napoleon access violation 0x002549ac twice, 0x00216b2f once), with no order in flight. 2 of the 3 were wing runs. Cause unknown; nobody touched the PC. See "early game crashes (#113)" above: not the Start Battle click.
 - **Squares stick:** units the reflex or a wing put in square ignored later move orders for minutes (unit 2, run 20261218-175956-test4, 18:08:06; left wing units 2/3 in 20261218-182514-test4). The reflex also squares units near the enemy general's escort while enemy infantry is close.
 - **Unlimbered guns ignore move orders.**
 - **Release + move in one batch** is rejected ("already has a movement order"); release, then move on the next send, works.

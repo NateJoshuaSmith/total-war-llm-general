@@ -56,3 +56,7 @@ class RunResult(BaseModel):
     wing_count: int | None = None
     wing_decisions: dict[str, int] = Field(default_factory=dict)
     wing_decision_seconds_p50: dict[str, float | None] = Field(default_factory=dict)
+    # When Napoleon.exe vanishes: last Lua line, seconds after Deployed, last click.
+    crash_last_lua: str | None = None
+    crash_seconds_after_deployed: float | None = None
+    crash_last_click_s: float | None = None

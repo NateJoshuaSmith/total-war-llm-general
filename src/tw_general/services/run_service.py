@@ -117,6 +117,9 @@ class RunService:
         self._order_seq: str | None = None
         self._start_pos: tuple[int, float, float] | None = None
         self._battle_started_at: float | None = None
+        self._deployed_at: float | None = None
+        self._last_click_at: float | None = None
+        self._lost_at: float | None = None
         self._last_state_text: str | None = None
         self._last_state: BattleState | None = None
         self.result.full_battle = full_battle
@@ -192,10 +195,12 @@ class RunService:
                 last_click is None or now - last_click >= self._t.click_every_s
             ):
                 last_click = now
+                self._last_click_at = now
                 clicked = self._game.click_start_battle()
                 self._say(f"clicked Start Battle: {clicked}")
 
             if self.pid is not None and self.pid not in self._game.pids():
+                self._lost_at = now
                 self._follow_relaunch()
             if not self._bridge.is_running():
                 raise SmokeTestFailed("bridge process exited")
@@ -234,6 +239,7 @@ class RunService:
         elif "phase: Deployment" in line:
             self._reach("deployment")
         elif "phase: Deployed" in line:
+            self._deployed_at = self._clock()
             self._reach("battle_started")
         elif self._full and (phase := end_phase(line)) is not None:
             self.result.end_reason = f"game phase {phase}"
@@ -372,3 +378,15 @@ class RunService:
             self.result.bridge_errors = metrics.errors
         for line in self._lua_log.read_new():
             self.lua_lines.append(line)
+        if self.result.error and "exited" in self.result.error:
+            self._record_crash()
+
+    def _record_crash(self) -> None:
+        """Keep the last Lua line and how long after Deployed and the last click the game died."""
+        if self.lua_lines:
+            self.result.crash_last_lua = self.lua_lines[-1]
+        lost = self._lost_at if self._lost_at is not None else self._clock()
+        if self._deployed_at is not None:
+            self.result.crash_seconds_after_deployed = round(lost - self._deployed_at, 1)
+        if self._last_click_at is not None:
+            self.result.crash_last_click_s = round(self._last_click_at - self._t0, 1)

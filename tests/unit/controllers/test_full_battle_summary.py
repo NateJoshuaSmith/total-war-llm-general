@@ -39,6 +39,24 @@ def test_smoke_summary_has_no_full_battle_lines() -> None:
     assert "winner:" not in _summary(RunResult(passed=True, step="unit_moved"))
 
 
+def test_crash_summary_names_the_last_lua_line_deployed_gap_and_click() -> None:
+    text = _summary(
+        RunResult(
+            passed=False,
+            step="state_written",
+            error="Napoleon.exe exited (crash or closed)",
+            crash_last_lua="2026-12-18 18:24:17 opponent: positions 1=(-319.9,-328.5)",
+            crash_seconds_after_deployed=48.0,
+            crash_last_click_s=31.7,
+        )
+    )
+    assert (
+        "crash: last lua: 2026-12-18 18:24:17 opponent: positions 1=(-319.9,-328.5); "
+        "48.0 s after Deployed; last click at 31.7 s"
+    ) in text
+    assert "crash:" not in _summary(RunResult(passed=True, step="unit_moved"))
+
+
 def test_metrics_row() -> None:
     row = _metrics_row(_result(), "test1", "commander")
     assert row[:6] == ["2026-12-18", "test1", "commander", "PASS", "ours", "12.5"]

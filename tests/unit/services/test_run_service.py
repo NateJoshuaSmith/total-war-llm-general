@@ -132,6 +132,50 @@ def test_crash_is_reported_with_the_step_reached() -> None:
     assert not result.passed
     assert result.step == "deployment"
     assert "exited" in (result.error or "")
+    assert result.crash_last_lua == "phase: Deployment"
+    assert result.crash_seconds_after_deployed is None
+    assert result.crash_last_click_s is not None
+
+
+class _HoldAfterStart(_ScriptedWorld):
+    """After the battle starts, keep writing ticks so a full battle stays open."""
+
+    def read_new(self) -> list[str]:
+        out = super().read_new()
+        if out:
+            return out
+        if self.state is not None:
+            n = 2 + int(self._clock.now)
+            return [f"tick {n} state written (13 units)"]
+        return []
+
+
+def test_crash_records_last_lua_line_seconds_after_deployed_and_last_click() -> None:
+    clock = _Clock()
+    game = _Game(crash_at=20, clock=clock)
+    world = _HoldAfterStart(clock, game)
+    service = RunService(
+        game,
+        _Bridge(),
+        world,
+        lambda: world.state,
+        lambda: world.metrics,
+        Timeouts(total_s=60, max_battle_s=120, silence_s=60),
+        clock=clock,
+        sleep=clock.sleep,
+        say=lambda _: None,
+        full_battle=True,
+    )
+    result = service.run()
+    assert not result.passed
+    assert "exited" in (result.error or "")
+    assert result.crash_last_lua is not None
+    assert "state written" in result.crash_last_lua
+    assert result.crash_seconds_after_deployed is not None
+    assert result.crash_seconds_after_deployed >= 5
+    assert result.crash_last_click_s is not None
+    assert result.crash_last_click_s < result.crash_seconds_after_deployed + 10
+    assert game.clicks == 1
 
 
 def test_silence_counts_as_a_freeze() -> None:

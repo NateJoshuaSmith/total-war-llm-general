@@ -81,6 +81,7 @@ def _summary(result: RunResult) -> str:
         f"{verdict} at step '{result.step}' after {result.seconds:.0f} s"
         + (f" (scenario {result.scenario})" if result.scenario else ""),
         f"error: {result.error or '-'}",
+        *([_crash_line(result)] if _crashed(result) else []),
         f"decisions: {result.decisions}, p50 {result.decision_ms_p50} ms, "
         f"p95 {result.decision_ms_p95} ms, max {result.decision_ms_max} ms",
         f"orders sent: {result.orders_sent}, invalid: {result.invalid_orders}, "
@@ -90,6 +91,21 @@ def _summary(result: RunResult) -> str:
     if result.full_battle:
         lines[-1:-1] = _full_battle_lines(result)
     return "\n".join(lines)
+
+
+def _crashed(result: RunResult) -> bool:
+    return bool(result.error and "exited" in result.error)
+
+
+def _crash_line(result: RunResult) -> str:
+    last = result.crash_last_lua or "-"
+    after = (
+        "-"
+        if result.crash_seconds_after_deployed is None
+        else f"{result.crash_seconds_after_deployed} s"
+    )
+    click = "-" if result.crash_last_click_s is None else f"{result.crash_last_click_s} s"
+    return f"crash: last lua: {last}; {after} after Deployed; last click at {click}"
 
 
 def _full_battle_lines(result: RunResult) -> list[str]:
