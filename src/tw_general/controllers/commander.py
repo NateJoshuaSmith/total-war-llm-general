@@ -67,7 +67,7 @@ def _parser() -> argparse.ArgumentParser:
     auto.add_argument(
         "--model",
         default=DEFAULT_MODEL,
-        help="Claude model alias. Default sonnet.",
+        help="Claude model alias. Default haiku.",
     )
     auto.add_argument(
         "--every",

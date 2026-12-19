@@ -3,7 +3,9 @@
 import json
 import os
 import shlex
+import shutil
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -13,21 +15,39 @@ from tw_general.models.claude_cli import ClaudeCliResult
 DEFAULT_COMMAND = "claude"
 TIMEOUT_S = 40.0
 ENV_COMMAND = "TWLLM_CLAUDE_CMD"
+FALLBACK_CLI = Path(".local") / "bin" / "claude.exe"
+
+
+def fallback_cli_path() -> Path:
+    """Nathan's Windows install path: %USERPROFILE%\\.local\\bin\\claude.exe."""
+    return Path.home() / FALLBACK_CLI
 
 
 def claude_argv(command: str | None = None) -> list[str]:
-    """The executable (and any extra words) from TWLLM_CLAUDE_CMD, or `claude`."""
-    raw = (command if command is not None else os.environ.get(ENV_COMMAND, DEFAULT_COMMAND)).strip()
-    if not raw:
-        raw = DEFAULT_COMMAND
-    path = Path(raw)
+    """The executable from TWLLM_CLAUDE_CMD, PATH, or the local fallback."""
+    if command is not None:
+        return _split_command(command)
+    env = os.environ.get(ENV_COMMAND, "").strip()
+    if env:
+        return _split_command(env)
+    if shutil.which(DEFAULT_COMMAND):
+        return [DEFAULT_COMMAND]
+    fallback = fallback_cli_path()
+    if fallback.is_file():
+        return [str(fallback)]
+    return [DEFAULT_COMMAND]
+
+
+def _split_command(raw: str) -> list[str]:
+    text = raw.strip() or DEFAULT_COMMAND
+    path = Path(text)
     if path.is_file():
         return [str(path)]
-    return shlex.split(raw, posix=os.name != "nt")
+    return shlex.split(text, posix=os.name != "nt")
 
 
 class ClaudeCliClient:
-    """Runs `claude -p` once, with the prompt on stdin and no tools."""
+    """Runs `claude -p` once, with our system prompt and no tools."""
 
     def __init__(
         self,
@@ -42,7 +62,7 @@ class ClaudeCliClient:
         self._clock = clock
         self._run = run
 
-    def ask(self, prompt: str, *, model: str) -> ClaudeCliResult:
+    def ask(self, prompt: str, *, model: str, system_prompt: str = "") -> ClaudeCliResult:
         args = [
             *self._command,
             "-p",
@@ -50,24 +70,31 @@ class ClaudeCliClient:
             model,
             "--output-format",
             "json",
+            "--system-prompt",
+            system_prompt,
             "--tools",
             "",
             "--disallowedTools",
             "*",
             "--max-turns",
             "1",
+            "--setting-sources",
+            "",
+            "--strict-mcp-config",
             "--no-session-persistence",
         ]
         started = self._clock()
         try:
-            completed = self._run(
-                args,
-                input=prompt,
-                capture_output=True,
-                text=True,
-                timeout=self._timeout_s,
-                check=False,
-            )
+            with tempfile.TemporaryDirectory(prefix="twllm-claude-") as cwd:
+                completed = self._run(
+                    args,
+                    input=prompt,
+                    capture_output=True,
+                    text=True,
+                    timeout=self._timeout_s,
+                    check=False,
+                    cwd=cwd,
+                )
         except subprocess.TimeoutExpired:
             return ClaudeCliResult(
                 ok=False,
@@ -151,14 +178,20 @@ def _usage(payload: dict[str, object]) -> dict[str, int | float | None]:
     usage = payload.get("usage")
     input_tokens = None
     output_tokens = None
+    cache_read_tokens = None
+    cache_creation_tokens = None
     if isinstance(usage, dict):
         input_tokens = _as_int(usage.get("input_tokens"))
         output_tokens = _as_int(usage.get("output_tokens"))
+        cache_read_tokens = _as_int(usage.get("cache_read_input_tokens"))
+        cache_creation_tokens = _as_int(usage.get("cache_creation_input_tokens"))
     cost = payload.get("total_cost_usd")
     cost_usd = float(cost) if isinstance(cost, int | float) and not isinstance(cost, bool) else None
     return {
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
+        "cache_read_tokens": cache_read_tokens,
+        "cache_creation_tokens": cache_creation_tokens,
         "cost_usd": cost_usd,
     }
 

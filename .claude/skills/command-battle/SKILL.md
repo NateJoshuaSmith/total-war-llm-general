@@ -13,7 +13,7 @@ Nathan must install the Claude Code CLI once and log in with his Claude plan. In
 irm https://claude.ai/install.ps1 | iex
 ```
 
-Then open a new terminal, run `claude`, and finish the browser login. If `claude` is not on PATH, set `TWLLM_CLAUDE_CMD` to the full path of the CLI.
+Then open a new terminal, run `claude`, and finish the browser login. If `claude` is not on PATH, set `TWLLM_CLAUDE_CMD` to the full path of the CLI. If that variable is unset, auto also looks for `%USERPROFILE%\.local\bin\claude.exe`.
 
 ## Start the battle
 
@@ -32,12 +32,12 @@ The tool uses `runs/commander/`.
 Start this in the background and leave it running:
 
 ```
-python -m tw_general.controllers.commander auto --model sonnet
+python -m tw_general.controllers.commander auto
 ```
 
 It waits for each request, asks Claude once, and sends the JSON decision. A bad reply sends nothing; the bridge already handles a quiet commander. It stops when the battle is over.
 
-`--every 20` is the default gap between decisions. `--model sonnet` is the default model.
+`--every 20` is the default gap between decisions. `--model haiku` is the default model. Pass `--model sonnet` to use Sonnet.
 
 The camera is a test tool. Auto will not be asked to send a camera order.
 
@@ -48,7 +48,7 @@ Use this on a full army (`test4`). Start the battle as above, with `--battle tes
 Start the general with `commander auto` as above. After wings exist, start one `commander auto --wing NAME` per wing (`left`, `centre`, `right`, or `reserve`). Each wing loop uses that wing's folder and the wing playbook.
 
 ```
-python -m tw_general.controllers.commander auto --wing left --model sonnet
+python -m tw_general.controllers.commander auto --wing left
 ```
 
 The general still assigns units and sets intents. A wing never sends `assign` or `intent`.

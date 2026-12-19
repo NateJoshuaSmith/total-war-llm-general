@@ -39,12 +39,14 @@ class _FakeClient:
     def __init__(self, replies: list[ClaudeCliResult], clock: _Clock | None = None) -> None:
         self.replies = list(replies)
         self.prompts: list[str] = []
+        self.system_prompts: list[str] = []
         self.models: list[str] = []
         self._clock = clock
         self.on_ask = None
 
-    def ask(self, prompt: str, *, model: str) -> ClaudeCliResult:
+    def ask(self, prompt: str, *, model: str, system_prompt: str) -> ClaudeCliResult:
         self.prompts.append(prompt)
+        self.system_prompts.append(system_prompt)
         self.models.append(model)
         if self._clock is not None:
             self._clock.now += 5.0
@@ -129,20 +131,25 @@ def test_prompt_contains_playbook_menu_memory_and_report(tmp_path: Path) -> None
     client = _FakeClient([])
     auto, folder = _loop(tmp_path, client, clock)
     _write_request(folder, 4)
-    prompt = auto.prompt_for(
-        {
-            "request_id": 4,
-            "tick": 4,
-            "plan": "hold the ridge",
-            "report": "tick 4\nours a2 line 100%\n",
-            "last_result": None,
-        }
-    )
-    assert "+z is north" in prompt
-    assert "\nmove\n" in prompt
-    assert "plan: hold the ridge" in prompt
-    assert "ours a2 line 100%" in prompt
-    assert "exactly one JSON object" in prompt
+    payload = {
+        "request_id": 4,
+        "tick": 4,
+        "plan": "hold the ridge",
+        "report": "tick 4\nours a2 line 100%\n",
+        "last_result": None,
+    }
+    system = auto.system_prompt()
+    user = auto.user_prompt_for(payload)
+    prompt = auto.prompt_for(payload)
+    assert "+z is north" in system
+    assert "\nmove\n" in system
+    assert "exactly one JSON object" in system
+    assert "plan: hold the ridge" in user
+    assert "ours a2 line 100%" in user
+    assert "+z is north" not in user
+    assert "plan: hold the ridge" not in system
+    assert system + "\n" + user == prompt
+    assert auto.system_prompt() == system
 
 
 def test_prompt_stays_under_the_limit_for_replay_fixtures(tmp_path: Path) -> None:
@@ -188,8 +195,8 @@ def test_memory_keeps_only_the_last_two_decisions(tmp_path: Path) -> None:
     _write_request(folder, 1)
     assert auto.run() == EXIT_BATTLE_OVER
     fourth = client.prompts[3]
-    assert '"unit": 1' not in fourth.split("## Memory", 1)[1].split("## Request", 1)[0]
     memory = fourth.split("## Memory", 1)[1].split("## Request", 1)[0]
+    assert '"unit": 1' not in memory
     assert '"unit": 2' in memory
     assert '"unit": 3' in memory
     assert '"unit": 4' not in memory
@@ -221,9 +228,13 @@ def test_fenced_and_bare_replies_are_sent(tmp_path: Path) -> None:
     assert saved["plan"] == "step"
     lines = _log_lines(folder)
     assert [line["sent"] for line in lines] == [True, True]
-    assert lines[0]["model"] == "sonnet"
+    assert lines[0]["model"] == "haiku"
+    assert lines[0]["system_chars"] > 0
     assert lines[0]["prompt_chars"] > 0
     assert lines[0]["reply_chars"] > 0
+    assert "+z is north" in client.system_prompts[0]
+    assert "ours a2 line 100%" in client.prompts[0]
+    assert "+z is north" not in client.prompts[0]
 
 
 def test_garbage_timeout_and_nonzero_send_nothing(tmp_path: Path) -> None:
@@ -335,11 +346,12 @@ def test_wing_uses_the_wing_folder_and_wing_playbook(tmp_path: Path) -> None:
     client.on_ask = on_ask
     _write_request(folder, 3, wing="left", intent="Hold the flank", report="wing report\n")
     assert auto.run() == EXIT_BATTLE_OVER
+    system = client.system_prompts[0]
     prompt = client.prompts[0]
-    assert "You command one wing" in prompt
-    assert "Commanding wings" not in prompt
+    assert "You command one wing" in system
+    assert "Commanding wings" not in system
     assert "wing report" in prompt
-    assert "assign" not in prompt.split("## Menu", 1)[1].split("## Memory", 1)[0]
+    assert "assign" not in system.split("## Menu", 1)[1]
     assert (folder / "decision.json").is_file()
     assert not (root / "decision.json").exists()
     assert "intent: Hold the flank" in prompt
@@ -363,6 +375,8 @@ def test_usage_is_logged_when_the_cli_gives_it(tmp_path: Path) -> None:
                 '{"plan": "hold", "orders": []}',
                 input_tokens=100,
                 output_tokens=20,
+                cache_read_tokens=80,
+                cache_creation_tokens=20,
                 cost_usd=0.01,
             )
         ]
@@ -378,5 +392,7 @@ def test_usage_is_logged_when_the_cli_gives_it(tmp_path: Path) -> None:
     line = _log_lines(folder)[0]
     assert line["input_tokens"] == 100
     assert line["output_tokens"] == 20
+    assert line["cache_read_tokens"] == 80
+    assert line["cache_creation_tokens"] == 20
     assert line["cost_usd"] == 0.01
     assert line["seconds"] == 5.0

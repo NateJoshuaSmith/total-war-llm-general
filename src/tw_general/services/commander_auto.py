@@ -20,7 +20,7 @@ MEMORY_LIMIT = 600
 PROMPT_LIMIT = 10000
 KEEP_DECISIONS = 2
 DEFAULT_EVERY_S = 20.0
-DEFAULT_MODEL = "sonnet"
+DEFAULT_MODEL = "haiku"
 WAIT_TIMEOUT_S = 120.0
 
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
@@ -34,7 +34,7 @@ _INSTRUCTIONS = (
 
 
 class ClaudeAsker(Protocol):
-    def ask(self, prompt: str, *, model: str) -> ClaudeCliResult: ...
+    def ask(self, prompt: str, *, model: str, system_prompt: str) -> ClaudeCliResult: ...
 
 
 class CommanderAuto:
@@ -88,19 +88,21 @@ class CommanderAuto:
             last_started = self._clock()
             self._decide(payload)
 
-    def prompt_for(self, payload: dict[str, object]) -> str:
-        """The one prompt for this request. Tests check its parts and its size."""
+    def system_prompt(self) -> str:
+        """Playbook and menu. The same on every call, so the CLI can cache it."""
         playbook = self._tool.playbook().rstrip()
         menu = self._tool.menu().rstrip()
+        return f"{_INSTRUCTIONS}\n## Playbook\n{playbook}\n\n## Menu\n{menu}\n"
+
+    def user_prompt_for(self, payload: dict[str, object]) -> str:
+        """Memory and the request. This is the part that changes each call."""
         memory = self.memory_text(payload)
         request = format_request(payload).rstrip()
-        return (
-            f"{_INSTRUCTIONS}\n"
-            f"## Playbook\n{playbook}\n\n"
-            f"## Menu\n{menu}\n\n"
-            f"## Memory\n{memory}\n\n"
-            f"## Request\n{request}\n"
-        )
+        return f"## Memory\n{memory}\n\n## Request\n{request}\n"
+
+    def prompt_for(self, payload: dict[str, object]) -> str:
+        """System plus user text. Tests check the parts and the combined size."""
+        return self.system_prompt() + "\n" + self.user_prompt_for(payload)
 
     def memory_text(self, payload: dict[str, object] | None = None) -> str:
         """Current plan, the last two decisions' orders, and the last rejections."""
@@ -125,11 +127,13 @@ class CommanderAuto:
     def _decide(self, payload: dict[str, object]) -> None:
         request_id = payload["request_id"]
         assert isinstance(request_id, int)
-        prompt = self.prompt_for(payload)
-        reply = self._client.ask(prompt, model=self._model)
+        system = self.system_prompt()
+        prompt = self.user_prompt_for(payload)
+        reply = self._client.ask(prompt, model=self._model, system_prompt=system)
         record: dict[str, object] = {
             "request_id": request_id,
             "model": self._model,
+            "system_chars": len(system),
             "prompt_chars": len(prompt),
             "reply_chars": len(reply.text),
             "seconds": round(reply.seconds, 3),
@@ -138,6 +142,10 @@ class CommanderAuto:
             record["input_tokens"] = reply.input_tokens
         if reply.output_tokens is not None:
             record["output_tokens"] = reply.output_tokens
+        if reply.cache_read_tokens is not None:
+            record["cache_read_tokens"] = reply.cache_read_tokens
+        if reply.cache_creation_tokens is not None:
+            record["cache_creation_tokens"] = reply.cache_creation_tokens
         if reply.cost_usd is not None:
             record["cost_usd"] = reply.cost_usd
         if not reply.ok:

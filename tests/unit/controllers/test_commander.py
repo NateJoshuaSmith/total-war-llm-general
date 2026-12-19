@@ -192,7 +192,7 @@ def test_auto_stops_when_the_battle_is_over(
     (folder / "request.json").write_text(json.dumps(payload), encoding="utf-8")
 
     class _NoCall:
-        def ask(self, prompt: str, *, model: str) -> object:
+        def ask(self, prompt: str, *, model: str, system_prompt: str) -> object:
             raise AssertionError("auto must not call the CLI after battle over")
 
     monkeypatch.setattr(commander, "_claude_client", lambda: _NoCall())

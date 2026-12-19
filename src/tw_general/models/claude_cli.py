@@ -14,4 +14,6 @@ class ClaudeCliResult(BaseModel):
     error: str = ""
     input_tokens: int | None = None
     output_tokens: int | None = None
+    cache_read_tokens: int | None = None
+    cache_creation_tokens: int | None = None
     cost_usd: float | None = None
