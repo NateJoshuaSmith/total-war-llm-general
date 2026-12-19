@@ -141,6 +141,7 @@ def test_the_report_and_the_request_list_abilities(tmp_path: Path) -> None:
         folder,
         tmp_path / "run",
         validator=OrderValidator(abilities=book),
+        abilities=book,
     )
     decider.prepare()
     decider.decide(state, report)

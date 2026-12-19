@@ -371,6 +371,8 @@ A service turns `BattleState` into a short text report for Claude (and people). 
 
 The report stays small, aiming for under 2,000 tokens for a 40-unit battle, because Phase 3 sends it every tick.
 
+A commander request does not always send that full report. The first request, every 5th request for that commander (`--full-report-every`, default 5), and the request after a wing's units change or an assign, send the full report and say `report: full`. Other requests send a change report and say `report: changes since request N`, where N is that commander's previous request. A unit line appears only when the unit moved 10 m or more, lost 5% or more of its men, changed routing, square, ammo-low or gone, or is named on `within150`, `cav300`, `flanked` or `below50`. Other of our units collapse to one line, `unchanged: a1.1.3, a1.1.4, ...`. Other enemy units collapse to `enemy unchanged: N units`. Men totals, `within150`, `cav300`, `flanked`, `below50` and reflex lines always appear. Each commander, including each wing, compares with its own last request.
+
 ### Tests and fixtures
 
 - Save real `twllm_state.txt` files from battles into `tests/fixtures/` (at least: start of battle, mid-fight, someone routing).
@@ -474,7 +476,7 @@ The folder is `runs/commander/` (git-ignored), or `--commander-dir`. The bridge 
 - `request_id`: the state tick.
 - `written_at`: an ISO time.
 - `battle_over`: true when every unit on one alliance is routing, shattered, or has no men left. A unit with men still up and unknown flags is still fighting. Once this becomes true it stays true, and the decider sends no further orders. Requests keep being written so the session can see that the battle is over.
-- `report`: the report text. With the commander, each of our units' lines lists that unit's abilities (see Unit abilities).
+- `report`: the report text. The first line is the tick, the second says `report: full` or `report: changes since request N` (see the report builder). With the commander, each of our units' lines lists that unit's abilities (see Unit abilities).
 - `our_units` and `enemy_units`: indexes in each side's first army (army 1), the same indexes an order's `unit` and `target` use.
 - `plan`: the last plan from a decision that was accepted, or `""`.
 - `last_result`: the previous result (below), or `null` before the first decision.
@@ -527,7 +529,7 @@ A wing's `request.json` adds:
 
 - `wing`: the wing's name.
 - `intent`: the text from the roster.
-- `report`: that wing's own units in the same detail as the general's report (abilities, nearest enemy, within 150 m, cavalry, flanked, below half strength). The enemy block is left out.
+- `report`: that wing's own units in the same detail as the general's report (abilities, nearest enemy, within 150 m, cavalry, flanked, below half strength). The enemy block is left out. The same full / change-report rules apply, compared with that wing's own last request. After that wing's units change, the next report is full.
 - `summary`: one line per other living unit. Our units are marked `wing <name>` or `general`. Enemy units are marked `enemy`.
 - `neighbours`: the wing on either side when wings are ordered by the average x of their living units, each with `x_min` and `x_max`. A wing with no living units has no edge. The same average x is ordered by name. A dead unit does not stretch the edge.
 - `our_units`: only the units this wing owns. `enemy_units` is still every enemy index in the first army, so the wing can name a target.

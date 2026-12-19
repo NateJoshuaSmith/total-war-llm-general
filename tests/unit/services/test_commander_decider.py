@@ -9,6 +9,7 @@ import pytest
 from tw_general.models.battle_state import BattleState, Unit
 from tw_general.models.decision import MoveIntent, ReleaseIntent
 from tw_general.services.commander_decider import CommanderDecider
+from tw_general.services.report import build_report, label_report
 
 _SRC = Path(__file__).resolve().parents[3] / "src" / "tw_general"
 
@@ -91,6 +92,10 @@ def _request(tmp_path: Path) -> dict[str, object]:
     return json.loads((tmp_path / "commander" / "request.json").read_text(encoding="utf-8"))
 
 
+def _full(state: BattleState) -> str:
+    return label_report(build_report(state), "report: full")
+
+
 def _result(tmp_path: Path) -> dict[str, object]:
     return json.loads((tmp_path / "commander" / "result.json").read_text(encoding="utf-8"))
 
@@ -107,13 +112,15 @@ def test_a_new_state_writes_a_request_and_sends_nothing(tmp_path: Path) -> None:
     assert body["request_id"] == 4
     datetime.fromisoformat(str(body["written_at"]))
     assert body["battle_over"] is False
-    assert body["report"] == "report"
+    assert body["report"] == _full(_battle(4))
     assert body["our_units"] == [1, 2, 3]
     assert body["enemy_units"] == [1, 2]
     assert body["plan"] == ""
     assert body["last_result"] is None
     assert not (tmp_path / "commander" / "result.json").exists()
-    assert _lines(tmp_path) == [{"kind": "request", "id": 4, "tick": 4, "report_size": 6}]
+    assert _lines(tmp_path) == [
+        {"kind": "request", "id": 4, "tick": 4, "report_size": len(_full(_battle(4)))}
+    ]
     assert not list((tmp_path / "commander").glob("*.tmp"))
 
 
@@ -135,12 +142,13 @@ def test_a_valid_decision_is_sent_and_recorded(tmp_path: Path) -> None:
     assert json.loads(archive.read_text(encoding="utf-8"))["plan"] == "Hold the ridge"
     assert not (tmp_path / "commander" / "decision.json").exists()
     lines = _lines(tmp_path)
-    assert lines[0] == {"kind": "request", "id": 1, "tick": 1, "report_size": len("the report")}
+    first = _full(_battle(1))
+    assert lines[0] == {"kind": "request", "id": 1, "tick": 1, "report_size": len(first)}
     assert lines[1]["kind"] == "decision"
     assert lines[1]["id"] == 1
     assert lines[1]["plan"] == "Hold the ridge"
     assert lines[1]["seconds"] == 2.5
-    assert lines[1]["report_chars"] == len("the report")
+    assert lines[1]["report_chars"] == len(first)
     assert lines[1]["accepted"][0]["unit"] == 1
     assert lines[1]["rejected"] == []
     assert lines[2]["kind"] == "request" and lines[2]["id"] == 2

@@ -7,11 +7,15 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from tw_general.models.battle_state import BattleState
+from tw_general.models.battle_state import BattleState, ReflexKind
 from tw_general.models.commander import AssignOrder, CommanderDecision, IntentOrder
 from tw_general.models.decision import (
+    AbilityIntent,
+    AttackIntent,
     CameraIntent,
     Decision,
+    HaltIntent,
+    MoveIntent,
     OrderIntent,
     ReleaseIntent,
 )
@@ -23,7 +27,14 @@ from tw_general.repositories.commander_files import (
 )
 from tw_general.services.battle_over import battle_over
 from tw_general.services.order_validator import OrderValidator
-from tw_general.services.report import build_report, summarize_others, wing_summary_line
+from tw_general.services.report import (
+    FULL_REPORT_EVERY,
+    build_change_report,
+    build_report,
+    label_report,
+    summarize_others,
+    wing_summary_line,
+)
 from tw_general.services.unit_abilities import AbilityBook
 from tw_general.services.wing_roster import HandoverNotes, WingRosterService, neighbour_edges
 
@@ -53,6 +64,7 @@ class CommanderDecider:
         notes: HandoverNotes | None = None,
         hand_back_s: float = 120.0,
         abilities: AbilityBook | None = None,
+        full_report_every: int = FULL_REPORT_EVERY,
     ) -> None:
         if wing is not None and (wings is None or notes is None):
             raise ValueError("a wing loop needs a roster and a place to record hand-backs")
@@ -70,6 +82,7 @@ class CommanderDecider:
         self._roster = wings
         self._notes = notes
         self._abilities = abilities
+        self._full_every = full_report_every if full_report_every >= 1 else FULL_REPORT_EVERY
         self._keep_noted = False
         self._plan = ""
         self._last_result: dict[str, object] | None = None
@@ -80,10 +93,24 @@ class CommanderDecider:
         self._pending_drops: list[tuple[object, list[OrderIntent]]] = []
         self._battle_over = False
         self._wing_plans: dict[str, str] = {}
+        self._request_count = 0
+        self._last_request_id: int | None = None
+        self._last_state: BattleState | None = None
+        self._last_owned: frozenset[int] | None = None
+        self._squared: set[int] = set()
+        self._last_squared: set[int] = set()
+        self._force_full = False
 
     def prepare(self) -> None:
         """Empty the commander folder. The bridge calls this once, at start."""
         self._files.prepare()
+        self._request_count = 0
+        self._last_request_id = None
+        self._last_state = None
+        self._last_owned = None
+        self._squared = set()
+        self._last_squared = set()
+        self._force_full = False
 
     def set_log_wing(self, wing: str | None) -> None:
         """Tag this loop's log lines. None leaves them as they are today."""
@@ -115,7 +142,7 @@ class CommanderDecider:
             request_id = self._last_result.get("request_id")
         self._pending_drops.append((request_id, list(orders)))
 
-    def _write_request(self, state: BattleState, report: str) -> None:
+    def _write_request(self, state: BattleState, _report: str) -> None:
         self._flush_drops()
         now = self._clock()
         if self._silence_from is None:
@@ -123,9 +150,8 @@ class CommanderDecider:
         returned: list[str] = []
         if self._wing is None and self._notes is not None:
             returned = self._notes.take()
-        if self._wing is not None:
-            report = self._wing_report(state)
-        elif returned:
+        report = self._commander_report(state)
+        if returned:
             report = _append_notes(report, returned)
         self._request_at[state.tick] = now
         self._report_chars[state.tick] = len(report)
@@ -163,16 +189,69 @@ class CommanderDecider:
             )
         )
 
-    def _wing_report(self, state: BattleState) -> str:
-        assert self._roster is not None and self._wing is not None
-        owned = set(self._roster.roster().units_of(self._wing))
-        return build_report(
-            state,
-            self._our_alliance,
-            self._abilities,
-            only_units=owned,
-            include_enemies=False,
-        )
+    def _commander_report(self, state: BattleState) -> str:
+        self._note_reflexes(state)
+        owned = self._owned_indexes()
+        full = self._want_full(owned)
+        only_units = None if self._wing is None else set(owned)
+        include_enemies = self._wing is None
+        if full or self._last_state is None or self._last_request_id is None:
+            report = build_report(
+                state,
+                self._our_alliance,
+                self._abilities,
+                only_units=only_units,
+                include_enemies=include_enemies,
+            )
+            kind = "report: full"
+        else:
+            report = build_change_report(
+                state,
+                self._last_state,
+                self._our_alliance,
+                self._abilities,
+                only_units=only_units,
+                include_enemies=include_enemies,
+                squared=self._squared,
+                previous_squared=self._last_squared,
+            )
+            kind = f"report: changes since request {self._last_request_id}"
+        self._request_count += 1
+        self._last_request_id = state.tick
+        self._last_state = state
+        self._last_owned = owned
+        self._last_squared = set(self._squared)
+        self._force_full = False
+        return label_report(report, kind)
+
+    def _owned_indexes(self) -> frozenset[int]:
+        if self._wing is None or self._roster is None:
+            return frozenset()
+        return frozenset(self._roster.roster().units_of(self._wing))
+
+    def _want_full(self, owned: frozenset[int]) -> bool:
+        if self._last_state is None or self._force_full:
+            return True
+        if self._wing is not None and self._last_owned != owned:
+            return True
+        return (self._request_count + 1) % self._full_every == 0
+
+    def _note_reflexes(self, state: BattleState) -> None:
+        for reflex in state.reflexes:
+            if reflex.action is ReflexKind.square:
+                self._squared.add(reflex.unit)
+            elif reflex.action is ReflexKind.unsquare:
+                self._squared.discard(reflex.unit)
+
+    def _note_square_orders(self, orders: Sequence[OrderIntent]) -> None:
+        for order in orders:
+            if isinstance(order, AbilityIntent) and order.name == "square_formation":
+                if order.unit in self._squared:
+                    self._squared.discard(order.unit)
+                else:
+                    self._squared.add(order.unit)
+            elif isinstance(order, (MoveIntent, HaltIntent, AttackIntent)):
+                self._squared.discard(order.unit)
 
     def _wing_payload(
         self,
@@ -262,6 +341,8 @@ class CommanderDecider:
                 sender=sender,
             )
             applied = self._apply_commands(commands.accepted)
+            if any(isinstance(command, AssignOrder) for command in applied):
+                self._force_full = True
             rejected.extend(
                 {"order": _order_json(item.order), "reason": item.reason}
                 for item in commands.rejected
@@ -272,6 +353,7 @@ class CommanderDecider:
         self._silence_from = self._clock()
         self._keep_noted = False
         self._remember(accepted)
+        self._note_square_orders(accepted)
         logged = [_order_json(order) for order in applied] + [
             _order_json(order) for order in accepted
         ]

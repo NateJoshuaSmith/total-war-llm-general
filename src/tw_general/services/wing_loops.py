@@ -15,6 +15,7 @@ from tw_general.models.decision import (
 )
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.order_validator import MAX_ORDERS, OrderValidator
+from tw_general.services.report import FULL_REPORT_EVERY
 from tw_general.services.unit_abilities import AbilityBook
 from tw_general.services.wing_roster import HandoverNotes, WingRosterService
 
@@ -41,6 +42,7 @@ class WingLoops:
         logger: logging.Logger | None = None,
         validator: OrderValidator | None = None,
         abilities: AbilityBook | None = None,
+        full_report_every: int = FULL_REPORT_EVERY,
     ) -> None:
         self._dir = Path(commander_dir)
         self._run_dir = Path(run_dir)
@@ -52,6 +54,7 @@ class WingLoops:
         self._logger = logger or logging.getLogger("tw_general.commander")
         self._validator = validator or OrderValidator(abilities=abilities)
         self._abilities = abilities
+        self._full_every = full_report_every
         self._notes = HandoverNotes()
         self._store = WingRosterService(self._dir / "roster.json", logger=self._logger)
         self._general = self._make(None)
@@ -118,6 +121,7 @@ class WingLoops:
             notes=self._notes,
             hand_back_s=self._hand_back_s,
             abilities=self._abilities,
+            full_report_every=self._full_every,
         )
 
 

@@ -94,6 +94,12 @@ def _parser() -> argparse.ArgumentParser:
         default="plan",
         help="Write the general's plan into the orders file, or not. The default is plan.",
     )
+    parser.add_argument(
+        "--full-report-every",
+        type=int,
+        default=5,
+        help="Commander requests between full reports. The default is 5.",
+    )
     return parser
 
 
@@ -187,6 +193,7 @@ def _make_decider(
             logger=log,
             validator=OrderValidator(abilities=abilities),
             abilities=abilities,
+            full_report_every=args.full_report_every,
         )
         decider.prepare()
         log.info("commander folder: %s", folder)
