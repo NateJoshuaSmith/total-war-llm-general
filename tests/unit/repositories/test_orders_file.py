@@ -277,6 +277,30 @@ def test_reflex_settings_file_can_carry_both_distances(tmp_path: Path) -> None:
     assert destination.read_bytes() == b"seq=4\nreflex_closing_m=0\nreflex_release_m=50\nend\n"
 
 
+def test_reflex_face_only_file(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write_reflex_face(7, 0)
+    assert destination.read_bytes() == b"seq=7\nreflex_face_m=0\nend\n"
+    OrdersFileRepository(destination).write_reflex_face(8, 150)
+    assert destination.read_bytes() == b"seq=8\nreflex_face_m=150\nend\n"
+    OrdersFileRepository(destination).write_reflex_face(9, 300)
+    assert destination.read_bytes() == b"seq=9\nreflex_face_m=300\nend\n"
+
+
+def test_order_can_carry_reflex_face(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write(HaltOrder(seq=5, unit=1), reflex_face_m=0)
+    assert destination.read_bytes() == b"seq=5\nreflex_face_m=0\nunit=1\naction=halt\nend\n"
+
+
+def test_reflex_face_outside_0_to_300_is_refused(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    for metres in (-1, 301, float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            OrdersFileRepository(destination).write_reflex_face(1, metres)
+    assert not destination.exists()
+
+
 def test_reflex_release_outside_0_to_1000_is_refused(tmp_path: Path) -> None:
     destination = tmp_path / "twllm_orders.txt"
     for metres in (-1, 1001, float("nan"), float("inf")):

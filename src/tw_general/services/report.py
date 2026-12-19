@@ -160,6 +160,8 @@ def summarize_others(
 def _reflex_line(reflex: Reflex) -> str:
     if reflex.action is ReflexKind.square:
         return f"unit {reflex.unit} formed square (reflex)"
+    if reflex.action is ReflexKind.face:
+        return f"unit {reflex.unit} turned to face (reflex)"
     return f"unit {reflex.unit} left square (reflex)"
 
 

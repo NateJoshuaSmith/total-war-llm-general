@@ -51,6 +51,8 @@ class _Orders:
         self.closing_files: list[tuple[int, float]] = []
         self.releases: list[float | None] = []
         self.release_files: list[tuple[int, float]] = []
+        self.faces: list[float | None] = []
+        self.face_files: list[tuple[int, float]] = []
         self.setting_files: list[tuple[int, float | None, float | None]] = []
 
     def write(
@@ -60,12 +62,14 @@ class _Orders:
         plan: str | None = None,
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
+        reflex_face_m: float | None = None,
     ) -> None:
         self.orders.append(order)
         self.order_speeds.append(speed)
         self.order_plans.append(plan)
         self.closings.append(reflex_closing_m)
         self.releases.append(reflex_release_m)
+        self.faces.append(reflex_face_m)
 
     def write_batch(
         self,
@@ -75,10 +79,12 @@ class _Orders:
         plan: str | None = None,
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
+        reflex_face_m: float | None = None,
     ) -> None:
         self.batches.append((seq, list(orders)))
         self.closings.append(reflex_closing_m)
         self.releases.append(reflex_release_m)
+        self.faces.append(reflex_face_m)
 
     def write_speed(self, seq: int, speed: float, plan: str | None = None) -> None:
         self.speeds.append((seq, speed))
@@ -94,11 +100,15 @@ class _Orders:
     def write_reflex_release(self, seq: int, metres: float) -> None:
         self.release_files.append((seq, metres))
 
+    def write_reflex_face(self, seq: int, metres: float) -> None:
+        self.face_files.append((seq, metres))
+
     def write_reflex_settings(
         self,
         seq: int,
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
+        reflex_face_m: float | None = None,
     ) -> None:
         self.setting_files.append((seq, reflex_closing_m, reflex_release_m))
 
@@ -198,6 +208,24 @@ def test_reflex_release_only_is_written_and_is_not_an_order() -> None:
     service.tick()
     assert orders.orders == []
     assert orders.release_files == [(1000, 200)]
+    assert service.metrics.orders_sent == 0
+
+
+def test_reflex_face_is_written_with_the_order() -> None:
+    decider = _FixedDecider(Decision(orders=[HaltIntent(unit=7)], reflex_face_m=0))
+    service, orders = _service(_States(STATE), decider)
+    service.tick()
+    assert orders.orders == [HaltOrder(seq=1000, unit=7)]
+    assert orders.faces == [0]
+    assert service.metrics.orders_sent == 1
+
+
+def test_reflex_face_only_is_written_and_is_not_an_order() -> None:
+    decider = _FixedDecider(Decision(reflex_face_m=150))
+    service, orders = _service(_States(STATE), decider)
+    service.tick()
+    assert orders.orders == []
+    assert orders.face_files == [(1000, 150)]
     assert service.metrics.orders_sent == 0
 
 
