@@ -457,6 +457,7 @@ def test_flanked_lists_units_shot_from_the_side_or_rear() -> None:
     )
     assert report.index("cav300:") < report.index("flanked:")
     assert report.index("flanked:") < report.index("below50:")
+    assert report.index("below50:") < report.index("idle:")
 
 
 def test_flanked_ignores_a_front_shot_and_a_far_flank() -> None:
