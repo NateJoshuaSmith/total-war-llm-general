@@ -39,3 +39,13 @@ Known problems:
 - **A leftover state file could fool the bridge.** `twllm_state.txt` from the last battle stays in the game folder. The bridge would have decided on it and written an order before the new battle started, and Lua ignores any order already there at deploy. Fix: the runner moves the old state file into the run folder before launching.
 - **Logs couldn't be lined up.** The Lua log only had `HH:MM:SS`, with no date, and logged nothing per tick, so a silent freeze looked the same as a quiet battle. Fix: full date on every line and a `tick N state written` line every 3 s, which doubles as a heartbeat for freeze detection.
 - **No `rpfm_cli`.** The RPFM install has no command-line tool, so packs can't be built by a script. Worked around it: test battles are loose files and need no pack (see DECISIONS).
+
+## Phase 4 gate runs (2026-12-18, live general)
+
+- **#106 unit numbers shift** when a unit leaves the field; renumbered units ignore orders (controllers cached by index), attack targets and abilities land on the wrong unit. Seen in every test4 battle.
+- **Crashes on test4:** 3 of 6 starts crashed in the first 1-2.5 min (Napoleon access violation 0x002549ac twice, 0x00216b2f once), with no order in flight. 2 of the 3 were wing runs. Cause unknown; nobody touched the PC.
+- **Squares stick:** units the reflex or a wing put in square ignored later move orders for minutes (unit 2, run 20261218-175956-test4, 18:08:06; left wing units 2/3 in 20261218-182514-test4). The reflex also squares units near the enemy general's escort while enemy infantry is close.
+- **Unlimbered guns ignore move orders.**
+- **Release + move in one batch** is rejected ("already has a movement order"); release, then move on the next send, works.
+- **A wing agent can go silent** (centre wing sent 1 decision, then only waited); its units came back to the general after 120 s as designed.
+- **test2 run started 2026-12-18 ~18:47 is not a valid commander result:** the general stopped deciding at ~6 min (usage limit), so the game's AI took our units for the rest. Drop its metrics row from the gate count.
