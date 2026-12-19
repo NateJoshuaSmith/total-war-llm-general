@@ -12,7 +12,7 @@ A report id such as a2.1.3 is alliance 2, army 1, unit 3. In an order, `unit` is
 
 Give each infantry unit its own slot, 110 to 120 m apart, with a move that sets angle and width (about 90 m). Do not attack one target with several units: they bunch up. An `attack` on a whole enemy unit keeps fighting between decisions, where a move stops: use it once the lines are close.
 
-Walk the line forward (`run: false`). Muskets fire at about 90 m, not at 100 m. Stop at 80 to 90 m and shoot.
+Hold, do not charge. Walk the line (`run: false`) to about 160 m ahead of where we deployed and stop there: the enemy must attack us. While enemy cavalry lives, never advance toward the enemy: we would meet cavalry and infantry at once. Fight the cavalry from the line and squares, with the guns firing. Once their cavalry is gone, close on their infantry. Muskets fire at about 90 m, not 100 m: stop at 80 to 90 m and shoot.
 
 Shot from side or rear: move to own position and set `angle`.
 
