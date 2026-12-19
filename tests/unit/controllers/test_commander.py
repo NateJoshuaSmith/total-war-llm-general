@@ -175,3 +175,31 @@ def test_menu_playbook_and_status_commands(
     code, text = _run(["status", "--commander-dir", str(tmp_path)], capsys)
     assert code == 0
     assert "bridge not running?" in text
+
+
+def test_auto_stops_when_the_battle_is_over(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "commander"
+    folder.mkdir()
+    payload = {
+        "request_id": 3,
+        "battle_over": True,
+        "report": "tick 3\n",
+        "plan": "",
+        "last_result": None,
+    }
+    (folder / "request.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    class _NoCall:
+        def ask(self, prompt: str, *, model: str) -> object:
+            raise AssertionError("auto must not call the CLI after battle over")
+
+    monkeypatch.setattr(commander, "_claude_client", lambda: _NoCall())
+    code, text = _run(
+        ["auto", "--commander-dir", str(folder), "--every", "0"],
+        capsys,
+    )
+    assert code == 3
+    assert "battle over" in text
+    assert not (folder / "decision.json").exists()

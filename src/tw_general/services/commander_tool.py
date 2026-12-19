@@ -59,7 +59,7 @@ class CommanderTool:
             found = self._newer_request()
             if found is not None:
                 request_id, payload = found
-                text = _format_request(payload)
+                text = format_request(payload)
                 self._files.write_last_seen(request_id)
                 if payload.get("battle_over") is True:
                     return EXIT_BATTLE_OVER, text + "battle over\n"
@@ -234,7 +234,7 @@ def _clean_message(message: str) -> str:
     return message
 
 
-def _format_request(payload: dict[str, object]) -> str:
+def format_request(payload: dict[str, object]) -> str:
     request_id = payload["request_id"]
     tick = payload.get("tick", request_id)
     plan = payload.get("plan")
