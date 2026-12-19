@@ -15,8 +15,14 @@ def test_claude_argv_defaults_to_claude(monkeypatch) -> None:
 
 
 def test_claude_argv_reads_the_env(monkeypatch) -> None:
-    monkeypatch.setenv("TWLLM_CLAUDE_CMD", "C:\\Tools\\claude.exe")
-    assert claude_argv() == ["C:\\Tools\\claude.exe"]
+    monkeypatch.setenv("TWLLM_CLAUDE_CMD", "/opt/claude/claude")
+    assert claude_argv() == ["/opt/claude/claude"]
+
+
+def test_claude_argv_keeps_windows_backslashes(monkeypatch) -> None:
+    monkeypatch.setattr("tw_general.clients.claude_cli.os.name", "nt")
+    monkeypatch.setenv("TWLLM_CLAUDE_CMD", r"C:\Tools\claude.exe")
+    assert claude_argv() == [r"C:\Tools\claude.exe"]
 
 
 def test_claude_argv_falls_back_when_claude_is_not_on_path(monkeypatch, tmp_path: Path) -> None:
