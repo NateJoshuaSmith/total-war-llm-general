@@ -35,6 +35,7 @@ class OrderStep(_Step):
     # Test settings, written on the same file as the order.
     reflex_closing_m: float | None = Field(default=None, ge=0, le=50, allow_inf_nan=False)
     reflex_release_m: float | None = Field(default=None, ge=0, le=1000, allow_inf_nan=False)
+    reflex_face_m: float | None = Field(default=None, ge=0, le=300, allow_inf_nan=False)
 
 
 class OrdersStep(_Step):
@@ -81,6 +82,15 @@ class ReflexReleaseStep(_Step):
 
     reflex_release_m: float = Field(ge=0, le=1000, allow_inf_nan=False)
     reflex_closing_m: float | None = Field(default=None, ge=0, le=50, allow_inf_nan=False)
+
+
+class ReflexFaceStep(_Step):
+    """Set how far the face reflex looks, and send no orders.
+
+    A test setting. 0 turns the reflex off. 150 is the battle default.
+    """
+
+    reflex_face_m: float = Field(ge=0, le=300, allow_inf_nan=False)
 
 
 class PlanStep(_Step):
@@ -217,6 +227,7 @@ def _step_kind(value: Any) -> str:
         "plan",
         "reflex_closing_m",
         "reflex_release_m",
+        "reflex_face_m",
     ):
         if kind in keys:
             return kind
@@ -236,6 +247,7 @@ Step = Annotated[
     | Annotated[PlanStep, Tag("plan")]
     | Annotated[ReflexClosingStep, Tag("reflex_closing_m")]
     | Annotated[ReflexReleaseStep, Tag("reflex_release_m")]
+    | Annotated[ReflexFaceStep, Tag("reflex_face_m")]
     | Annotated[MovedCheck, Tag("moved")]
     | Annotated[CloserCheck, Tag("closer")]
     | Annotated[CountCheck, Tag("count")]

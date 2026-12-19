@@ -498,6 +498,25 @@ def test_reflex_release_step_can_set_closing_on_the_same_file() -> None:
         )
 
 
+def test_reflex_face_step_sends_the_setting_and_no_orders() -> None:
+    decider, saved = _decider([{"reflex_face_m": 0}], _Clock())
+    decision = decider.decide(_state(1, (0.0, 0.0)), "")
+    assert decision.orders == []
+    assert decision.reflex_face_m == 0
+    assert saved[-1].status == "passed"
+
+
+def test_reflex_face_outside_0_to_300_is_rejected() -> None:
+    for metres in (-1, 301):
+        with pytest.raises(ValidationError):
+            Scenario.model_validate({"name": "x", "steps": [{"reflex_face_m": metres}]})
+    accepted = Scenario.model_validate(
+        {"name": "x", "steps": [{"reflex_face_m": 0}, {"reflex_face_m": 300}]}
+    )
+    assert accepted.steps[0].reflex_face_m == 0
+    assert accepted.steps[1].reflex_face_m == 300
+
+
 def test_reflex_release_outside_0_to_1000_is_rejected() -> None:
     for metres in (-1, 1001):
         with pytest.raises(ValidationError):

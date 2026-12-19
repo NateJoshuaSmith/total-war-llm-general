@@ -16,6 +16,9 @@
 -- reflex_closing_m (0 to 50) is a test setting for how much closing counts.
 -- reflex_release_m (0 to 1000) is a test setting for how far cavalry must be
 -- before a square is left. Absent leaves that distance at 200.
+-- Infantry and artillery that are standing still turn to face the nearest
+-- enemy within 150 m when they are more than 35 degrees off. reflex_face_m
+-- (0 to 300) is that distance. 0 turns the face reflex off.
 -- TWLLM_OUR_ALLIANCE is the first line when this script is deployed. It is
 -- the Lua alliance we command, 1 or 2. The battle file's our_side is the XML
 -- id, one less: 0 is the player (Lua alliance 1) and 1 is Lua alliance 2.
@@ -59,6 +62,18 @@ local quiet_ticks = {}
 local leave_not_before = {}
 local last_pos = {}
 local reflex_lines = {}
+-- Face-the-enemy reflex. Distances are metres. 0 turns it off.
+-- A unit turns at most once every 15 s of game time (5 ticks at 3 s).
+local face_range_m = 150
+local face_off_deg = 35
+local face_melee_m = 20
+local face_still_m = 3
+local face_default_width = 90
+local face_cooldown_ticks = 5
+local last_move_width = {}
+local face_hold = {}
+local face_ready_tick = {}
+local face_last_pos = {}
 -- A failed ability can make the next count() return a non-number. The skip
 -- line is once per battle. The following tick says whether it reads again.
 local count_skip_logged = false
@@ -113,9 +128,27 @@ function twllm_test_reset()
   leave_not_before = {}
   last_pos = {}
   reflex_lines = {}
+  face_range_m = 150
+  face_off_deg = 35
+  face_melee_m = 20
+  face_still_m = 3
+  face_default_width = 90
+  face_cooldown_ticks = 5
+  last_move_width = {}
+  face_hold = {}
+  face_ready_tick = {}
+  face_last_pos = {}
   count_skip_logged = false
   count_followup_due = false
   our_side_logged = false
+end
+
+function twllm_test_face_settings(settings)
+  if settings.range_m ~= nil then face_range_m = settings.range_m end
+  if settings.off_deg ~= nil then face_off_deg = settings.off_deg end
+  if settings.melee_m ~= nil then face_melee_m = settings.melee_m end
+  if settings.still_m ~= nil then face_still_m = settings.still_m end
+  if settings.cooldown_ticks ~= nil then face_cooldown_ticks = settings.cooldown_ticks end
 end
 
 function twllm_test_square_settings(settings)
@@ -359,6 +392,16 @@ local function parse_release_value(raw)
   return n, nil
 end
 
+-- Absent leaves face_range_m as it is. A test setting: 0 to 300 metres. 0 is off.
+local function parse_face_value(raw)
+  if raw == nil then return nil, nil end
+  local text = trim(raw)
+  if text == "" then return nil, "missing reflex_face_m" end
+  local n = finite_number(text)
+  if n == nil or n < 0 or n > 300 then return nil, "bad reflex_face_m" end
+  return n, nil
+end
+
 local function empty_batch(values, speed, speed_text, plan, reflex_square)
   if values.seq == nil then return nil, "missing seq" end
   local seq = finite_number(values.seq)
@@ -454,6 +497,10 @@ function twllm_parse_orders(text)
   if release_reason ~= nil then return nil, release_reason end
   local release_text = nil
   if values.reflex_release_m ~= nil then release_text = trim(values.reflex_release_m) end
+  local face, face_reason = parse_face_value(values.reflex_face_m)
+  if face_reason ~= nil then return nil, face_reason end
+  local face_text = nil
+  if values.reflex_face_m ~= nil then face_text = trim(values.reflex_face_m) end
 
   local batch, reason
   if #payloads > 0 then
@@ -466,7 +513,8 @@ function twllm_parse_orders(text)
   elseif not saw_order_key and plan ~= nil then
     -- seq and plan, with no orders: log the plan and nothing else.
     batch, reason = plan_only_batch(values, plan, reflex_square)
-  elseif not saw_order_key and (reflex_square ~= nil or closing ~= nil or release ~= nil) then
+  elseif not saw_order_key and (reflex_square ~= nil or closing ~= nil or release ~= nil
+      or face ~= nil) then
     -- seq and a reflex setting, with no orders.
     batch, reason = empty_batch(values, nil, nil, nil, reflex_square)
   else
@@ -480,6 +528,8 @@ function twllm_parse_orders(text)
   batch.reflex_closing_text = closing_text
   batch.reflex_release_m = release
   batch.reflex_release_text = release_text
+  batch.reflex_face_m = face
+  batch.reflex_face_text = face_text
   return batch
 end
 
@@ -824,6 +874,14 @@ local function apply_one(order)
   elseif movement and general_square[order.unit] then
     general_square[order.unit] = nil
   end
+  -- A move, attack or halt stops the face reflex until this unit stands still
+  -- again. The order tick itself does not count as standing still.
+  if movement then
+    face_hold[order.unit] = tick_count
+  end
+  if order.action == "move" and order.width ~= nil then
+    last_move_width[order.unit] = order.width
+  end
 
   local ok, err = pcall(function()
     local unit = nil
@@ -886,6 +944,12 @@ local function apply_reflex_release(batch)
   log("reflex release=" .. batch.reflex_release_text)
 end
 
+local function apply_reflex_face(batch)
+  if batch.reflex_face_m == nil then return end
+  face_range_m = batch.reflex_face_m
+  log("reflex face=" .. batch.reflex_face_text)
+end
+
 local function apply_order()
   local text = read_orders()
   if text == nil then return end
@@ -905,6 +969,7 @@ local function apply_order()
   apply_reflex_flag(batch)
   apply_reflex_closing(batch)
   apply_reflex_release(batch)
+  apply_reflex_face(batch)
   for _, skipped in ipairs(batch.skipped) do
     log("order seq=" .. batch.seq_text .. "/" .. skipped.n
       .. " rejected: " .. tostring(skipped.reason))
@@ -979,6 +1044,7 @@ local function read_side(army_obj)
         -- answered_no would treat that error as shattered and skip every unit.
         routing_no = not answered_yes(try(unit, "is_routing")),
         shattered_no = not answered_yes(try(unit, "is_shattered")),
+        bearing = finite_number(try(unit, "bearing")),
       }
     end
   end
@@ -1128,6 +1194,167 @@ local function apply_square_reflex()
   remember_positions(their_index(), enemies)
 end
 
+-- 0 = +z, clockwise, same as bearing. Nil when the two spots are the same.
+function twllm_angle_to(dx, dz)
+  local x = finite_number(dx)
+  local z = finite_number(dz)
+  if x == nil or z == nil then return nil end
+  if x == 0 and z == 0 then return nil end
+  local deg = math.deg(math.atan2(x, z))
+  if deg < 0 then deg = deg + 360 end
+  if deg >= 360 then deg = deg - 360 end
+  return deg
+end
+
+-- Smallest turn from bearing to facing, 0 to 180. Wrap-around at 0/360.
+function twllm_bearing_off(bearing, facing)
+  local from = finite_number(bearing)
+  local to = finite_number(facing)
+  if from == nil or to == nil then return nil end
+  local delta = (to - from) % 360
+  if delta < 0 then delta = delta + 360 end
+  if delta > 180 then delta = 360 - delta end
+  return delta
+end
+
+local function our_face_unit(row)
+  return (row.kind == "inf" or row.kind == "art") and row.men ~= nil and row.men > 0
+    and row.routing_no and row.shattered_no and row.x ~= nil
+end
+
+local function living_enemy(row)
+  return row.men ~= nil and row.men > 0 and row.x ~= nil
+end
+
+local function face_target(row, enemies)
+  local best = nil
+  for _, enemy in ipairs(enemies) do
+    if living_enemy(enemy) and enemy.routing_no then
+      local distance = gap(row.x, row.z, enemy.x, enemy.z)
+      if distance <= face_range_m then
+        if best == nil or distance < best.distance
+          or (distance == best.distance and enemy.index < best.index) then
+          best = { index = enemy.index, distance = distance, x = enemy.x, z = enemy.z }
+        end
+      end
+    end
+  end
+  return best
+end
+
+local function enemy_in_melee(row, enemies)
+  for _, enemy in ipairs(enemies) do
+    if living_enemy(enemy) and gap(row.x, row.z, enemy.x, enemy.z) <= face_melee_m then
+      return true
+    end
+  end
+  return false
+end
+
+local function stood_still(row)
+  local prev = face_last_pos[row.index]
+  if prev == nil then return false end
+  return gap(prev.x, prev.z, row.x, row.z) < face_still_m
+end
+
+local function remember_face_positions(rows)
+  for _, row in ipairs(rows) do
+    if row.x ~= nil then
+      face_last_pos[row.index] = { x = row.x, z = row.z }
+    end
+  end
+end
+
+local function in_square(index)
+  return in_reflex_square[index] or general_square[index]
+end
+
+local function face_width(index)
+  local width = last_move_width[index]
+  if width ~= nil and width > 0 then return width end
+  return face_default_width
+end
+
+-- Pure rules for one unit. Tests call this with a made-up row.
+function twllm_face_decision(row, enemies, tick)
+  if face_range_m <= 0 then return nil end
+  if not our_face_unit(row) then return nil end
+  if in_square(row.index) then return nil end
+  local held = face_hold[row.index]
+  local still = stood_still(row)
+  if held ~= nil then
+    if tick > held and still then
+      face_hold[row.index] = nil
+    else
+      return nil
+    end
+  end
+  if not still then return nil end
+  local ready = face_ready_tick[row.index]
+  if ready ~= nil and tick < ready then return nil end
+  if enemy_in_melee(row, enemies) then return nil end
+  local target = face_target(row, enemies)
+  if target == nil then return nil end
+  local angle = twllm_angle_to(target.x - row.x, target.z - row.z)
+  if angle == nil then return nil end
+  local off = twllm_bearing_off(row.bearing, angle)
+  if off == nil or off <= face_off_deg then return nil end
+  return {
+    angle = angle,
+    off = off,
+    distance = target.distance,
+    enemy = target.index,
+    width = face_width(row.index),
+  }
+end
+
+local function turn_to_face(row, decision)
+  local ok, err = pcall(function()
+    local controller = command_unit(row.index, row.unit)
+    local position = row.unit:position()
+    controller:goto_location_angle_width(position, decision.angle, decision.width, false)
+  end)
+  if not ok then
+    face_ready_tick[row.index] = tick_count + face_cooldown_ticks
+    log("reflex: unit " .. row.index .. " face FAILED: " .. tostring(err))
+    return
+  end
+  face_ready_tick[row.index] = tick_count + face_cooldown_ticks
+  log(string.format(
+    "reflex: unit %d face %d (enemy a%d.1.%d at %d m, off %d deg)",
+    row.index, whole_metres(decision.angle), their_index(), decision.enemy,
+    whole_metres(decision.distance), whole_metres(decision.off)))
+  reflex_lines[#reflex_lines + 1] = "reflex=" .. row.index .. ",face"
+end
+
+-- Orders and the square reflex have already run. Positions from last tick
+-- decide whether the unit stood still.
+local function apply_face_reflex()
+  local ours = read_side(our_army())
+  local enemies = read_side(their_army())
+  if ours == nil or enemies == nil then return end
+  if face_range_m > 0 then
+    for _, row in ipairs(ours) do
+      local ok, decision = pcall(twllm_face_decision, row, enemies, tick_count)
+      if not ok then
+        log("reflex: unit " .. row.index .. " face FAILED: " .. tostring(decision))
+      elseif decision ~= nil then
+        turn_to_face(row, decision)
+      end
+    end
+  else
+    -- Still clear a hold once the unit stands, so turning the reflex back on
+    -- does not wait for a second stop.
+    for _, row in ipairs(ours) do
+      local held = face_hold[row.index]
+      if held ~= nil and tick_count > held and stood_still(row) then
+        face_hold[row.index] = nil
+      end
+    end
+  end
+  remember_face_positions(ours)
+end
+
 -- "ai" is the only mode that logs positions. Deploy writes the global.
 local function opponent_on()
   return TWLLM_OPPONENT == "ai"
@@ -1185,6 +1412,8 @@ function twllm_tick()
   if not ok_order then log_tick_error(err_order) end
   local ok_reflex, err_reflex = pcall(apply_square_reflex)
   if not ok_reflex then log_tick_error(err_reflex) end
+  local ok_face, err_face = pcall(apply_face_reflex)
+  if not ok_face then log_tick_error(err_face) end
   local ok_opp, err_opp = pcall(twllm_log_opponent_positions)
   if not ok_opp then log_tick_error(err_opp) end
   local ok_state, err_state = pcall(write_state)

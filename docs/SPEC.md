@@ -20,7 +20,7 @@ These come from Phase 0 testing in Napoleon (see `CLAUDE.md`, "Phase 0 findings"
 | --- | --- | --- | --- |
 | `twllm_orders.txt` | Python | Lua | Whenever an order is sent |
 | `twllm_state.txt` | Lua | Python (Phase 1) | Every tick (3 s) |
-| `twllm_bridge_log.txt` | Lua | People, `test_run` | Load, phase changes, units found, every state write, every order read / applied / FAILED, every cavalry-square reflex, errors |
+| `twllm_bridge_log.txt` | Lua | People, `test_run` | Load, phase changes, units found, every state write, every order read / applied / FAILED, every cavalry-square reflex, every face-the-enemy reflex, errors |
 
 All three are plain ASCII text, one `key=value` per line, and **last line `end`**. Python writes `\n` line endings; files Lua writes come out as `\r\n` (Windows text mode), so every reader accepts both. A reader treats a file without the `end` line as half-written and tries again next tick.
 
@@ -43,8 +43,9 @@ All three are plain ASCII text, one `key=value` per line, and **last line `end`*
 | `reflex_square` | Cavalry-square reflex on (`1`) or off (`0`) | Optional. Top-level only. Only the text `0` or `1`. Absent leaves the reflex as it is. Default on. See "Cavalry square reflex" |
 | `reflex_closing_m` | Metres of closing that count as a charge | Optional. Top-level only. A test setting. Finite number from 0 to 50 inclusive. Absent leaves the distance as it is (15). See "Cavalry square reflex" |
 | `reflex_release_m` | Metres at which cavalry counts as gone | Optional. Top-level only. A test setting. Finite number from 0 to 1000 inclusive. Absent leaves the distance as it is (200). See "Cavalry square reflex" |
+| `reflex_face_m` | Metres at which a standing unit turns to face an enemy | Optional. Top-level only. A test setting. Finite number from 0 to 300 inclusive. 0 turns the reflex off. Absent leaves the distance as it is (150). See "Face the enemy reflex" |
 
-Unknown keys are ignored. `speed=`, `reflex_square=`, `reflex_closing_m=` and `reflex_release_m=` are not unknown keys. Python writes the file atomically (`.tmp` then rename, retrying if Windows has it locked). For the three mode orders, Lua calls `controller:fire_at_will(on)`, `controller:skirmish(on)` or `controller:melee(on)` with a boolean, and logs `order seq=... unit N fire_at_will=true` (and the same shape for skirmish and melee).
+Unknown keys are ignored. `speed=`, `reflex_square=`, `reflex_closing_m=`, `reflex_release_m=` and `reflex_face_m=` are not unknown keys. Python writes the file atomically (`.tmp` then rename, retrying if Windows has it locked). For the three mode orders, Lua calls `controller:fire_at_will(on)`, `controller:skirmish(on)` or `controller:melee(on)` with a boolean, and logs `order seq=... unit N fire_at_will=true` (and the same shape for skirmish and melee).
 
 A `move` with both `angle` and `width` calls `controller:goto_location_angle_width(target, angle, width, run)`. A `move` with neither calls `goto_location(target, run)`, and Python leaves the two keys out of the file.
 
@@ -54,7 +55,7 @@ A `move` with both `angle` and `width` calls `controller:goto_location_angle_wid
 
 ### Several orders in one file
 
-A file with no `o=` lines, no `speed=` line, no `plan=` line, no `reflex_square=` line, no `reflex_closing_m=` line and no `reflex_release_m=` line is one order, in the format above. `send_order` and a scenario `order` step still write that. A file with `speed=` and no order is the speed-only file in "Battle speed". A file with `plan=` and no order is the plan-only file in "The plan". A file with `reflex_square=` and no order only switches the cavalry-square reflex. A file with `reflex_closing_m=` and no order only changes that test setting. A file with `reflex_release_m=` and no order only changes that test setting.
+A file with no `o=` lines, no `speed=` line, no `plan=` line, no `reflex_square=` line, no `reflex_closing_m=` line, no `reflex_release_m=` line and no `reflex_face_m=` line is one order, in the format above. `send_order` and a scenario `order` step still write that. A file with `speed=` and no order is the speed-only file in "Battle speed". A file with `plan=` and no order is the plan-only file in "The plan". A file with `reflex_square=` and no order only switches the cavalry-square reflex. A file with `reflex_closing_m=` and no order only changes that test setting. A file with `reflex_release_m=` and no order only changes that test setting. A file with `reflex_face_m=` and no order only changes that test setting.
 
 A file with `o=` lines is one batch. One `seq` for the whole file, then up to 30 `o=` lines, then `end`. Each `o=` line is one order: the same keys as above, joined with `;`. `seq` is not repeated on the line. `action` may be left out and means `move`. Numbers are written the same way as in a single order (`60.0`, not `60`).
 
@@ -70,7 +71,7 @@ A bad `o=` line does not reject the file. Lua skips it, logs `order seq=<seq>/<n
 
 `last_seq` in the state file is the batch `seq`. The deploy baseline uses that same `seq` and does not act on the file.
 
-A file with `o=` lines and also a single-order key at the top (`unit`, `action`, `x`, `z`, `run`, `target`, `on`, `name`, `angle`, `width`) is rejected: `orders rejected: mixed formats`. More than 30 `o=` lines is rejected: `orders rejected: too many orders`. Unknown top-level keys are ignored. `speed=`, `plan=`, `reflex_square=`, `reflex_closing_m=` and `reflex_release_m=` are not unknown keys. They may sit next to one order, next to `o=` lines, or on their own. `reflex_square`, `reflex_closing_m` or `reflex_release_m` on an `o=` line is not the setting. The file must still fit in 4096 bytes.
+A file with `o=` lines and also a single-order key at the top (`unit`, `action`, `x`, `z`, `run`, `target`, `on`, `name`, `angle`, `width`) is rejected: `orders rejected: mixed formats`. More than 30 `o=` lines is rejected: `orders rejected: too many orders`. Unknown top-level keys are ignored. `speed=`, `plan=`, `reflex_square=`, `reflex_closing_m=`, `reflex_release_m=` and `reflex_face_m=` are not unknown keys. They may sit next to one order, next to `o=` lines, or on their own. `reflex_square`, `reflex_closing_m`, `reflex_release_m` or `reflex_face_m` on an `o=` line is not the setting. The file must still fit in 4096 bytes.
 
 Python writes a batch with the same temp-file rename as one order. One valid order is still written in the single-order format. Two or more go out as `o=` lines under one `seq`. When a speed is set, `speed=` is the line after `seq`. When a plan is set, `plan=` is the next line.
 
@@ -178,7 +179,7 @@ end
 - `tick`: ticks since deploy.
 - `last_seq`: the last order ID Lua handled (text, exactly as Python wrote it), or empty.
 - One `u=` line per unit: `alliance,army,index,x,z,men_alive,initial_men,bearing,type,routing,shattered,ammo`. x, z and bearing are to 0.1 m. A field that can't be read is empty, so the columns stay put. New fields go **on the end** of the line so old readers keep working.
-- `reflex=<unit>,<square|unsquare>` on the tick the cavalry-square reflex forms or leaves square. `unit` is our army's index. Several lines are allowed. A bad `reflex=` line is skipped and counted, the same as a bad `u=` line. See "Cavalry square reflex".
+- `reflex=<unit>,<square|unsquare|face>` on the tick the cavalry-square reflex forms or leaves square, or the face reflex turns a unit. `unit` is our army's index. Several lines are allowed. A bad `reflex=` line is skipped and counted, the same as a bad `u=` line. See "Cavalry square reflex" and "Face the enemy reflex".
 
 ## Cavalry square reflex
 
@@ -244,6 +245,49 @@ A failing `perform_special_ability` (a unit with no square, or the call throws) 
 If a side's unit count is not a finite number, the reflex skips that tick instead of stopping the battle. It logs `reflex: skipped, unit count unreadable` once per battle. The next tick logs `reflex: unit count readable again` when the count is a number, or `reflex: unit count still unreadable` when it is not. Positions are not updated on a skipped tick. The state file is still written.
 
 `eval/scenarios/cavalry_square.json` runs this on test1. Austrian grenadiers (unit 6, they can form square) run to about 110 m south of the French dragoons, face them and turn fire at will on. The French cavalry does not charge on its own. Once the grenadiers have closed 500 m, the scenario waits up to 3 minutes for a charge. That wait is optional: if the dragoons do not charge, the run continues. It then writes `reflex_closing_m=0` with no move, so the square forms where the unit stands. It points the camera at the grenadiers, waits 3 s, and takes a screenshot. A unit in square ignores a move that arrives on the same tick. It writes `reflex_release_m=50` and `reflex_closing_m=15` in one file: the dragoons at about 112 m count as gone, and after the quiet ticks the reflex leaves square. Closing is 15 and nobody is moving, so the square does not form again. The camera returns to the grenadiers, waits 3 s, and a screenshot follows. It writes `reflex_release_m=200` and does not wait for another square. Forming square again after the cooldown is covered by the Lua tests. Then unit 6 walks 150 m south with `reflex_closing_m` set back to 15 on that same order, and must move at least 30 m within 60 s. That checks that a later move takes it out of square. The run needs `--total-seconds 900`.
+
+## Face the enemy reflex
+
+Infantry and artillery turn to face a nearby enemy without waiting for the general. Each tick applies orders, then the cavalry-square reflex, then this reflex, then writes the state file. The whole reflex is in its own `pcall`. One unit's failure does not stop the others, and it does not stop the state write.
+
+The general is cavalry in the state file, so skipping cavalry leaves him alone. A unit of ours is checked when it is infantry or artillery, alive (`men` > 0), not routing and not shattered. If `is_shattered` or `is_routing` is missing or throws, that answer counts as no.
+
+The reflex picks the nearest living, non-routing enemy at or inside `reflex_face_m` (default 150 m). Among several at the same distance, it picks the lowest index. If the unit's `bearing` is more than 35° off the direction to that enemy, it turns in place: `goto_location_angle_width(own position, angle_to_enemy, width, false)`. 0 faces +z, clockwise, the same as `bearing`. The width is the width of that unit's last move order if the move had one, otherwise 90.
+
+It turns only when all of these are true:
+
+- the unit stood still since the last tick (moved under 3 m)
+- the unit is not in square, whether the reflex or the general put it there
+- no living enemy is within 20 m
+- at least 15 s of game time have passed since that unit last turned
+
+The first tick has no previous position, so it never turns. At exactly 150 m it can turn. At exactly 35° off it does not. At exactly 20 m an enemy counts as melee and it does not turn.
+
+A `move`, `attack` or `halt` for that unit stops the reflex until the unit stands still again. The order tick itself does not count as standing still, so the reflex does not fight the general's order on the tick it arrives. Release, camera and the mode toggles do not stop it.
+
+If this reflex or an earlier order already took control, that same controller is reused. The first time, it creates one the same way an order does (`create_unit_controller`, `add_units`, `take_control`).
+
+`reflex_face_m` is a test setting, top-level like `reflex_closing_m`. It replaces the face distance from that tick on, until another file sets it. The value is a finite number from 0 to 300 inclusive. 0 turns the reflex off. The battle default stays 150. Lua logs `reflex face=<text>` with the text from the file. An empty value is `orders rejected: missing reflex_face_m`. Anything outside 0 to 300, or not a finite number, is `orders rejected: bad reflex_face_m`, and the orders in that file do not run. It may sit next to one order, next to `o=` lines, or on its own. On an `o=` line it is not the setting.
+
+```
+seq=1793507896194
+reflex_face_m=0
+end
+```
+
+Every turn is logged:
+
+```
+reflex: unit 3 face 0 (enemy a1.1.3 at 110 m, off 180 deg)
+```
+
+The number after `enemy a` is their Lua alliance. Distances and angles in the log are whole numbers. The state file gets `reflex=3,face` on that tick. The report shows `unit 3 turned to face (reflex)` on the tick it happened.
+
+A failing turn is logged, `reflex: unit 3 face FAILED: <error>`, and that unit waits the same 15 s before trying again. The battle keeps going.
+
+If a side's unit count is not a finite number, this reflex skips that tick. The cavalry-square reflex already logs the skip.
+
+`eval/scenarios/face_enemy.json` runs this on test1. It writes `reflex_face_m=0` so Austrian infantry unit 3 can run to about 110 m south of the French grenadiers and face south, away from them. After a halt and a facing check, it writes `reflex_face_m=150`. The unit is standing still, so the reflex should turn it to face the grenadiers. The run checks that its bearing ends within 35° of north, then takes a screenshot.
 
 ## Battles we generate
 
@@ -378,12 +422,13 @@ Steps run in order. An `order` step is one order per bridge tick (about 3 s), st
 
 | Step | Does |
 | --- | --- |
-| `{"order": {...}}` | Sends one order. `unit` is our army's index, as in `send_order`. `action` is `move` (the default; optional `angle` in degrees and `width` in metres, both or neither), `release`, `halt`, `attack` (`target`, `run`), `fire_at_will`, `skirmish` or `melee` (`on` true or false), `camera`, or `ability` (`name` one of `square_formation`, `fire_and_advance`, `wedge_formation`, `unlimber`, `rally`); each new Phase 2 order adds its own. An order step may also set `reflex_closing_m` (0 to 50) or `reflex_release_m` (0 to 1000). The settings and the order go in one file. |
+| `{"order": {...}}` | Sends one order. `unit` is our army's index, as in `send_order`. `action` is `move` (the default; optional `angle` in degrees and `width` in metres, both or neither), `release`, `halt`, `attack` (`target`, `run`), `fire_at_will`, `skirmish` or `melee` (`on` true or false), `camera`, or `ability` (`name` one of `square_formation`, `fire_and_advance`, `wedge_formation`, `unlimber`, `rally`); each new Phase 2 order adds its own. An order step may also set `reflex_closing_m` (0 to 50), `reflex_release_m` (0 to 1000) or `reflex_face_m` (0 to 300). The settings and the order go in one file. |
 | `{"orders": [ {...}, {...} ]}` | Sends every order in the list as one batch, in one tick. Each item is the same as an `order` step. |
 | `{"speed": 0.5}` | Sends a speed-only file. From 0.1 to 1 inclusive. 1 is normal speed. There is no pause, because the script timer runs on game time. |
 | `{"plan": "Hold the ridge"}` | Sends a plan and no orders. One line, at most 120 characters. The bridge writes it when display is `plan`. |
 | `{"reflex_closing_m": 0}` | Sends that test setting and no orders. 0 to 50 inclusive. See "Cavalry square reflex". |
 | `{"reflex_release_m": 50}` | Sends that test setting and no orders. 0 to 1000 inclusive. It may also set `reflex_closing_m` (0 to 50). Both go in one file. See "Cavalry square reflex". |
+| `{"reflex_face_m": 0}` | Sends that test setting and no orders. 0 to 300 inclusive. 0 turns the face reflex off. See "Face the enemy reflex". |
 | `{"wait": seconds}` | Waits, measured in bridge ticks, so to within about 3 s. |
 | `{"mark": "name"}` | Remembers the current state. `start` is set automatically to the first state. |
 | `{"screenshot": "label"}` | Saves `screenshots/label.png` (the whole screen, using Windows' own screen copy). A failed screenshot doesn't fail the run. Send a `camera` order first to look at one of our units up close. Otherwise the game camera stays on the player's army and our units are small in the picture. |
