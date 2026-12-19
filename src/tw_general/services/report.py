@@ -15,7 +15,7 @@ FLANKED_LIMIT = 8
 CHANGE_MOVE_M = 10.0
 CHANGE_MEN_FRACTION = 0.05
 FULL_REPORT_EVERY = 5
-IDLE_AFTER_REPORTS = 20
+IDLE_AFTER_TICKS = 20
 IDLE_ENEMY_M = 500.0
 
 _COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
@@ -500,11 +500,13 @@ def _idle_listed(ours: list[Unit], idle: Collection[str] | None) -> list[Unit]:
 
 
 class IdleWatch:
-    """Count quiet reports per unit so a standing regiment is named as idle.
+    """Count quiet game ticks per unit so a standing regiment is named as idle.
 
-    A unit is idle after ``IDLE_AFTER_REPORTS`` reports with no move of
-    ``CHANGE_MOVE_M``, no lost men, and no state change, and only while some
-    living enemy is within ``IDLE_ENEMY_M`` of any of our living units.
+    A unit is idle after ``IDLE_AFTER_TICKS`` ticks with no move of
+    ``CHANGE_MOVE_M``, no lost men, no drop in rounds per living man, and no
+    state change, and only while some living enemy is within ``IDLE_ENEMY_M``
+    of any of our living units. Ticks come from ``state.tick``, so a skipped
+    report still counts the time that passed.
     """
 
     def __init__(self) -> None:
@@ -512,12 +514,14 @@ class IdleWatch:
         self._seen: dict[tuple[int, int, int], Unit] = {}
         self._squared: set[int] = set()
         self._ordered: set[tuple[int, int, int]] = set()
+        self._last_tick: int | None = None
 
     def clear(self) -> None:
         self._quiet.clear()
         self._seen.clear()
         self._squared = set()
         self._ordered.clear()
+        self._last_tick = None
 
     def note_order(self, unit: int, our_alliance: int) -> None:
         """An accepted order means this unit is no longer waiting unused."""
@@ -535,6 +539,7 @@ class IdleWatch:
         close = _enemy_close(state, our_alliance)
         idle: list[str] = []
         seen_now: dict[tuple[int, int, int], Unit] = {}
+        elapsed = 0 if self._last_tick is None else max(state.tick - self._last_tick, 0)
         for unit in state.units:
             key = _unit_key(unit)
             seen_now[key] = unit
@@ -549,12 +554,13 @@ class IdleWatch:
             elif _idle_broken(previous, unit, self._squared, now_square):
                 self._quiet[key] = 0
             else:
-                self._quiet[key] = self._quiet.get(key, 0) + 1
-            if close and self._quiet[key] >= IDLE_AFTER_REPORTS:
+                self._quiet[key] = self._quiet.get(key, 0) + elapsed
+            if close and self._quiet[key] >= IDLE_AFTER_TICKS:
                 idle.append(_unit_id(unit))
         self._seen = seen_now
         self._squared = now_square
         self._ordered.clear()
+        self._last_tick = state.tick
         return frozenset(idle)
 
 
@@ -576,9 +582,20 @@ def _idle_broken(
         return True
     if unit.men < previous.men:
         return True
+    if _ammo_fell(previous, unit):
+        return True
     return _state_key(previous, previous_squared, previous.alliance) != _state_key(
         unit, squared, unit.alliance
     )
+
+
+def _ammo_fell(previous: Unit, unit: Unit) -> bool:
+    """True when rounds per living man dropped, so the unit has been firing."""
+    if previous.ammo is None or unit.ammo is None:
+        return False
+    if previous.men <= 0 or unit.men <= 0:
+        return False
+    return unit.ammo / unit.men < previous.ammo / previous.men
 
 
 def _enemy_close(state: BattleState, our_alliance: int) -> bool:
