@@ -9,7 +9,11 @@ from pydantic import TypeAdapter
 from tw_general.models.commander import AssignOrder, CommanderDecision, IntentOrder
 from tw_general.models.decision import OrderIntent
 from tw_general.repositories.commander_files import CommanderFiles
-from tw_general.repositories.playbook import PlaybookRepository, packaged_playbook
+from tw_general.repositories.playbook import (
+    PlaybookRepository,
+    packaged_playbook,
+    packaged_wing_playbook,
+)
 from tw_general.services.commander_menu import menu_text
 from tw_general.services.commander_tool import (
     EXIT_BAD_DECISION,
@@ -332,9 +336,19 @@ def test_playbook_is_one_page_of_tactics() -> None:
         "flank",
         "reserve",
         "artillery",
+        "Commanding wings",
     ):
         assert phrase in text
     assert "camera is for tests only" in text
+
+
+def test_wing_playbook_is_short() -> None:
+    text = packaged_wing_playbook().read_text(encoding="utf-8")
+    assert len(text.splitlines()) <= 20
+    assert len(text.split()) <= 150
+    for phrase in ("intent", "neighbour", "square_formation", "assign"):
+        assert phrase in text
+    assert "Never send" in text
 
 
 def test_general_menu_lists_assign_and_intent_and_a_wing_menu_does_not() -> None:
@@ -396,6 +410,26 @@ def test_wait_prints_the_roster_and_a_wings_intent(tmp_path: Path) -> None:
     assert "left: units 3, 4; intent: Hold the flank" in text
     assert "left: men 200/200 at (-50,0); plan: Hold the guns" in text
     assert "accepted: assign units 3, 4 to left" in text
+
+
+def test_wait_prints_a_wings_neighbours_and_summary(tmp_path: Path) -> None:
+    tool, folder = _tool(tmp_path)
+    _write_request(
+        folder,
+        4,
+        wing="left",
+        intent="Hold the flank",
+        neighbours={"centre": {"x_min": -40.0, "x_max": 40.0}},
+        summary="a1.1.2 line 100% (10,-360) enemy\n",
+    )
+    code, text = tool.wait(0)
+    assert code == EXIT_OK
+    assert "wing: left" in text
+    assert "intent: Hold the flank" in text
+    assert "neighbours:" in text
+    assert "centre: x -40.0 to 40.0" in text
+    assert "summary:" in text
+    assert "a1.1.2 line 100% (10,-360) enemy" in text
 
 
 def test_general_status_lists_each_wing(tmp_path: Path) -> None:

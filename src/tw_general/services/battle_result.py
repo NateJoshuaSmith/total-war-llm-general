@@ -41,11 +41,15 @@ def percentile(values: list[float], fraction: float) -> float | None:
 def decision_stats(
     records: Iterable[Mapping[str, object]],
 ) -> tuple[int, float | None, float | None]:
-    """From decisions.jsonl: decisions handled, and request-to-decision seconds (p50, max)."""
+    """From decisions.jsonl: decisions handled, and request-to-decision seconds (p50, max).
+
+    With wings, this is the general's decisions only. Wing decisions are in
+    ``wing_decision_stats``.
+    """
     handled = 0
     seconds: list[float] = []
     for record in records:
-        if record.get("kind") != "decision":
+        if record.get("kind") != "decision" or not _is_general_record(record):
             continue
         handled += 1
         value = record.get("seconds")
@@ -54,6 +58,49 @@ def decision_stats(
     if not seconds:
         return handled, None, None
     return handled, percentile(seconds, 0.5), max(seconds)
+
+
+def wing_decision_stats(
+    records: Iterable[Mapping[str, object]],
+) -> list[tuple[str, int, float | None]]:
+    """Each wing's decision count and p50 request-to-decision seconds.
+
+    Wings are listed in the order they first appear. The general is left out.
+    """
+    order: list[str] = []
+    counts: dict[str, int] = {}
+    seconds: dict[str, list[float]] = {}
+    for record in records:
+        if record.get("kind") != "decision":
+            continue
+        wing = record.get("wing")
+        if not isinstance(wing, str) or not wing or wing == "general":
+            continue
+        if wing not in counts:
+            order.append(wing)
+            counts[wing] = 0
+            seconds[wing] = []
+        counts[wing] += 1
+        value = record.get("seconds")
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            seconds[wing].append(float(value))
+    return [(name, counts[name], percentile(seconds[name], 0.5)) for name in order]
+
+
+def format_wing_metrics(stats: list[tuple[str, int, float | None]]) -> str:
+    """One metrics cell: wing count, then decisions and p50 seconds per wing."""
+    if not stats:
+        return "0"
+    parts = [str(len(stats))]
+    for name, count, p50 in stats:
+        shown = "-" if p50 is None else str(p50)
+        parts.append(f"{name} {count} p50 {shown}")
+    return "; ".join(parts)
+
+
+def _is_general_record(record: Mapping[str, object]) -> bool:
+    wing = record.get("wing")
+    return wing is None or wing == "general"
 
 
 def silence_fallbacks(bridge_lines: Iterable[str]) -> int:

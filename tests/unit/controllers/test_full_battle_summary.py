@@ -46,3 +46,17 @@ def test_metrics_row() -> None:
     assert row[9] == "11.0 / 28.0"
     assert row[10] == "400 / 900"
     assert row[12] == "3"
+    assert row[-1] == "-"
+
+
+def test_summary_and_metrics_include_each_wing() -> None:
+    result = _result()
+    result.wing_count = 2
+    result.wing_decisions = {"left": 12, "right": 11}
+    result.wing_decision_seconds_p50 = {"left": 4.5, "right": 5.0}
+    text = _summary(result)
+    assert "wings: 2" in text
+    assert "wing left: 12 decisions, p50 4.5 s" in text
+    assert "wing right: 11 decisions, p50 5.0 s" in text
+    row = _metrics_row(result, "test4", "commander")
+    assert row[-1] == "2; left 12 p50 4.5; right 11 p50 5.0"

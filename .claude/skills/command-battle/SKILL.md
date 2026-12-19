@@ -54,6 +54,23 @@ Stop when `wait` exits 3 and prints `battle over`. Exit 4 means it timed out: th
 
 If `wait` times out because the run has ended, stop and read the summary.
 
+## With wings
+
+Use this on a full army (`test4`). Start the battle as above, with `--battle test4`.
+
+At the first request, set up the wings. Assign units, then give each wing an intent:
+
+```json
+{"plan": "split the line", "orders": [
+  {"action": "assign", "wing": "left", "units": [2, 3, 4]},
+  {"action": "intent", "wing": "left", "text": "hold the left flank, square if cavalry comes"}
+]}
+```
+
+Then start one **background subagent** per wing. Each one follows the `command-wing` skill and loops for the whole battle. A faster model is fine (for example Sonnet). Do not start a new subagent for each decision.
+
+After that, decide every 30-60 s: watch the wings (`commander status`), move units between them with `assign`, and change intents. You may still order any unit. Your order wins. With wings, 60 seconds of quiet is normal. Units you still own go back to the game's AI after 120 seconds.
+
 ## After
 
-Read `summary.txt` in the run folder `runs/<date-time>-test1/`.
+Read `summary.txt` in the run folder `runs/<date-time>-test1/` (or `test4` when using wings).
