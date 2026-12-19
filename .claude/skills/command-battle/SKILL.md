@@ -35,7 +35,7 @@ Start this in the background and leave it running:
 python -m tw_general.controllers.commander auto
 ```
 
-It waits for each request, asks Claude once, and sends the JSON decision. A bad reply sends nothing; the bridge already handles a quiet commander. It stops when the battle is over.
+It waits for each request, asks Claude once, and sends the JSON decision. A bad reply sends nothing; the bridge already handles a quiet commander. It stops when the battle is over, or after 3 waits with no new request if the run has ended.
 
 `--every 20` is the default gap between decisions. `--model haiku` is the default model. Pass `--model sonnet` to use Sonnet.
 

@@ -11,11 +11,13 @@ from tw_general.repositories.playbook import (
 from tw_general.services.commander_auto import (
     KEEP_DECISIONS,
     MEMORY_LIMIT,
+    PLAN_MAX,
     PROMPT_LIMIT,
     CommanderAuto,
+    clip_plan,
     extract_decision,
 )
-from tw_general.services.commander_tool import EXIT_BATTLE_OVER, CommanderTool
+from tw_general.services.commander_tool import EXIT_BATTLE_OVER, EXIT_TIMEOUT, CommanderTool
 from tw_general.services.report import build_report
 from tw_general.services.state_parser import parse_state
 
@@ -126,6 +128,16 @@ def test_extract_bare_and_fenced_json() -> None:
     assert extract_decision("not a decision") is None
 
 
+def test_clip_plan_cuts_to_120_characters() -> None:
+    long_plan = "x" * 150
+    clipped, cut = clip_plan(json.dumps({"plan": long_plan, "orders": []}))
+    assert cut is True
+    assert json.loads(clipped)["plan"] == "x" * PLAN_MAX
+    same, cut = clip_plan(json.dumps({"plan": "hold", "orders": []}))
+    assert cut is False
+    assert json.loads(same)["plan"] == "hold"
+
+
 def test_prompt_contains_playbook_menu_memory_and_report(tmp_path: Path) -> None:
     clock = _Clock()
     client = _FakeClient([])
@@ -143,7 +155,10 @@ def test_prompt_contains_playbook_menu_memory_and_report(tmp_path: Path) -> None
     prompt = auto.prompt_for(payload)
     assert "+z is north" in system
     assert "\nmove\n" in system
-    assert "exactly one JSON object" in system
+    assert "JSON only" in system
+    assert "no explanation" in system
+    assert "plan: one line, at most 100 characters" in system
+    assert "8 orders" in system
     assert "plan: hold the ridge" in user
     assert "ours a2 line 100%" in user
     assert "+z is north" not in user
@@ -365,6 +380,66 @@ def test_battle_over_stops_the_loop(tmp_path: Path) -> None:
     assert auto.run() == EXIT_BATTLE_OVER
     assert client.prompts == []
     assert not (folder / "decision.json").exists()
+
+
+def test_three_wait_timeouts_stop_the_loop(tmp_path: Path) -> None:
+    clock = _Clock()
+    client = _FakeClient([])
+    auto, folder = _loop(tmp_path, client, clock, every_s=0.0)
+    logs: list[str] = []
+    auto._log = logs.append
+    assert auto.run() == EXIT_TIMEOUT
+    assert client.prompts == []
+    assert not (folder / "decision.json").exists()
+    assert any("timed out waiting for a request" in line for line in logs)
+    assert any("stopped after 3 timeouts" in line for line in logs)
+
+
+def test_a_request_resets_the_timeout_count(tmp_path: Path) -> None:
+    clock = _Clock()
+    client = _FakeClient([_ok('{"plan": "hold", "orders": []}')])
+    auto, folder = _loop(tmp_path, client, clock, every_s=0.0)
+    waits = {"n": 0}
+    real_wait = auto._tool.wait
+
+    def wait(timeout: float) -> tuple[int, str]:
+        waits["n"] += 1
+        if waits["n"] in (1, 2):
+            return EXIT_TIMEOUT, "timed out\n"
+        if waits["n"] == 3:
+            _write_request(folder, 1)
+        elif waits["n"] == 4:
+            _write_request(folder, 2, battle_over=True)
+        return real_wait(timeout)
+
+    auto._tool.wait = wait  # type: ignore[method-assign]
+    assert auto.run() == EXIT_BATTLE_OVER
+    assert client.prompts
+    saved = json.loads((folder / "decision.json").read_text(encoding="utf-8"))
+    assert saved["plan"] == "hold"
+
+
+def test_a_long_plan_is_cut_and_sent(tmp_path: Path) -> None:
+    clock = _Clock()
+    long_plan = "hold the ridge and keep the guns firing " + ("x" * 100)
+    client = _FakeClient([_ok(json.dumps({"plan": long_plan, "orders": []}))])
+    auto, folder = _loop(tmp_path, client, clock, every_s=0.0)
+    logs: list[str] = []
+    auto._log = logs.append
+
+    def on_ask(count: int) -> None:
+        _write_request(folder, 2, battle_over=True)
+
+    client.on_ask = on_ask
+    _write_request(folder, 1)
+    assert auto.run() == EXIT_BATTLE_OVER
+    saved = json.loads((folder / "decision.json").read_text(encoding="utf-8"))
+    assert saved["plan"] == long_plan[:PLAN_MAX]
+    assert len(saved["plan"]) == PLAN_MAX
+    line = _log_lines(folder)[0]
+    assert line["sent"] is True
+    assert line["plan_cut"] is True
+    assert any("plan cut to 120 characters" in item for item in logs)
 
 
 def test_usage_is_logged_when_the_cli_gives_it(tmp_path: Path) -> None:

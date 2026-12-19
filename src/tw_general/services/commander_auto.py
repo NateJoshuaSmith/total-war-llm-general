@@ -22,14 +22,17 @@ KEEP_DECISIONS = 2
 DEFAULT_EVERY_S = 20.0
 DEFAULT_MODEL = "haiku"
 WAIT_TIMEOUT_S = 120.0
+MAX_WAIT_TIMEOUTS = 3
+PLAN_MAX = 120
 
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
 
 _INSTRUCTIONS = (
-    "You command a Napoleon battle. Reply with exactly one JSON object and nothing else.\n"
+    "You command a Napoleon battle. Reply with the JSON only, no explanation.\n"
     "The JSON is the send format: "
-    '{"plan": "<one line, at most 120 characters>", "orders": [ ... ]}.\n'
-    "orders may be empty, which means hold.\n"
+    '{"plan": "<one line>", "orders": [ ... ]}.\n'
+    "plan: one line, at most 100 characters.\n"
+    "orders may be empty, which means hold. At most about 8 orders.\n"
 )
 
 
@@ -67,6 +70,7 @@ class CommanderAuto:
 
     def run(self) -> int:
         last_started: float | None = None
+        timeouts = 0
         while True:
             if last_started is not None:
                 remaining = self._every_s - (self._clock() - last_started)
@@ -74,8 +78,16 @@ class CommanderAuto:
                     self._sleep(remaining)
             code, _text = self._tool.wait(self._wait_timeout_s)
             if code == EXIT_TIMEOUT:
+                timeouts += 1
                 self._log("auto: timed out waiting for a request (bridge not running?)\n")
+                if timeouts >= MAX_WAIT_TIMEOUTS:
+                    self._log(
+                        "auto: stopped after 3 timeouts waiting for a request "
+                        "(the battle run may have ended)\n"
+                    )
+                    return EXIT_TIMEOUT
                 continue
+            timeouts = 0
             if code == EXIT_BATTLE_OVER:
                 self._log("battle over\n")
                 return EXIT_BATTLE_OVER
@@ -162,6 +174,10 @@ class CommanderAuto:
             self._write_log(record)
             self._log(f"auto: request {request_id}, no decision (reply was not a decision)\n")
             return
+        raw, plan_cut = clip_plan(raw)
+        if plan_cut:
+            record["plan_cut"] = True
+            self._log(f"auto: request {request_id}, plan cut to {PLAN_MAX} characters\n")
         code, text = self._tool.send(raw, request_id)
         if code != EXIT_OK:
             record["sent"] = False
@@ -226,6 +242,21 @@ def extract_decision(text: str) -> str | None:
     if not isinstance(payload, dict):
         return None
     return json.dumps(payload, ensure_ascii=False)
+
+
+def clip_plan(raw: str) -> tuple[str, bool]:
+    """Cut plan to 120 characters so a long line is not thrown away."""
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        return raw, False
+    if not isinstance(payload, dict):
+        return raw, False
+    plan = payload.get("plan")
+    if not isinstance(plan, str) or len(plan) <= PLAN_MAX:
+        return raw, False
+    payload["plan"] = plan[:PLAN_MAX]
+    return json.dumps(payload, ensure_ascii=False), True
 
 
 def _rejection_line(result: object) -> str:
