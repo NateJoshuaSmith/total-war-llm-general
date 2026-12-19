@@ -323,8 +323,12 @@ def _last_result_lines(result: object) -> list[str]:
     accepted = result.get("accepted")
     if isinstance(accepted, list):
         for item in accepted:
-            if isinstance(item, dict) and item.get("action") in command_actions():
+            if not isinstance(item, dict):
+                continue
+            if item.get("action") in command_actions():
                 lines.append(f"accepted: {_order_label(item)}")
+            elif item.get("mark") == "auto-engage":
+                lines.append(f"accepted: {_order_label(item)}: auto-engage")
     rejected = result.get("rejected")
     if not isinstance(rejected, list) or not rejected:
         lines.append("rejected: none")
