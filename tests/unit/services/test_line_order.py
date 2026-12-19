@@ -1,0 +1,211 @@
+import json
+import math
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from tw_general.models.battle_state import BattleState, Unit, UnitType
+from tw_general.models.decision import LineIntent, MoveIntent
+from tw_general.repositories.commander_files import CommanderFiles
+from tw_general.repositories.playbook import PlaybookRepository
+from tw_general.services.commander_decider import CommanderDecider
+from tw_general.services.commander_menu import menu_text
+from tw_general.services.commander_tool import EXIT_BAD_DECISION, EXIT_OK, CommanderTool
+from tw_general.services.line_order import line_moves, slot_units
+from tw_general.services.unit_abilities import AbilityBook
+
+
+def _unit(
+    alliance: int,
+    index: int,
+    x: float,
+    z: float,
+    *,
+    kind: UnitType = UnitType.inf,
+    men: int = 100,
+    routing: bool = False,
+    shattered: bool = False,
+    gone: bool = False,
+) -> Unit:
+    return Unit(
+        alliance=alliance,
+        army=1,
+        index=index,
+        x=x,
+        z=z,
+        men=0 if gone else men,
+        initial_men=100,
+        type=kind,
+        routing=routing,
+        shattered=shattered,
+        gone=gone,
+        ammo=10,
+        bearing=0.0,
+    )
+
+
+def _state(*units: Unit) -> BattleState:
+    return BattleState(tick=4, units=list(units))
+
+
+def _book(types: dict[int, str], table: dict[str, list[str]]) -> AbilityBook:
+    return AbilityBook(table, types)
+
+
+_TABLE = {
+    "Line": ["square_formation"],
+    "Light": [],
+    "Militia": [],
+}
+
+
+def _five() -> tuple[BattleState, AbilityBook]:
+    ours = [
+        _unit(2, 3, -40, 0, men=120),
+        _unit(2, 4, -20, 10, men=80),
+        _unit(2, 5, 0, 0, men=100),
+        _unit(2, 6, 20, 5, men=90),
+        _unit(2, 7, 40, 0, men=70),
+    ]
+    enemy = _unit(1, 1, 0, 400)
+    types = {3: "Line", 4: "Light", 5: "Line", 6: "Line", 7: "Militia"}
+    return _state(*ours, enemy), _book(types, _TABLE)
+
+
+def test_five_units_take_even_slots_on_the_row() -> None:
+    state, book = _five()
+    moves = line_moves(state, 2, LineIntent(z=200), book)
+    assert [move.unit for move in moves] == [3, 4, 7, 6, 5]
+    assert [move.x for move in moves] == [-220.0, -110.0, 0.0, 110.0, 220.0]
+    assert all(move.z == 200 for move in moves)
+    assert all(move.run is False for move in moves)
+    assert all(move.width == 90 for move in moves)
+    assert moves[2].angle == 0
+    for move in moves:
+        wanted = math.degrees(math.atan2(0 - move.x, 400 - move.z))
+        if wanted < 0:
+            wanted += 360
+        assert move.angle == pytest.approx(wanted)
+
+
+def test_units_without_square_stand_in_the_middle() -> None:
+    state, book = _five()
+    ordered = slot_units(
+        [unit for unit in state.units if unit.alliance == 2],
+        lambda unit: book.allows(unit.index, "square_formation"),
+    )
+    middle = {unit.index for unit in ordered[1:-1]}
+    assert {4, 7} <= middle
+    assert ordered[0].index == 3
+    assert ordered[-1].index == 5
+
+
+def test_ties_keep_the_lower_unit_index() -> None:
+    units = [
+        _unit(2, 5, 0, 0, men=100),
+        _unit(2, 3, 0, 0, men=100),
+        _unit(2, 4, 0, 0, men=80),
+    ]
+    ordered = slot_units(units, lambda _unit: True)
+    assert [unit.index for unit in ordered] == [3, 4, 5]
+
+
+def test_routing_and_gone_units_are_skipped() -> None:
+    state = _state(
+        _unit(2, 3, 0, 0, men=100),
+        _unit(2, 4, 10, 0, men=90, routing=True),
+        _unit(2, 5, 20, 0, gone=True),
+        _unit(2, 6, 30, 0, kind=UnitType.cav),
+        _unit(2, 7, 40, 0, kind=UnitType.art),
+        _unit(1, 1, 0, 300),
+    )
+    moves = line_moves(state, 2, LineIntent(z=150))
+    assert [move.unit for move in moves] == [3]
+
+
+def test_the_menu_lists_line_for_the_general() -> None:
+    general = menu_text()
+    wing = menu_text(for_general=False)
+    assert "\nline\n" in general
+    assert '{"action": "line", "z": 200}' in general
+    assert "80 to 140 m" in general
+    assert "\nline\n" not in wing
+
+
+@pytest.mark.parametrize("spacing", [50, 79, 141, 200])
+def test_a_bad_spacing_is_rejected_with_a_plain_reason(spacing: float) -> None:
+    with pytest.raises(ValidationError, match="spacing .* is outside 80 to 140 m"):
+        LineIntent(z=200, spacing=spacing)
+
+
+def test_a_bad_z_is_rejected_with_a_plain_reason() -> None:
+    with pytest.raises(ValidationError, match="finite"):
+        LineIntent(z=float("nan"))
+
+
+def _drop(tmp_path: Path, orders: list[dict[str, object]]) -> None:
+    folder = tmp_path / "commander"
+    folder.mkdir(parents=True, exist_ok=True)
+    payload = {"request_id": 4, "plan": "Form the line", "orders": orders}
+    (folder / "decision.json").write_text(json.dumps(payload), encoding="utf-8")
+
+
+def _result(tmp_path: Path) -> dict[str, object]:
+    return json.loads((tmp_path / "commander" / "result.json").read_text(encoding="utf-8"))
+
+
+def test_the_model_order_for_a_unit_overrides_its_line_slot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _five()
+    decider = CommanderDecider(tmp_path / "commander", tmp_path / "run", abilities=book)
+    decider.decide(state, "ignored")
+    _drop(
+        tmp_path,
+        [
+            {"action": "line", "z": 200},
+            {"action": "move", "unit": 4, "x": 10, "z": 20, "run": False},
+        ],
+    )
+    sent = decider.decide(state, "ignored")
+    moved = [order for order in sent.orders if isinstance(order, MoveIntent)]
+    by_unit = {order.unit: order for order in moved}
+    assert by_unit[4].x == 10
+    assert by_unit[4].z == 20
+    assert [order.unit for order in moved].count(4) == 1
+    assert {3, 5, 6, 7} <= set(by_unit)
+    accepted = _result(tmp_path)["accepted"]
+    assert isinstance(accepted, list)
+    marked = [item for item in accepted if isinstance(item, dict) and item.get("mark") == "line"]
+    assert {item["unit"] for item in marked} == {3, 5, 6, 7}
+
+
+def test_send_accepts_a_line_order(tmp_path: Path) -> None:
+    folder = tmp_path / "commander"
+    folder.mkdir()
+    book = tmp_path / "playbook.md"
+    book.write_text("keep the line\n", encoding="utf-8")
+    tool = CommanderTool(CommanderFiles(folder), PlaybookRepository(book))
+    (folder / "last_seen").write_text("4\n", encoding="utf-8")
+    code, text = tool.send(json.dumps({"plan": "form", "orders": [{"action": "line", "z": 200}]}))
+    assert code == EXIT_OK
+    assert "sent: 1 orders" in text
+    saved = json.loads((folder / "decision.json").read_text(encoding="utf-8"))
+    assert saved["orders"] == [{"action": "line", "z": 200, "x_center": 0.0, "spacing": 110.0}]
+
+
+def test_send_rejects_a_bad_spacing(tmp_path: Path) -> None:
+    folder = tmp_path / "commander"
+    folder.mkdir()
+    book = tmp_path / "playbook.md"
+    book.write_text("keep the line\n", encoding="utf-8")
+    tool = CommanderTool(CommanderFiles(folder), PlaybookRepository(book))
+    (folder / "last_seen").write_text("4\n", encoding="utf-8")
+    code, text = tool.send(
+        json.dumps({"plan": "form", "orders": [{"action": "line", "z": 200, "spacing": 50}]})
+    )
+    assert code == EXIT_BAD_DECISION
+    assert "spacing 50 is outside 80 to 140 m" in text
+    assert not (folder / "decision.json").exists()

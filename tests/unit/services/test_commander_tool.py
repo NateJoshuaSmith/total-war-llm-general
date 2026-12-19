@@ -360,6 +360,7 @@ def test_general_menu_lists_assign_and_intent_and_a_wing_menu_does_not() -> None
     assert "hold z=250 west of x=-100, protect the guns, square if cavalry comes" in general
     assert "\nassign\n" not in wing
     assert "\nintent\n" not in wing
+    assert "\nline\n" not in wing
     assert "\nmove\n" in wing
 
 

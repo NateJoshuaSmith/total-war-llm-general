@@ -1,8 +1,20 @@
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Discriminator,
+    Field,
+    Tag,
+    field_validator,
+    model_validator,
+)
 
 from tw_general.models.order import AbilityName
+
+LINE_SPACING_DEFAULT = 110.0
+LINE_SPACING_MIN = 80.0
+LINE_SPACING_MAX = 140.0
 
 
 class MoveIntent(BaseModel):
@@ -84,6 +96,27 @@ class AbilityIntent(BaseModel):
     name: AbilityName
 
 
+class LineIntent(BaseModel):
+    """Place our infantry in one row. The bridge turns this into walk moves."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: Literal["line"] = "line"
+    z: float = Field(allow_inf_nan=False)
+    x_center: float = Field(default=0, allow_inf_nan=False)
+    spacing: float = Field(default=LINE_SPACING_DEFAULT, allow_inf_nan=False)
+
+    @field_validator("spacing")
+    @classmethod
+    def _spacing_range(cls, value: float) -> float:
+        if not LINE_SPACING_MIN <= value <= LINE_SPACING_MAX:
+            shown = str(int(value)) if value == int(value) else f"{value:g}"
+            raise ValueError(
+                f"spacing {shown} is outside {LINE_SPACING_MIN:g} to {LINE_SPACING_MAX:g} m"
+            )
+        return value
+
+
 def _action_of(value: Any) -> str:
     if isinstance(value, dict):
         return str(value.get("action", "move"))
@@ -101,7 +134,8 @@ OrderIntent = Annotated[
     | Annotated[ToggleIntent, Tag("skirmish")]
     | Annotated[ToggleIntent, Tag("melee")]
     | Annotated[CameraIntent, Tag("camera")]
-    | Annotated[AbilityIntent, Tag("ability")],
+    | Annotated[AbilityIntent, Tag("ability")]
+    | Annotated[LineIntent, Tag("line")],
     Discriminator(_action_of),
 ]
 

@@ -3,7 +3,7 @@ import math
 import pytest
 from pydantic import ValidationError
 
-from tw_general.models.decision import AbilityIntent, Decision, MoveIntent
+from tw_general.models.decision import AbilityIntent, Decision, LineIntent, MoveIntent
 
 
 def test_move_intent_with_angle_and_width() -> None:
@@ -37,6 +37,14 @@ def test_move_intent_rejects_non_finite_facing(bad: float) -> None:
         MoveIntent(unit=1, x=0.0, z=0.0, angle=bad, width=80.0)
     with pytest.raises(ValidationError):
         MoveIntent(unit=1, x=0.0, z=0.0, angle=0.0, width=bad)
+
+
+def test_line_intent_defaults() -> None:
+    intent = LineIntent(z=200)
+    assert intent.x_center == 0
+    assert intent.spacing == 110
+    decision = Decision.model_validate({"orders": [{"action": "line", "z": 200}]})
+    assert decision.orders == [LineIntent(z=200)]
 
 
 def test_ability_intent_round_trip() -> None:

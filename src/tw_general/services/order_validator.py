@@ -10,6 +10,7 @@ from tw_general.models.decision import (
     AttackIntent,
     CameraIntent,
     HaltIntent,
+    LineIntent,
     MoveIntent,
     OrderIntent,
     ReleaseIntent,
@@ -44,6 +45,7 @@ ReasonKind = Literal[
     "no_ability",
     "gun_forward",
     "general_exposed",
+    "line",
 ]
 
 # One of these per unit per batch. Toggles, abilities and camera are not movement.
@@ -166,6 +168,8 @@ class OrderValidator:
         owner: str | None = None,
         owners: Mapping[int, str] | None = None,
     ) -> RejectedOrder | None:
+        if isinstance(intent, LineIntent):
+            return RejectedOrder(intent, "line is expanded into moves", "line")
         unit = ours.get(intent.unit)
         if unit is None:
             reason = f"unit {intent.unit}: no such unit (we have {len(ours)})"

@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pydantic import ValidationError
 
 from tw_general.models.commander import CommanderDecision
-from tw_general.models.decision import CameraIntent
+from tw_general.models.decision import CameraIntent, LineIntent
 from tw_general.repositories.commander_files import (
     DECISION_FILE,
     REQUEST_FILE,
@@ -25,6 +25,7 @@ EXIT_TIMEOUT = 4
 
 POLL_S = 0.5
 CAMERA_REASON = "camera is for tests only"
+LINE_REASON = "only the general can form a line"
 
 _VALUE_PREFIX = "Value error, "
 
@@ -86,7 +87,7 @@ class CommanderTool:
             if last is None:
                 return EXIT_BAD_DECISION, "no request yet; run wait first or pass --request\n"
             payload["request_id"] = last
-        decision, problems = _parse_decision(payload)
+        decision, problems = _parse_decision(payload, wing=self._wing is not None)
         if problems or decision is None:
             body = "\n".join(problems) if problems else "decision: could not be read"
             return EXIT_BAD_DECISION, body + "\n"
@@ -177,7 +178,11 @@ class CommanderTool:
         return f"{head}, accepted {accepted}, rejected {rejected}"
 
 
-def _parse_decision(payload: dict[str, object]) -> tuple[CommanderDecision | None, list[str]]:
+def _parse_decision(
+    payload: dict[str, object],
+    *,
+    wing: bool = False,
+) -> tuple[CommanderDecision | None, list[str]]:
     problems: list[str] = []
     decision: CommanderDecision | None
     try:
@@ -188,6 +193,7 @@ def _parse_decision(payload: dict[str, object]) -> tuple[CommanderDecision | Non
             _format_error(tuple(error["loc"]), str(error["msg"])) for error in exc.errors()
         )
     problems.extend(_camera_problems(payload, decision))
+    problems.extend(_line_problems(payload, decision, wing=wing))
     if problems:
         return None, problems
     return decision, []
@@ -206,6 +212,30 @@ def _camera_problems(payload: dict[str, object], decision: CommanderDecision | N
     for index, order in enumerate(decision.orders, start=1):
         line = f"order {index}: {CAMERA_REASON}"
         if isinstance(order, CameraIntent) and line not in found:
+            found.append(line)
+    return found
+
+
+def _line_problems(
+    payload: dict[str, object],
+    decision: CommanderDecision | None,
+    *,
+    wing: bool,
+) -> list[str]:
+    """A wing may not send a line. The general's line is expanded later."""
+    if not wing:
+        return []
+    found: list[str] = []
+    orders = payload.get("orders")
+    if isinstance(orders, list):
+        for index, order in enumerate(orders, start=1):
+            if isinstance(order, dict) and order.get("action") == "line":
+                found.append(f"order {index}: {LINE_REASON}")
+    if decision is None:
+        return found
+    for index, order in enumerate(decision.orders, start=1):
+        line = f"order {index}: {LINE_REASON}"
+        if isinstance(order, LineIntent) and line not in found:
             found.append(line)
     return found
 
@@ -329,6 +359,8 @@ def _last_result_lines(result: object) -> list[str]:
                 lines.append(f"accepted: {_order_label(item)}")
             elif item.get("mark") == "auto-engage":
                 lines.append(f"accepted: {_order_label(item)}: auto-engage")
+            elif item.get("mark") == "line":
+                lines.append(f"accepted: {_order_label(item)}: line")
     rejected = result.get("rejected")
     if not isinstance(rejected, list) or not rejected:
         lines.append("rejected: none")
