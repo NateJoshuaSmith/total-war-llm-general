@@ -16,4 +16,5 @@ a1.1.5 ? 160 men (60,364) ok
 a1.1.6 ? 24 men (-200,380) ok
 within150: none
 cav300: none
+flanked: none
 below50: none

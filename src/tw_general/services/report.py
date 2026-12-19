@@ -9,6 +9,8 @@ AMMO_LOW_AT = 3
 WITHIN_METERS = 150
 CAVALRY_THREAT_METERS = 300
 WEAK_BELOW_PERCENT = 50
+FRONT_WITHIN_DEGREES = 45.0
+REAR_BEYOND_DEGREES = 135.0
 
 _COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 # atan2 can fall a hair short of an exact boundary (202.5 came back as 202.49999999999997).
@@ -28,6 +30,28 @@ def direction(dx: float, dz: float) -> str:
         degrees += 360.0
     sector = math.floor((degrees + 22.5 + _BOUNDARY_SLOP_DEGREES) / 45.0)
     return _COMPASS[sector % 8]
+
+
+def facing_side(bearing: float, dx: float, dz: float) -> str:
+    """Where (dx, dz) lies relative to a unit facing ``bearing`` degrees.
+
+    0 faces +z and bearings turn clockwise. Front is within 45° of facing,
+    rear is more than 135°, and the rest is left or right.
+    """
+    if dx == 0.0 and dz == 0.0:
+        return "front"
+    world = math.degrees(math.atan2(dx, dz))
+    if world < 0.0:
+        world += 360.0
+    relative = (world - bearing) % 360.0
+    off = relative if relative <= 180.0 else 360.0 - relative
+    if off <= FRONT_WITHIN_DEGREES + _BOUNDARY_SLOP_DEGREES:
+        return "front"
+    if off > REAR_BEYOND_DEGREES + _BOUNDARY_SLOP_DEGREES:
+        return "rear"
+    if relative < 180.0:
+        return "right"
+    return "left"
 
 
 def build_report(
@@ -59,6 +83,7 @@ def build_report(
         lines.extend(_enemy_unit_line(unit) for unit in enemies_alive)
     lines.append("within150: " + _ids(_within(ours_alive, enemies_alive, WITHIN_METERS)))
     lines.append("cav300: " + _ids(_cavalry_threats(ours_alive, enemies_alive)))
+    lines.append("flanked: " + _flanked(ours_alive, enemies_alive))
     lines.append("below50: " + _ids(_weak(ours_alive)))
     if wanted is None:
         reflexes = state.reflexes
@@ -260,7 +285,11 @@ def _near(unit: Unit, enemies: list[Unit]) -> str:
         return "near none"
     meters = _meters(distance(unit.x, unit.z, nearest.x, nearest.z))
     facing = direction(nearest.x - unit.x, nearest.z - unit.z)
-    return f"near {_unit_id(nearest)} {meters}m {facing}"
+    text = f"near {_unit_id(nearest)} {meters}m {facing}"
+    if unit.bearing is None:
+        return text
+    side = facing_side(unit.bearing, nearest.x - unit.x, nearest.z - unit.z)
+    return f"{text} (on {side})"
 
 
 def _nearest(unit: Unit, enemies: list[Unit]) -> Unit | None:
@@ -285,6 +314,43 @@ def _within(units: list[Unit], others: list[Unit], limit: float) -> list[Unit]:
 
 def _any_within(unit: Unit, others: list[Unit], limit: float) -> bool:
     return any(distance(unit.x, unit.z, other.x, other.z) <= limit for other in others)
+
+
+def _flanked(ours: list[Unit], enemies: list[Unit]) -> str:
+    parts: list[str] = []
+    for unit in ours:
+        threat = _flank_threat(unit, enemies)
+        if threat is None:
+            continue
+        enemy, side = threat
+        meters = _meters(distance(unit.x, unit.z, enemy.x, enemy.z))
+        parts.append(f"{_unit_id(unit)} {side} by {_unit_id(enemy)} {meters}m")
+    if not parts:
+        return "none"
+    return "; ".join(parts)
+
+
+def _flank_threat(unit: Unit, enemies: list[Unit]) -> tuple[Unit, str] | None:
+    if unit.bearing is None:
+        return None
+    best: Unit | None = None
+    best_side = ""
+    best_key: tuple[float, int, int, int] | None = None
+    for enemy in enemies:
+        gap = distance(unit.x, unit.z, enemy.x, enemy.z)
+        if gap > WITHIN_METERS:
+            continue
+        side = facing_side(unit.bearing, enemy.x - unit.x, enemy.z - unit.z)
+        if side == "front":
+            continue
+        key = (gap, enemy.alliance, enemy.army, enemy.index)
+        if best_key is None or key < best_key:
+            best_key = key
+            best = enemy
+            best_side = side
+    if best is None:
+        return None
+    return best, best_side
 
 
 def _cavalry_threats(ours: list[Unit], enemies: list[Unit]) -> list[Unit]:

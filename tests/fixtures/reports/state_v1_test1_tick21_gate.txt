@@ -1,12 +1,12 @@
 tick 21
 ours a2 men 816/816 units 7 skipped 0
-a2.1.1 cav 100% (0,-384) ammo-low near a1.1.4 749m N
-a2.1.2 art 100% (-21,-356) ok near a1.1.4 720m N
-a2.1.3 inf 100% (37,-362) ok near a1.1.5 726m N
-a2.1.4 inf 100% (-64,-360) ok near a1.1.3 726m N
-a2.1.5 inf 100% (-6,-360) ok near a1.1.4 724m N
-a2.1.6 inf 100% (17,-361) ok near a1.1.4 725m N
-a2.1.7 inf 100% (60,-362) ok near a1.1.5 726m N
+a2.1.1 cav 100% (0,-384) ammo-low near a1.1.4 749m N (on front)
+a2.1.2 art 100% (-21,-356) ok near a1.1.4 720m N (on right)
+a2.1.3 inf 100% (37,-362) ok near a1.1.5 726m N (on front)
+a2.1.4 inf 100% (-64,-360) ok near a1.1.3 726m N (on front)
+a2.1.5 inf 100% (-6,-360) ok near a1.1.4 724m N (on left)
+a2.1.6 inf 100% (17,-361) ok near a1.1.4 725m N (on front)
+a2.1.7 inf 100% (60,-362) ok near a1.1.5 726m N (on front)
 enemy a1 men 588/588 units 6 skipped 0
 a1.1.1 cav 100% (0,455) ammo-low
 a1.1.2 cav 100% (250,396) ok
@@ -16,4 +16,5 @@ a1.1.5 inf 100% (60,364) ok
 a1.1.6 art 100% (-200,380) ok
 within150: none
 cav300: none
+flanked: none
 below50: none
