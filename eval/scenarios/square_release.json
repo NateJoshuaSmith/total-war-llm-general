@@ -1,0 +1,14 @@
+{
+  "name": "square_release",
+  "battle": "test1",
+  "description": "Infantry unit 3 forms square on the general's order with no cavalry near. The unit must leave square within a few ticks.",
+  "steps": [
+    {"order": {"action": "ability", "unit": 3, "name": "square_formation"}},
+    {
+      "check": "reflex",
+      "unit": "a2.1.3",
+      "action": "unsquare",
+      "within_s": 15
+    }
+  ]
+}
