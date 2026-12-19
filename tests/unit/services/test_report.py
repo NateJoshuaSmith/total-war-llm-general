@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit, UnitType
-from tw_general.services.report import AMMO_LOW_AT, build_report, direction, distance
+from tw_general.services.report import AMMO_LOW_AT, build_report, direction, distance, facing_side
 from tw_general.services.state_parser import parse_state
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
@@ -22,6 +22,8 @@ def _unit(
     initial_men: int | None = 100,
     army: int = 1,
     ammo: int | None = None,
+    bearing: float | None = None,
+    routing: bool | None = None,
 ) -> Unit:
     return Unit(
         alliance=alliance,
@@ -33,6 +35,8 @@ def _unit(
         initial_men=initial_men,
         type=kind,
         ammo=ammo,
+        bearing=bearing,
+        routing=routing,
     )
 
 
@@ -147,6 +151,7 @@ def test_forty_unit_report_stays_under_8000_characters() -> None:
                 routing=True,
                 shattered=True,
                 ammo=0,
+                bearing=float(index * 17),
             )
         )
         units.append(
@@ -161,6 +166,7 @@ def test_forty_unit_report_stays_under_8000_characters() -> None:
                 type=UnitType.cav,
                 routing=True,
                 ammo=1,
+                bearing=180.0,
             )
         )
     report = build_report(BattleState(tick=99, units=units))
@@ -253,6 +259,7 @@ def test_dead_units_are_skipped_and_counted() -> None:
     assert "enemy a1 men 0/80 units 0 skipped 1" in report
     assert _flag(report, "within150") == "within150: none"
     assert _flag(report, "cav300") == "cav300: none"
+    assert _flag(report, "flanked") == "flanked: none"
 
 
 def test_nearest_enemy_is_north_when_z_increases() -> None:
@@ -283,7 +290,9 @@ def test_no_living_enemy() -> None:
     state = BattleState(tick=1, units=[_unit(2, 1, 0, 0)])
     report = build_report(state)
     assert "near none" in report
+    assert "(on " not in report
     assert "enemy men 0/0 units 0 skipped 0" in report
+    assert _flag(report, "flanked") == "flanked: none"
 
 
 def test_positions_round_to_the_nearest_meter() -> None:
@@ -329,3 +338,202 @@ def test_reflex_lines_tell_the_general_what_the_script_did() -> None:
     assert report.index("unit 3 formed square (reflex)") < report.index(
         "unit 3 left square (reflex)"
     )
+
+
+def _offset(degrees: float, meters: float = 100.0) -> tuple[float, float]:
+    radians = math.radians(degrees)
+    return meters * math.sin(radians), meters * math.cos(radians)
+
+
+@pytest.mark.parametrize(
+    ("bearing", "enemy_degrees", "side"),
+    [
+        (0.0, 0.0, "front"),
+        (0.0, 45.0, "front"),
+        (0.0, 315.0, "front"),
+        (0.0, 45.01, "right"),
+        (0.0, 90.0, "right"),
+        (0.0, 135.0, "right"),
+        (0.0, 135.01, "rear"),
+        (0.0, 180.0, "rear"),
+        (0.0, 224.99, "rear"),
+        (0.0, 225.0, "left"),
+        (0.0, 270.0, "left"),
+        (0.0, 314.99, "left"),
+    ],
+)
+def test_facing_side_boundaries(bearing: float, enemy_degrees: float, side: str) -> None:
+    dx, dz = _offset(enemy_degrees)
+    assert facing_side(bearing, dx, dz) == side
+
+
+@pytest.mark.parametrize(
+    ("bearing", "enemy_degrees", "side"),
+    [
+        (0.0, 10.0, "front"),
+        (360.0, 10.0, "front"),
+        (350.0, 10.0, "front"),
+        (10.0, 350.0, "front"),
+        (350.0, 80.0, "right"),
+        (10.0, 280.0, "left"),
+        (1.0, 180.0, "rear"),
+        (359.0, 180.0, "rear"),
+        (90.0, 0.0, "left"),
+        (90.0, 180.0, "right"),
+    ],
+)
+def test_facing_side_wraps_around_0_and_360(
+    bearing: float, enemy_degrees: float, side: str
+) -> None:
+    dx, dz = _offset(enemy_degrees)
+    assert facing_side(bearing, dx, dz) == side
+
+
+def test_nearest_enemy_shows_the_side_when_bearing_is_known() -> None:
+    state = BattleState(
+        tick=1,
+        units=[
+            _unit(2, 1, 0, 0, bearing=0.0),
+            _unit(1, 1, 85, 0),
+        ],
+    )
+    assert "near a1.1.1 85m E (on right)" in build_report(state)
+
+
+def test_missing_bearing_leaves_the_facing_tag_off() -> None:
+    state = BattleState(
+        tick=1,
+        units=[
+            _unit(2, 1, 0, 0),
+            _unit(1, 1, 85, 0),
+        ],
+    )
+    report = build_report(state)
+    assert "near a1.1.1 85m E" in report
+    assert "(on " not in report
+    assert _flag(report, "flanked") == "flanked: none"
+
+
+def test_flanked_lists_units_shot_from_the_side_or_rear() -> None:
+    state = BattleState(
+        tick=1,
+        units=[
+            _unit(2, 6, 0, 0, bearing=0.0),
+            _unit(2, 9, 40, 0, bearing=0.0),
+            _unit(1, 4, -85, 0),
+            _unit(1, 12, 40, -120),
+        ],
+    )
+    report = build_report(state)
+    assert _flag(report, "flanked") == (
+        "flanked: a2.1.6 left by a1.1.4 85m; a2.1.9 rear by a1.1.12 120m"
+    )
+    assert report.index("cav300:") < report.index("flanked:")
+    assert report.index("flanked:") < report.index("below50:")
+
+
+def test_flanked_ignores_a_front_shot_and_a_far_flank() -> None:
+    front = BattleState(
+        tick=1,
+        units=[
+            _unit(2, 1, 0, 0, bearing=0.0),
+            _unit(1, 1, 0, 85),
+        ],
+    )
+    far = BattleState(
+        tick=1,
+        units=[
+            _unit(2, 1, 0, 0, bearing=0.0),
+            _unit(1, 1, 151, 0),
+        ],
+    )
+    assert "near a1.1.1 85m N (on front)" in build_report(front)
+    assert _flag(build_report(front), "flanked") == "flanked: none"
+    assert _flag(build_report(far), "flanked") == "flanked: none"
+
+
+def test_flanked_only_when_the_nearest_enemy_is_on_a_side_or_rear() -> None:
+    state = BattleState(
+        tick=1,
+        units=[
+            _unit(2, 1, 0, 0, bearing=0.0),
+            _unit(1, 1, 0, 50),
+            _unit(1, 2, 80, 0),
+        ],
+    )
+    report = build_report(state)
+    assert "near a1.1.1 50m N (on front)" in report
+    assert _flag(report, "flanked") == "flanked: none"
+
+
+def test_near_and_flanked_skip_routing_enemies() -> None:
+    side_only = BattleState(
+        tick=1,
+        units=[
+            _unit(2, 1, 0, 0, bearing=0.0),
+            _unit(1, 1, 40, 0, routing=True),
+            _unit(1, 2, 0, 90),
+        ],
+    )
+    report = build_report(side_only)
+    assert "near a1.1.2 90m N (on front)" in report
+    assert "near a1.1.1" not in report
+    assert _flag(report, "flanked") == "flanked: none"
+
+    standing_flank = BattleState(
+        tick=1,
+        units=[
+            _unit(2, 1, 0, 0, bearing=0.0),
+            _unit(1, 1, 40, 0, routing=True),
+            _unit(1, 2, 85, 0),
+        ],
+    )
+    report = build_report(standing_flank)
+    assert "near a1.1.2 85m E (on right)" in report
+    assert _flag(report, "flanked") == "flanked: a2.1.1 right by a1.1.2 85m"
+
+    only_routing = BattleState(
+        tick=1,
+        units=[
+            _unit(2, 1, 0, 0, bearing=0.0),
+            _unit(1, 1, 40, 0, routing=True),
+        ],
+    )
+    report = build_report(only_routing)
+    assert "near none" in report
+    assert _flag(report, "flanked") == "flanked: none"
+
+
+def test_flanked_lists_closest_first_and_caps_at_eight() -> None:
+    units: list[Unit] = []
+    for index in range(1, 10):
+        units.append(_unit(2, index, index * 400, 0, bearing=0.0))
+        units.append(_unit(1, index, index * 400 + 40 + index, 0))
+    report = build_report(BattleState(tick=1, units=units))
+    line = _flag(report, "flanked")
+    assert line.startswith("flanked: a2.1.1 right by a1.1.1 41m;")
+    assert "a2.1.8 right by a1.1.8 48m" in line
+    assert "a2.1.9" not in line
+    assert line.endswith("; +1 more")
+    assert line.count(" by ") == 8
+
+    closer_later = BattleState(
+        tick=1,
+        units=[
+            _unit(2, 1, 0, 0, bearing=0.0),
+            _unit(2, 2, 200, 0, bearing=0.0),
+            _unit(1, 1, 120, 0),
+            _unit(1, 2, 250, 0),
+        ],
+    )
+    assert _flag(build_report(closer_later), "flanked") == (
+        "flanked: a2.1.2 right by a1.1.2 50m; a2.1.1 right by a1.1.1 120m"
+    )
+
+
+def test_replay_fixture_builds_a_report() -> None:
+    path = FIXTURES / "replay" / "commander_full" / "state_tick00150.txt"
+    report = build_report(parse_state(path.read_bytes().decode("ascii")))
+    assert report.startswith("tick 150\n")
+    assert "flanked:" in report
+    assert "(on " in report

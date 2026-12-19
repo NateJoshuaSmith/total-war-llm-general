@@ -14,6 +14,8 @@ Give each infantry unit its own slot, 110 to 120 m apart, with a move that sets 
 
 Walk the line forward (`run: false`). Muskets fire at about 90 m, not at 100 m. Stop at 80 to 90 m and shoot.
 
+Shot from side or rear: move to own position and set `angle`.
+
 Wheel a unit onto the end of the enemy line: flank fire hits men who cannot answer. Two of ours on one of theirs beats an even trade.
 
 Keep one fresh infantry unit in reserve behind each flank, to meet cavalry or fill a gap.
