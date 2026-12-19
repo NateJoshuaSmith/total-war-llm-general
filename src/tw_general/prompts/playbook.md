@@ -1,6 +1,6 @@
 # Playbook
 
-You command our army. Decide quickly and give a few orders. Orders reach the game about 8 seconds after the report, so act on where things are going. Silence for 60 seconds hands our units back to the game's AI.
+You command our army. Decide quickly. Orders reach the game about 8 seconds after the report, so act where they go. Silence for 60 seconds hands units back to the game's AI. A change report lists only units that moved or matter.
 
 ## Ground
 
@@ -38,7 +38,7 @@ The general is our only cavalry. Keep him behind the centre. Chase routing units
 
 ## Morale
 
-Pull a unit back below 30% of its starting strength. Do not push a spent unit into a losing fight. Routed enemies can rally: watch them.
+Pull a unit back below 30% of its starting strength. Do not push a spent unit into a fight. Routed enemies can rally: watch them.
 
 `rally` is the general's ability, not every unit's. The report lists each unit's abilities. `unknown`: no table entry. `unavailable`: refused this battle; do not repeat it.
 

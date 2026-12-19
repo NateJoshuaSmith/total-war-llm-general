@@ -12,6 +12,9 @@ WEAK_BELOW_PERCENT = 50
 FRONT_WITHIN_DEGREES = 45.0
 REAR_BEYOND_DEGREES = 135.0
 FLANKED_LIMIT = 8
+CHANGE_MOVE_M = 10.0
+CHANGE_MEN_FRACTION = 0.05
+FULL_REPORT_EVERY = 5
 
 _COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 # atan2 can fall a hair short of an exact boundary (202.5 came back as 202.49999999999997).
@@ -82,6 +85,82 @@ def build_report(
     if include_enemies:
         lines.append(_header(_enemy_title(enemies), enemies, enemies_alive))
         lines.extend(_listed_enemy_line(unit) for unit in _listed(enemies))
+    lines.append("within150: " + _ids(_within(ours_alive, enemies_alive, WITHIN_METERS)))
+    lines.append("cav300: " + _ids(_cavalry_threats(ours_alive, enemies_alive)))
+    lines.append("flanked: " + _flanked(ours_alive, enemies_alive))
+    lines.append("below50: " + _ids(_weak(ours_alive)))
+    if wanted is None:
+        reflexes = state.reflexes
+    else:
+        reflexes = [reflex for reflex in state.reflexes if reflex.unit in wanted]
+    lines.extend(_reflex_line(reflex) for reflex in reflexes)
+    return "\n".join(lines) + "\n"
+
+
+def label_report(report: str, kind: str) -> str:
+    """Put ``report: full`` or ``report: changes since request N`` under the tick line."""
+    first, sep, rest = report.partition("\n")
+    if not sep:
+        return f"{first}\n{kind}\n"
+    return f"{first}\n{kind}\n{rest}"
+
+
+def build_change_report(
+    state: BattleState,
+    previous: BattleState,
+    our_alliance: int = 2,
+    abilities: AbilityBook | None = None,
+    *,
+    only_units: Collection[int] | None = None,
+    include_enemies: bool = True,
+    squared: Collection[int] | None = None,
+    previous_squared: Collection[int] | None = None,
+) -> str:
+    """Unit lines only for units that moved, lost men, changed state, or matter now.
+
+    The rest collapse to ``unchanged: ...`` (ours) and ``enemy unchanged: N units``.
+    Summary lines stay the same as the full report.
+    """
+    ours = [unit for unit in state.units if unit.alliance == our_alliance]
+    enemies = [unit for unit in state.units if unit.alliance != our_alliance]
+    wanted = None if only_units is None else set(only_units)
+    if wanted is not None:
+        ours = [unit for unit in ours if unit.army == 1 and unit.index in wanted]
+    ours_alive = [unit for unit in ours if _fighting(unit)]
+    enemies_alive = [unit for unit in enemies if _fighting(unit)]
+    before = {_unit_key(unit): unit for unit in previous.units}
+    now_square = set() if squared is None else set(squared)
+    was_square = set() if previous_squared is None else set(previous_squared)
+    matter = _matter_ids(ours_alive, enemies_alive)
+
+    lines = [_tick_line(state)]
+    lines.append(_header(_ours_title(our_alliance), ours, ours_alive))
+    our_lines, our_unchanged = _changed_lines(
+        _listed(ours),
+        before,
+        matter,
+        now_square,
+        was_square,
+        lambda unit: _listed_our_line(unit, enemies_alive, abilities),
+        ours=True,
+        our_alliance=our_alliance,
+    )
+    lines.extend(our_lines)
+    lines.append("unchanged: " + (", ".join(our_unchanged) if our_unchanged else "none"))
+    if include_enemies:
+        lines.append(_header(_enemy_title(enemies), enemies, enemies_alive))
+        enemy_lines, enemy_unchanged = _changed_lines(
+            _listed(enemies),
+            before,
+            matter,
+            now_square,
+            was_square,
+            _listed_enemy_line,
+            ours=False,
+            our_alliance=our_alliance,
+        )
+        lines.extend(enemy_lines)
+        lines.append(f"enemy unchanged: {len(enemy_unchanged)} units")
     lines.append("within150: " + _ids(_within(ours_alive, enemies_alive, WITHIN_METERS)))
     lines.append("cav300: " + _ids(_cavalry_threats(ours_alive, enemies_alive)))
     lines.append("flanked: " + _flanked(ours_alive, enemies_alive))
@@ -403,3 +482,90 @@ def _weak(units: list[Unit]) -> list[Unit]:
         if percent is not None and percent < WEAK_BELOW_PERCENT:
             weak.append(unit)
     return weak
+
+
+def _unit_key(unit: Unit) -> tuple[int, int, int]:
+    return (unit.alliance, unit.army, unit.index)
+
+
+def _matter_ids(ours: list[Unit], enemies: list[Unit]) -> set[str]:
+    ids = {_unit_id(unit) for unit in _within(ours, enemies, WITHIN_METERS)}
+    ids.update(_unit_id(unit) for unit in _cavalry_threats(ours, enemies))
+    ids.update(_unit_id(unit) for unit in _weak(ours))
+    for unit in ours:
+        if _flank_threat(unit, enemies) is not None:
+            ids.add(_unit_id(unit))
+    return ids
+
+
+def _changed_lines(
+    units: list[Unit],
+    before: dict[tuple[int, int, int], Unit],
+    matter: set[str],
+    squared: set[int],
+    previous_squared: set[int],
+    line_of: Callable[[Unit], str],
+    *,
+    ours: bool,
+    our_alliance: int,
+) -> tuple[list[str], list[str]]:
+    shown: list[str] = []
+    unchanged: list[str] = []
+    for unit in units:
+        if _unit_changed(
+            unit,
+            before.get(_unit_key(unit)),
+            matter,
+            squared,
+            previous_squared,
+            ours=ours,
+            our_alliance=our_alliance,
+        ):
+            shown.append(line_of(unit))
+        else:
+            unchanged.append(_unit_id(unit))
+    return shown, unchanged
+
+
+def _unit_changed(
+    unit: Unit,
+    previous: Unit | None,
+    matter: set[str],
+    squared: set[int],
+    previous_squared: set[int],
+    *,
+    ours: bool,
+    our_alliance: int,
+) -> bool:
+    if previous is None:
+        return True
+    if ours and unit.army == 1 and _unit_id(unit) in matter:
+        return True
+    if distance(previous.x, previous.z, unit.x, unit.z) >= CHANGE_MOVE_M:
+        return True
+    if _lost_men(previous, unit):
+        return True
+    if _state_key(previous, previous_squared, our_alliance) != _state_key(
+        unit, squared, our_alliance
+    ):
+        return True
+    return False
+
+
+def _lost_men(previous: Unit, unit: Unit) -> bool:
+    if previous.men <= 0:
+        return unit.men < previous.men
+    lost = previous.men - unit.men
+    return lost > 0 and lost / previous.men >= CHANGE_MEN_FRACTION
+
+
+def _state_key(
+    unit: Unit,
+    squared: set[int],
+    our_alliance: int,
+) -> tuple[bool | None, bool | None, bool, bool, bool]:
+    ammo_low = unit.ammo is not None and unit.ammo <= AMMO_LOW_AT
+    in_square = (
+        unit.alliance == our_alliance and unit.army == 1 and unit.index in squared and not unit.gone
+    )
+    return (unit.routing, unit.shattered, ammo_low, unit.gone, in_square)

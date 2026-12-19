@@ -8,7 +8,7 @@ from tw_general.models.battle_state import BattleState, Unit, UnitType
 from tw_general.models.decision import HaltIntent, MoveIntent, ReleaseIntent, ToggleIntent
 from tw_general.models.wing import Wing, WingRoster
 from tw_general.repositories.wing_roster import WingRosterRepository
-from tw_general.services.report import build_report
+from tw_general.services.report import build_report, label_report
 from tw_general.services.unit_abilities import AbilityBook
 from tw_general.services.wing_loops import WingLoops
 from tw_general.services.wing_roster import neighbour_edges
@@ -118,10 +118,13 @@ def test_no_roster_matches_todays_files(tmp_path: Path) -> None:
         "plan",
         "last_result",
     }
-    assert body["report"] == "report"
+    expected = label_report(build_report(state), "report: full")
+    assert body["report"] == expected
     assert body["our_units"] == [1]
     assert [path.name for path in folder.iterdir()] == ["request.json"]
-    assert _lines(tmp_path) == [{"kind": "request", "id": 4, "tick": 4, "report_size": 6}]
+    assert _lines(tmp_path) == [
+        {"kind": "request", "id": 4, "tick": 4, "report_size": len(expected)}
+    ]
 
 
 def test_a_wing_request_has_its_own_units_and_the_edges(
@@ -138,7 +141,10 @@ def test_a_wing_request_has_its_own_units_and_the_edges(
     folder = tmp_path / "commander"
     left = _read(folder / "left" / "request.json")
     owned = {1}
-    detail = build_report(state, abilities=book, only_units=owned, include_enemies=False)
+    detail = label_report(
+        build_report(state, abilities=book, only_units=owned, include_enemies=False),
+        "report: full",
+    )
     assert left["wing"] == "left"
     assert left["intent"] == "Hold the flank"
     assert left["report"] == detail
@@ -157,7 +163,7 @@ def test_a_wing_request_has_its_own_units_and_the_edges(
     assert left["enemy_units"] == [1]
     general = _read(folder / "request.json")
     assert "wing" not in general
-    assert general["report"] == "ignored"
+    assert general["report"] == label_report(build_report(state, abilities=book), "report: full")
     assert general["our_units"] == [1, 2, 3, 4]
     wings = {line["wing"] for line in _lines(tmp_path)}
     assert wings == {"general", "left", "centre", "right", "reserve"}
