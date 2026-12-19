@@ -89,6 +89,8 @@ describe("cavalry square reflex", function()
       add_units = function() calls[#calls + 1] = "add_units" end,
       take_control = function() calls[#calls + 1] = "take_control" end,
       goto_location = function() calls[#calls + 1] = "goto_location" end,
+      halt = function() calls[#calls + 1] = "halt" end,
+      attack_unit = function() calls[#calls + 1] = "attack_unit" end,
       perform_special_ability = function(_, name)
         calls[#calls + 1] = "perform_special_ability"
         seen.ability = name
@@ -318,20 +320,133 @@ describe("cavalry square reflex", function()
       orders_text = "seq=4\nunit=1\nx=10\nz=0\nrun=0\nend\n"
       cavalry.state.x = 300
       tick()
-      assert.are.equal(0, count_text("leaves square"))
+      assert.are.equal(1, count_text("unit 1 leaves square for move"))
+      assert.are.equal(0, count_text("reflex: unit 1 leaves square"))
       cavalry.state.x = 50
       tick()
       tick()
       assert.are.equal(1, count_text("reflex: unit 1 square"))
-      assert.are.equal(1, ability_calls())
+      assert.are.equal(2, ability_calls())
       cavalry.state.x = 400
       tick()
       cavalry.state.x = 80
       tick()
       assert.are.equal(2, count_text("reflex: unit 1 square"))
-      assert.are.equal(2, ability_calls())
+      assert.are.equal(3, ability_calls())
       assert.are.equal(1, seen.created)
       assert.is_truthy(lines_text():find("order seq=4 applied", 1, true))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  local function calls_after(mark)
+    local later = {}
+    for i = mark + 1, #calls do
+      later[#later + 1] = calls[i]
+    end
+    return later
+  end
+
+  it("a reflex square leaves on a move, then the move runs", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      local mark = #calls
+      orders_text = "seq=4\nunit=1\nx=10\nz=0\nrun=0\nend\n"
+      tick()
+      assert.are.same({ "perform_special_ability", "goto_location" }, calls_after(mark))
+      assert.are.equal("square_formation", seen.ability)
+      assert.are.equal(1, count_text("unit 1 leaves square for move"))
+      assert.is_truthy(lines_text():find("order seq=4 applied", 1, true))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("a general square leaves on an attack, then the attack runs", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      orders_text = "seq=1\nunit=1\naction=ability\nname=square_formation\nend\n"
+      tick()
+      assert.are.equal(1, ability_calls())
+      local mark = #calls
+      orders_text = "seq=2\nunit=1\naction=attack\ntarget=1\nrun=1\nend\n"
+      tick()
+      assert.are.same({ "perform_special_ability", "attack_unit" }, calls_after(mark))
+      assert.are.equal("square_formation", seen.ability)
+      assert.are.equal(1, count_text("unit 1 leaves square for attack"))
+      assert.is_truthy(lines_text():find("order seq=2 applied", 1, true))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("a move on a unit that is not in square does not toggle square", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      local mark = #calls
+      orders_text = "seq=1\nunit=1\nx=10\nz=0\nrun=0\nend\n"
+      tick()
+      assert.are.same({ "add_units", "take_control", "goto_location" }, calls_after(mark))
+      assert.are.equal(0, ability_calls())
+      assert.are.equal(0, count_text("leaves square for"))
+      assert.is_truthy(lines_text():find("order seq=1 applied", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("a square_formation order on a unit already in square toggles once", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      orders_text = "seq=1\nunit=1\naction=ability\nname=square_formation\nend\n"
+      tick()
+      assert.are.equal(1, ability_calls())
+      local mark = #calls
+      orders_text = "seq=2\nunit=1\naction=ability\nname=square_formation\nend\n"
+      tick()
+      assert.are.same({ "perform_special_ability" }, calls_after(mark))
+      assert.are.equal(2, ability_calls())
+      assert.are.equal(0, count_text("leaves square for"))
+      assert.is_truthy(lines_text():find("order seq=2 applied", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("after a move leaves square, the reflex does not square again during cooldown", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, count_text("reflex: unit 1 square"))
+      orders_text = "seq=4\nunit=1\nx=10\nz=0\nrun=0\nend\n"
+      cavalry.state.x = 80
+      tick()
+      assert.are.equal(1, count_text("unit 1 leaves square for move"))
+      assert.are.equal(1, count_text("reflex: unit 1 square"))
+      assert.are.equal(2, ability_calls())
+      cavalry.state.x = 60
+      tick()
+      cavalry.state.x = 40
+      tick()
+      assert.are.equal(1, count_text("reflex: unit 1 square"))
+      assert.are.equal(2, ability_calls())
+      cavalry.state.x = 20
+      tick()
+      assert.are.equal(2, count_text("reflex: unit 1 square"))
+      assert.are.equal(3, ability_calls())
       assert.is_nil(lines_text():find("tick ERR", 1, true))
     end)
     restore()
@@ -379,10 +494,12 @@ describe("cavalry square reflex", function()
         orders_text = sample
         cavalry.state.x = 300
         tick()
+        assert.are.equal(2, ability_calls())
         assert.are.equal(0, count_text("reflex: unit 1 square"))
         cavalry.state.x = 70
         tick()
         assert.are.equal(1, count_text("reflex: unit 1 square"))
+        assert.are.equal(3, ability_calls())
         assert.are.equal(1, seen.created)
         assert.is_nil(lines_text():find("tick ERR", 1, true))
       end

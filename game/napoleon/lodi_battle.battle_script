@@ -1131,11 +1131,13 @@ local function apply_one(order)
   end
 
   -- The general's own square is his until he orders square again (that toggle
-  -- takes them out) or sends a move, attack or halt. Those three are taken to
-  -- leave square. The same three, while we put them in square, stop our tracking
-  -- until the cooldown. The order is still applied either way.
+  -- takes them out) or sends a move, attack or halt. Those three first toggle
+  -- the unit out of square, then the order runs in the same tick. The same
+  -- three, while we put them in square, stop our tracking until the cooldown.
   local movement = order.action == "move" or order.action == "attack"
     or order.action == "halt"
+  local leave_for_order = movement
+    and (in_reflex_square[order.unit] or general_square[order.unit])
   if order.action == "ability" and order.name == "square_formation" then
     if general_square[order.unit] then
       general_square[order.unit] = nil
@@ -1173,6 +1175,12 @@ local function apply_one(order)
       if order.action ~= "camera" then
         controller = command_unit(order.unit, unit)
       end
+    end
+    -- square_formation is a toggle. A unit in square ignores goto_location, so
+    -- leave square first, then give the move, attack or halt.
+    if leave_for_order then
+      controller:perform_special_ability("square_formation")
+      log("unit " .. order.unit .. " leaves square for " .. order.action)
     end
     return order_handlers[order.action](order, unit, controller)
   end)
