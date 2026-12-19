@@ -15,7 +15,8 @@ from tw_general.repositories.commander_files import (
     CommanderFiles,
 )
 from tw_general.repositories.playbook import PlaybookRepository
-from tw_general.services.commander_menu import action_tags, menu_text
+from tw_general.repositories.wing_roster import WingRosterRepository
+from tw_general.services.commander_menu import action_tags, command_actions, menu_text
 
 EXIT_OK = 0
 EXIT_BAD_DECISION = 2
@@ -40,6 +41,7 @@ class CommanderTool:
         now: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
         poll_s: float = POLL_S,
+        wing: str | None = None,
     ) -> None:
         self._files = files
         self._playbook = playbook
@@ -47,6 +49,7 @@ class CommanderTool:
         self._now = now
         self._sleep = sleep
         self._poll_s = poll_s
+        self._wing = wing
 
     def wait(self, timeout: float) -> tuple[int, str]:
         """Block until a newer request is on disk. Polls; it does not spin."""
@@ -87,15 +90,12 @@ class CommanderTool:
         if problems or decision is None:
             body = "\n".join(problems) if problems else "decision: could not be read"
             return EXIT_BAD_DECISION, body + "\n"
-        self._files.write_json(
-            DECISION_FILE,
-            decision.model_dump(mode="json", exclude_none=True),
-        )
-        count = len(decision.orders)
+        self._files.write_json(DECISION_FILE, decision.file_payload())
+        count = decision.order_count()
         return EXIT_OK, f"sent: {count} orders for request {decision.request_id}\n"
 
     def menu(self) -> str:
-        return menu_text()
+        return menu_text(for_general=self._wing is None)
 
     def playbook(self) -> str:
         return self._playbook.text()
@@ -104,7 +104,31 @@ class CommanderTool:
         lines = [self._request_line(), self._decision_line()]
         if self._files.exists(DECISION_FILE):
             lines.append("decision.json is waiting")
+        if self._wing is None:
+            lines.extend(self._wing_lines())
         return "\n".join(lines) + "\n"
+
+    def _wing_lines(self) -> list[str]:
+        """Each wing's units, intent, and seconds since its last decision."""
+        roster_path = self._files.path("roster.json")
+        try:
+            roster = WingRosterRepository(roster_path).load()
+        except (OSError, ValidationError, ValueError):
+            if roster_path.is_file():
+                return ["wings: roster could not be read"]
+            return []
+        if not roster.wings:
+            return []
+        root = roster_path.parent
+        now = self._now()
+        lines: list[str] = []
+        for wing in roster.wings:
+            units = ", ".join(str(unit) for unit in wing.units) if wing.units else "none"
+            intent = wing.intent if wing.intent else "(none)"
+            age = CommanderFiles(root / wing.name).age_s(RESULT_FILE, now)
+            when = "none" if age is None else f"{age}s ago"
+            lines.append(f"wing {wing.name}: units {units}; intent: {intent}; last decision {when}")
+        return lines
 
     def _newer_request(self) -> tuple[int, dict[str, object]] | None:
         try:
@@ -189,7 +213,8 @@ def _camera_problems(payload: dict[str, object], decision: CommanderDecision | N
 def _format_error(loc: tuple[object, ...], message: str) -> str:
     message = _clean_message(message)
     if loc and loc[0] == "orders" and len(loc) >= 2 and isinstance(loc[1], int):
-        rest = [str(part) for part in loc[2:] if str(part) not in action_tags()]
+        known = action_tags() | command_actions()
+        rest = [str(part) for part in loc[2:] if str(part) not in known]
         head = f"order {loc[1] + 1}"
         if rest:
             return f"{head} {'.'.join(rest)}: {message}"
@@ -216,21 +241,63 @@ def _format_request(payload: dict[str, object]) -> str:
     plan_line = plan if isinstance(plan, str) and plan else "(none)"
     report = payload.get("report")
     report_text = report.rstrip("\n") if isinstance(report, str) else ""
-    lines = [
-        f"request_id: {request_id}",
-        f"tick: {tick}",
-        f"plan: {plan_line}",
-        "report:",
-        report_text,
-        *_last_result_lines(payload.get("last_result")),
-    ]
+    lines = [f"request_id: {request_id}"]
+    wing = payload.get("wing")
+    if isinstance(wing, str) and wing:
+        lines.append(f"wing: {wing}")
+        intent = payload.get("intent")
+        intent_text = intent if isinstance(intent, str) and intent else "(none)"
+        lines.append(f"intent: {intent_text}")
+    lines.extend(
+        [
+            f"tick: {tick}",
+            f"plan: {plan_line}",
+            *_roster_lines(payload.get("roster")),
+            *_summary_lines(payload.get("wing_summaries")),
+            "report:",
+            report_text,
+            *_last_result_lines(payload.get("last_result")),
+        ]
+    )
     return "\n".join(lines) + "\n"
+
+
+def _roster_lines(roster: object) -> list[str]:
+    if not isinstance(roster, list) or not roster:
+        return []
+    lines = ["roster:"]
+    for item in roster:
+        if not isinstance(item, dict):
+            lines.append("  unreadable")
+            continue
+        units = item.get("units")
+        unit_text = "none"
+        if isinstance(units, list) and units:
+            unit_text = ", ".join(str(unit) for unit in units)
+        intent = item.get("intent")
+        intent_text = intent if isinstance(intent, str) and intent else "(none)"
+        lines.append(f"  {item.get('name')}: units {unit_text}; intent: {intent_text}")
+    return lines
+
+
+def _summary_lines(summaries: object) -> list[str]:
+    if not isinstance(summaries, list) or not summaries:
+        return []
+    lines = ["wings:"]
+    for item in summaries:
+        lines.append(f"  {item}" if isinstance(item, str) else "  unreadable")
+    return lines
 
 
 def _last_result_lines(result: object) -> list[str]:
     if not isinstance(result, dict):
         return ["last result: none"]
     lines = [f"last result: request {result.get('request_id')}"]
+    accepted = result.get("accepted")
+    if isinstance(accepted, list):
+        for item in accepted:
+            if isinstance(item, dict) and item.get("action") in command_actions():
+                lines.append(f"accepted: {_order_label(item)}")
     rejected = result.get("rejected")
     if not isinstance(rejected, list) or not rejected:
         lines.append("rejected: none")
@@ -250,6 +317,14 @@ def _order_label(order: object) -> str:
     action = order.get("action")
     if not isinstance(action, str) or not action:
         action = "order"
+    if action == "assign":
+        units = order.get("units")
+        listed = ""
+        if isinstance(units, list):
+            listed = ", ".join(str(unit) for unit in units)
+        return f"assign units {listed} to {order.get('wing')}"
+    if action == "intent":
+        return f"intent {order.get('wing')}"
     unit = order.get("unit")
     if isinstance(unit, int) and not isinstance(unit, bool):
         return f"{action} unit {unit}"

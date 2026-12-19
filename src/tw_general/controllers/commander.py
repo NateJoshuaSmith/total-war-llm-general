@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from tw_general.controllers.bridge import default_commander_dir
+from tw_general.models.wing import WING_NAME_ERROR, is_wing_name
 from tw_general.repositories.commander_files import CommanderFiles
 from tw_general.repositories.playbook import PlaybookRepository, packaged_playbook
 from tw_general.services.commander_tool import CommanderTool
@@ -16,6 +17,11 @@ def _parser() -> argparse.ArgumentParser:
         "--commander-dir",
         default=None,
         help="Folder the bridge writes requests to. Defaults to runs/commander.",
+    )
+    common.add_argument(
+        "--wing",
+        default=None,
+        help="Talk to this wing's folder. Omit to talk to the general.",
     )
     parser = argparse.ArgumentParser(
         description="Command a battle from a live session. Does not call an API.",
@@ -50,9 +56,18 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _tool(folder: str | None) -> CommanderTool:
+def _tool(folder: str | None, wing: str | None) -> CommanderTool:
     path = Path(folder) if folder else default_commander_dir()
-    return CommanderTool(CommanderFiles(path), PlaybookRepository(packaged_playbook()))
+    if wing is not None:
+        if not is_wing_name(wing):
+            print(WING_NAME_ERROR)
+            raise SystemExit(2)
+        path = path / wing
+    return CommanderTool(
+        CommanderFiles(path),
+        PlaybookRepository(packaged_playbook()),
+        wing=wing,
+    )
 
 
 def _decision_text(args: argparse.Namespace) -> str:
@@ -75,7 +90,7 @@ def _decision_text(args: argparse.Namespace) -> str:
 
 def main(argv: list[str] | None = None) -> None:
     args = _parser().parse_args(argv)
-    tool = _tool(args.commander_dir)
+    tool = _tool(args.commander_dir, args.wing)
     if args.command == "wait":
         code, text = tool.wait(args.timeout)
     elif args.command == "send":

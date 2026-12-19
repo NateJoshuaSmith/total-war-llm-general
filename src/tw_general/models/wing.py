@@ -5,6 +5,20 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 # A folder name: one word, not a path. "general" is the owner of units with no wing.
 _WING_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,31}\Z")
 
+WING_NAME_ERROR = (
+    "wing name must be one word (a letter, then letters, digits, _ or -), and not general"
+)
+
+
+def is_wing_name(value: str) -> bool:
+    """A wing folder name. ``general`` is not a wing."""
+    return value != "general" and _WING_NAME.fullmatch(value) is not None
+
+
+def is_owner_name(value: str) -> bool:
+    """A wing name, or ``general`` for units the general keeps."""
+    return value == "general" or is_wing_name(value)
+
 
 class Wing(BaseModel):
     """One wing: the units it owns, and the intent the general gave it."""
@@ -18,11 +32,8 @@ class Wing(BaseModel):
     @field_validator("name")
     @classmethod
     def _safe_name(cls, value: str) -> str:
-        if value == "general" or _WING_NAME.fullmatch(value) is None:
-            raise ValueError(
-                "wing name must be one word (a letter, then letters, digits, _ or -), "
-                "and not general"
-            )
+        if not is_wing_name(value):
+            raise ValueError(WING_NAME_ERROR)
         return value
 
     @field_validator("units")

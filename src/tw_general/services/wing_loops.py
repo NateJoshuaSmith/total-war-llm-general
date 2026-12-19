@@ -69,7 +69,13 @@ class WingLoops:
         names = [wing.name for wing in roster.wings]
         self._note_wings(names)
         self._general.set_log_wing("general" if names else None)
+        self._general.set_wing_plans(
+            {name: self._wings[name].plan for name in names if name in self._wings}
+        )
         general = self._general.decide(state, report)
+        # An assign can open a wing that was not on the roster at the start of the tick.
+        names = [wing.name for wing in self._store.roster().wings]
+        self._note_wings(names)
         if not names:
             return general
         kept = set(names)
