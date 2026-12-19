@@ -291,7 +291,7 @@ A failing turn is logged, `reflex: unit 3 face FAILED: <error>`, and that unit w
 
 If a side's unit count is not a finite number, this reflex skips that tick. The cavalry-square reflex already logs the skip.
 
-`eval/scenarios/face_enemy.json` runs this on test1. It writes `reflex_face_m=0` so Austrian infantry unit 3 can run to about 110 m south of the French grenadiers and face south, away from them. After a halt and a facing check, it writes `reflex_face_m=150`. The unit is standing still, so the reflex should turn it to face the grenadiers. The run checks that its bearing ends within 35° of north, then takes a screenshot.
+`eval/scenarios/face_enemy.json` runs this on test1. It writes `reflex_face_m=0` so Austrian infantry unit 3 can run toward a spot about 110 m south of the French grenadiers. Once the unit has closed 600 m it halts, then a second move to the same spot with angle 180 turns it south, away from the grenadiers. After that facing check and a halt, it writes `reflex_face_m=150`. The unit is standing still, so the reflex should turn it to face the grenadiers. The run checks that its bearing ends within 35° of north, then takes a screenshot.
 
 ## Battles we generate
 

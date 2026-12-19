@@ -19,7 +19,9 @@ from tw_general.models.scenario import (
     FacingCheck,
     MovedCheck,
     OrdersStep,
+    OrderStep,
     PaceCheck,
+    ReflexFaceStep,
     Scenario,
     ScenarioProgress,
     SpeedStep,
@@ -496,6 +498,43 @@ def test_reflex_release_step_can_set_closing_on_the_same_file() -> None:
         Scenario.model_validate(
             {"name": "x", "steps": [{"reflex_release_m": 50, "reflex_closing_m": 51}]}
         )
+
+
+def test_face_enemy_scenario_arrives_then_turns_away_before_the_reflex() -> None:
+    scenario = ScenarioRepository(SCENARIOS).read("face_enemy")
+    assert scenario.battle == "test1"
+    steps = scenario.steps
+    assert isinstance(steps[0], ReflexFaceStep)
+    assert steps[0].reflex_face_m == 0
+    assert isinstance(steps[1], OrderStep)
+    assert isinstance(steps[1].order, MoveIntent)
+    assert steps[1].order.unit == 3
+    assert steps[1].order.z == 250.0
+    closer = next(step for step in steps if isinstance(step, CloserCheck))
+    assert closer.min_m >= 600
+    closer_at = steps.index(closer)
+    halt_at = next(
+        i
+        for i, step in enumerate(steps)
+        if isinstance(step, OrderStep) and isinstance(step.order, HaltIntent)
+    )
+    turn_at = next(
+        i
+        for i, step in enumerate(steps)
+        if isinstance(step, OrderStep)
+        and isinstance(step.order, MoveIntent)
+        and step.order.angle == 180.0
+        and step.order.run is False
+    )
+    face_away = next(
+        i for i, step in enumerate(steps) if isinstance(step, FacingCheck) and step.degrees == 180.0
+    )
+    reflex_on = next(
+        i
+        for i, step in enumerate(steps)
+        if isinstance(step, ReflexFaceStep) and step.reflex_face_m == 150
+    )
+    assert closer_at < halt_at < turn_at < face_away < reflex_on
 
 
 def test_reflex_face_step_sends_the_setting_and_no_orders() -> None:
