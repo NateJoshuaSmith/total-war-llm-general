@@ -69,17 +69,22 @@ class OrderService:
     def _take_seq(self) -> int:
         return max(self._clock(), self._last_seq + 1)
 
-    def send_speed(self, speed: float, plan: str | None = None) -> int:
+    def send_speed(
+        self,
+        speed: float,
+        plan: str | None = None,
+        square_units: Sequence[int] | None = None,
+    ) -> int:
         """A file with seq, speed and end. plan= is included when set."""
         seq = self._take_seq()
-        self._repository.write_speed(seq, speed, plan=plan)
+        self._repository.write_speed(seq, speed, plan=plan, square_units=square_units)
         self._last_seq = seq
         return seq
 
-    def send_plan(self, plan: str) -> int:
+    def send_plan(self, plan: str, square_units: Sequence[int] | None = None) -> int:
         """A file with seq, plan and end, and no orders."""
         seq = self._take_seq()
-        self._repository.write_plan(seq, plan)
+        self._repository.write_plan(seq, plan, square_units=square_units)
         self._last_seq = seq
         return seq
 
@@ -168,24 +173,24 @@ class OrderService:
         self._last_seq = seq
         return order
 
-    def send_reflex_closing(self, metres: float) -> int:
+    def send_reflex_closing(self, metres: float, square_units: Sequence[int] | None = None) -> int:
         """A file with seq, reflex_closing_m and end, and no orders."""
         seq = self._take_seq()
-        self._repository.write_reflex_closing(seq, metres)
+        self._repository.write_reflex_closing(seq, metres, square_units=square_units)
         self._last_seq = seq
         return seq
 
-    def send_reflex_release(self, metres: float) -> int:
+    def send_reflex_release(self, metres: float, square_units: Sequence[int] | None = None) -> int:
         """A file with seq, reflex_release_m and end, and no orders."""
         seq = self._take_seq()
-        self._repository.write_reflex_release(seq, metres)
+        self._repository.write_reflex_release(seq, metres, square_units=square_units)
         self._last_seq = seq
         return seq
 
-    def send_reflex_face(self, metres: float) -> int:
+    def send_reflex_face(self, metres: float, square_units: Sequence[int] | None = None) -> int:
         """A file with seq, reflex_face_m and end, and no orders."""
         seq = self._take_seq()
-        self._repository.write_reflex_face(seq, metres)
+        self._repository.write_reflex_face(seq, metres, square_units=square_units)
         self._last_seq = seq
         return seq
 
@@ -194,12 +199,24 @@ class OrderService:
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
         reflex_face_m: float | None = None,
+        square_units: Sequence[int] | None = None,
     ) -> int:
         """A file with seq and whichever reflex distances are set. No orders."""
         seq = self._take_seq()
         self._repository.write_reflex_settings(
-            seq, reflex_closing_m, reflex_release_m, reflex_face_m
+            seq,
+            reflex_closing_m,
+            reflex_release_m,
+            reflex_face_m,
+            square_units=square_units,
         )
+        self._last_seq = seq
+        return seq
+
+    def send_square_units(self, units: Sequence[int]) -> int:
+        """A file with seq, square_units and end, and no orders."""
+        seq = self._take_seq()
+        self._repository.write_square_units(seq, units)
         self._last_seq = seq
         return seq
 
@@ -211,6 +228,7 @@ class OrderService:
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
         reflex_face_m: float | None = None,
+        square_units: Sequence[int] | None = None,
     ) -> list[Order]:
         """One seq for the whole list. One order keeps today's file; several are o= lines."""
         if not intents:
@@ -225,6 +243,7 @@ class OrderService:
                 reflex_closing_m=reflex_closing_m,
                 reflex_release_m=reflex_release_m,
                 reflex_face_m=reflex_face_m,
+                square_units=square_units,
             )
         else:
             self._repository.write_batch(
@@ -235,6 +254,7 @@ class OrderService:
                 reflex_closing_m=reflex_closing_m,
                 reflex_release_m=reflex_release_m,
                 reflex_face_m=reflex_face_m,
+                square_units=square_units,
             )
         self._last_seq = seq
         return orders

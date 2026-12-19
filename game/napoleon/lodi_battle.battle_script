@@ -17,6 +17,8 @@
 -- and abilities all use that stable number. A unit that has left is written with gone=1.
 -- After orders, infantry forms square on its own when enemy cavalry closes,
 -- and leaves square once that cavalry has gone. reflex_square=0 turns it off.
+-- square_units=3,5,6 lists the units that may form square. Absent tries every
+-- infantry unit. A unit the game refuses once is skipped for the rest of the battle.
 -- reflex_closing_m (0 to 50) is a test setting for how much closing counts.
 -- reflex_release_m (0 to 1000) is a test setting for how far cavalry must be
 -- before a square is left. Absent leaves that distance at 200.
@@ -63,6 +65,8 @@ local square_cooldown_ticks = 3
 -- Hold that order and apply it this many ticks later.
 local square_leave_wait_ticks = 1
 local reflex_enabled = true
+-- Nil means no list yet: every infantry unit may be tried. A table is the allow list.
+local square_allowed = nil
 local in_reflex_square = {}
 local general_square = {}
 -- Move, attack or halt held until the unit has left square.
@@ -139,6 +143,7 @@ function twllm_test_reset()
   square_cooldown_ticks = 3
   square_leave_wait_ticks = 1
   reflex_enabled = true
+  square_allowed = nil
   in_reflex_square = {}
   general_square = {}
   pending_after_square = {}
@@ -425,6 +430,30 @@ local function parse_face_value(raw)
   return n, nil
 end
 
+-- Absent leaves the allow list as it is. Empty means nobody may form square.
+-- Values are stable unit ids, comma-separated, no spaces.
+local function parse_square_units(raw)
+  if raw == nil then return nil, nil end
+  local text = trim(raw)
+  if text == "" then return {}, nil end
+  if text:sub(1, 1) == "," or text:sub(-1) == "," or text:find(",,", 1, true) then
+    return nil, "bad square_units"
+  end
+  local ids = {}
+  local seen = {}
+  for token in string.gmatch(text, "[^,]+") do
+    if token ~= trim(token) then return nil, "bad square_units" end
+    local n = finite_number(token)
+    if n == nil or n % 1 ~= 0 or n < 1 then return nil, "bad square_units" end
+    if not seen[n] then
+      seen[n] = true
+      ids[#ids + 1] = n
+    end
+  end
+  if #ids == 0 then return nil, "bad square_units" end
+  return ids, nil
+end
+
 local function empty_batch(values, speed, speed_text, plan, reflex_square)
   if values.seq == nil then return nil, "missing seq" end
   local seq = finite_number(values.seq)
@@ -524,6 +553,10 @@ function twllm_parse_orders(text)
   if face_reason ~= nil then return nil, face_reason end
   local face_text = nil
   if values.reflex_face_m ~= nil then face_text = trim(values.reflex_face_m) end
+  local square_units, square_units_reason = parse_square_units(values.square_units)
+  if square_units_reason ~= nil then return nil, square_units_reason end
+  local square_units_text = nil
+  if values.square_units ~= nil then square_units_text = trim(values.square_units) end
 
   local batch, reason
   if #payloads > 0 then
@@ -537,7 +570,7 @@ function twllm_parse_orders(text)
     -- seq and plan, with no orders: log the plan and nothing else.
     batch, reason = plan_only_batch(values, plan, reflex_square)
   elseif not saw_order_key and (reflex_square ~= nil or closing ~= nil or release ~= nil
-      or face ~= nil) then
+      or face ~= nil or square_units ~= nil) then
     -- seq and a reflex setting, with no orders.
     batch, reason = empty_batch(values, nil, nil, nil, reflex_square)
   else
@@ -553,6 +586,8 @@ function twllm_parse_orders(text)
   batch.reflex_release_text = release_text
   batch.reflex_face_m = face
   batch.reflex_face_text = face_text
+  batch.square_units = square_units
+  batch.square_units_text = square_units_text
   return batch
 end
 
@@ -1310,6 +1345,20 @@ local function apply_reflex_face(batch)
   log("reflex face=" .. batch.reflex_face_text)
 end
 
+local function apply_square_units(batch)
+  if batch.square_units == nil then return end
+  square_allowed = {}
+  for _, id in ipairs(batch.square_units) do
+    square_allowed[id] = true
+  end
+  log("reflex square_units=" .. batch.square_units_text)
+end
+
+local function may_form_square(index)
+  if square_allowed == nil then return true end
+  return square_allowed[index] == true
+end
+
 local function apply_order()
   local text = read_orders()
   if text == nil then return end
@@ -1330,6 +1379,7 @@ local function apply_order()
   apply_reflex_closing(batch)
   apply_reflex_release(batch)
   apply_reflex_face(batch)
+  apply_square_units(batch)
   for _, skipped in ipairs(batch.skipped) do
     log("order seq=" .. batch.seq_text .. "/" .. skipped.n
       .. " rejected: " .. tostring(skipped.reason))
@@ -1561,7 +1611,7 @@ local function apply_square_reflex()
       if our_infantry(row) and not hands_off then
         if in_reflex_square[row.index] then
           leave_square(row, enemies)
-        else
+        elseif may_form_square(row.index) then
           local threat = best_threat(row, enemies)
           if threat ~= nil then form_square(row, threat) end
         end

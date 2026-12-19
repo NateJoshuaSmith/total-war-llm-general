@@ -843,6 +843,56 @@ describe("twllm_parse_orders", function()
     assert.are.equal("missing reflex_face_m", assert_rejected(
       "seq=1\nreflex_face_m=\nend\n"))
   end)
+
+  it("leaves square_units nil when the line is absent", function()
+    local batch, reason = twllm_parse_orders(fixture)
+    assert.is_nil(reason)
+    assert.is_nil(batch.square_units)
+  end)
+
+  it("accepts a square_units-only file, including an empty list", function()
+    local batch, reason = twllm_parse_orders("seq=8\nsquare_units=3,4,9\nend\n")
+    assert.is_nil(reason)
+    assert.are.same({ 3, 4, 9 }, batch.square_units)
+    assert.are.equal("3,4,9", batch.square_units_text)
+    assert.are.equal(0, #batch.orders)
+    local empty, empty_reason = twllm_parse_orders("seq=9\nsquare_units=\nend\n")
+    assert.is_nil(empty_reason)
+    assert.are.same({}, empty.square_units)
+    assert.are.equal("", empty.square_units_text)
+  end)
+
+  it("parses square_units next to an order and a batch", function()
+    local single, single_reason = twllm_parse_orders(
+      "seq=9\nsquare_units=3,5\nunit=3\naction=halt\nend\n")
+    assert.is_nil(single_reason)
+    assert.are.same({ 3, 5 }, single.square_units)
+    assert.are.equal(1, #single.orders)
+    local batch, batch_reason = twllm_parse_orders(
+      "seq=4\nsquare_units=6\no=action=halt;unit=1\nend\n")
+    assert.is_nil(batch_reason)
+    assert.are.same({ 6 }, batch.square_units)
+    assert.are.equal(1, #batch.orders)
+  end)
+
+  it("does not treat square_units on an o= line as the setting", function()
+    local batch, reason = twllm_parse_orders(
+      "seq=3\no=action=halt;unit=1;square_units=3\nend\n")
+    assert.is_nil(reason)
+    assert.is_nil(batch.square_units)
+    assert.are.equal(1, #batch.orders)
+  end)
+
+  it("rejects a bad square_units and does not keep the order", function()
+    assert.are.equal("bad square_units", assert_rejected(
+      "seq=1\nsquare_units=3,x\nunit=1\naction=halt\nend\n"))
+    assert.are.equal("bad square_units", assert_rejected(
+      "seq=1\nsquare_units=0\nend\n"))
+    assert.are.equal("bad square_units", assert_rejected(
+      "seq=1\nsquare_units=3,\nend\n"))
+    assert.are.equal("bad square_units", assert_rejected(
+      "seq=1\nsquare_units=3, 4\nend\n"))
+  end)
 end)
 
 describe("order dispatch", function()

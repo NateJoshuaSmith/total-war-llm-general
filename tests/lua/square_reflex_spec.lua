@@ -800,4 +800,82 @@ describe("cavalry square reflex", function()
     restore()
     if not ok then error(err, 0) end
   end)
+
+  it("skips a unit that is not on the square_units list", function()
+    install()
+    local ok, err = pcall(function()
+      local second = live_unit("inf", 10, 0)
+      local army = {
+        units = function() return collection({ infantry, second }) end,
+        create_unit_controller = function()
+          seen.created = (seen.created or 0) + 1
+          return {
+            add_units = function() calls[#calls + 1] = "add_units" end,
+            take_control = function() calls[#calls + 1] = "take_control" end,
+            perform_special_ability = function(_, name)
+              calls[#calls + 1] = "perform_special_ability"
+              seen.ability = name
+              if fault.message then error(fault.message, 0) end
+            end,
+          }
+        end,
+      }
+      _G.battle = {
+        alliances = function()
+          return collection({
+            { armies = function() return collection({
+              { units = function() return collection({ cavalry }) end },
+            }) end },
+            { armies = function() return collection({ army }) end },
+          })
+        end,
+      }
+      tick()
+      orders_text = "seq=1\nsquare_units=1\nend\n"
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(1, count_text("reflex square_units=1"))
+      assert.are.equal(1, count_text("reflex: unit 1 square"))
+      assert.are.equal(0, count_text("reflex: unit 2 square"))
+      assert.is_truthy(state_text:find("reflex=1,square", 1, true))
+      assert.is_nil(state_text:find("reflex=2,square", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("forms square on nobody when square_units is empty", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      orders_text = "seq=1\nsquare_units=\nend\n"
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(0, ability_calls())
+      assert.are.equal(1, count_text("reflex square_units="))
+      assert.are.equal(0, count_text("reflex: unit 1 square"))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("still leaves square when a later list drops that unit", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      orders_text = "seq=1\nsquare_units=\nreflex_release_m=50\nend\n"
+      cavalry.state.x = 300
+      tick()
+      tick()
+      tick()
+      assert.are.equal(2, ability_calls())
+      assert.are.equal(1, count_text("reflex: unit 1 leaves square"))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
 end)
