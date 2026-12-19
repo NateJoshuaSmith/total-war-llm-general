@@ -60,6 +60,10 @@ local charge_closing_m = 15
 local square_release_m = 200
 local square_release_ticks = 2
 local square_cooldown_ticks = 3
+-- Enemy infantry this close: do not form square, and leave if no cavalry is this close.
+local square_infantry_m = 120
+-- Cavalry with fewer living men than this is not a charge.
+local square_min_cav_men = 25
 -- A unit coming out of square ignores a move, attack or halt on the same tick.
 -- Hold that order and apply it this many ticks later.
 local square_leave_wait_ticks = 1
@@ -140,6 +144,8 @@ function twllm_test_reset()
   square_release_m = 200
   square_release_ticks = 2
   square_cooldown_ticks = 3
+  square_infantry_m = 120
+  square_min_cav_men = 25
   square_leave_wait_ticks = 1
   reflex_enabled = true
   in_reflex_square = {}
@@ -1440,8 +1446,21 @@ local function our_infantry(row)
 end
 
 local function charging_cavalry(row)
-  return row.kind == "cav" and row.men ~= nil and row.men > 0
+  return row.kind == "cav" and row.men ~= nil and row.men >= square_min_cav_men
     and row.routing_no and row.x ~= nil
+end
+
+local function living_near(row, enemies, kind, metres)
+  for _, foe in ipairs(enemies) do
+    if foe.kind == kind and foe.men ~= nil and foe.men > 0 then
+      if foe.x == nil then
+        if kind == "cav" then return true end
+      elseif gap(row.x, row.z, foe.x, foe.z) <= metres then
+        return true
+      end
+    end
+  end
+  return false
 end
 
 local function better_threat(candidate, best)
@@ -1452,6 +1471,7 @@ local function better_threat(candidate, best)
 end
 
 local function best_threat(row, enemies)
+  if living_near(row, enemies, "inf", square_infantry_m) then return nil end
   local prev_inf = last_pos[pos_key(our_index(), row.index)]
   if prev_inf == nil then return nil end
   local best = nil
@@ -1517,23 +1537,29 @@ local function release_blocked(row, enemies)
   return false
 end
 
-local function leave_square(row, enemies)
-  if release_blocked(row, enemies) then
-    quiet_ticks[row.index] = 0
-    return
+local function leave_square(row, enemies, infantry_near)
+  if not infantry_near then
+    if release_blocked(row, enemies) then
+      quiet_ticks[row.index] = 0
+      return
+    end
+    local quiet = (quiet_ticks[row.index] or 0) + 1
+    quiet_ticks[row.index] = quiet
+    if quiet < square_release_ticks then return end
   end
-  local quiet = (quiet_ticks[row.index] or 0) + 1
-  quiet_ticks[row.index] = quiet
   if leave_not_before[row.index] ~= nil and tick_count < leave_not_before[row.index] then
     return
   end
-  if quiet < square_release_ticks then return end
   if not toggle_square(row.index, row.unit) then return end
   in_reflex_square[row.index] = nil
   general_square[row.index] = nil
   quiet_ticks[row.index] = 0
   leave_not_before[row.index] = tick_count + square_cooldown_ticks
-  log("reflex: unit " .. row.index .. " leaves square")
+  if infantry_near then
+    log("reflex: unit " .. row.index .. " leaves square (infantry near)")
+  else
+    log("reflex: unit " .. row.index .. " leaves square")
+  end
   reflex_lines[#reflex_lines + 1] = "reflex=" .. row.index .. ",unsquare"
 end
 
@@ -1579,7 +1605,9 @@ local function apply_square_reflex()
       local hands_off = square_failed[row.index] or cooling or waiting
       if our_infantry(row) and not hands_off then
         if in_reflex_square[row.index] or general_square[row.index] then
-          leave_square(row, enemies)
+          local near = living_near(row, enemies, "inf", square_infantry_m)
+            and not living_near(row, enemies, "cav", square_infantry_m)
+          leave_square(row, enemies, near)
         else
           local threat = best_threat(row, enemies)
           if threat ~= nil then form_square(row, threat) end

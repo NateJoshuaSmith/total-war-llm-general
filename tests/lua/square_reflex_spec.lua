@@ -47,6 +47,7 @@ describe("cavalry square reflex", function()
   local saved_vector
   local infantry
   local cavalry
+  local foes
 
   local function collection(items)
     return {
@@ -85,6 +86,7 @@ describe("cavalry square reflex", function()
     fault = { message = nil }
     infantry = live_unit("inf", 0, 0)
     cavalry = live_unit("cav", 200, 0)
+    foes = { cavalry }
     local controller = {
       add_units = function() calls[#calls + 1] = "add_units" end,
       take_control = function() calls[#calls + 1] = "take_control" end,
@@ -108,7 +110,7 @@ describe("cavalry square reflex", function()
     }
     local enemy = { armies = function() return collection({ army }) end }
     local player_army = {
-      units = function() return collection({ cavalry }) end,
+      units = function() return collection(foes) end,
     }
     local player = { armies = function() return collection({ player_army }) end }
     saved_battle = battle
@@ -951,6 +953,105 @@ describe("cavalry square reflex", function()
       assert.are.equal(2, count_text("square FAILED (1 of 5)"))
       assert.are.equal(0, count_text("square FAILED (2 of 5)"))
       assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("does not form square when enemy infantry is at 100 m and cavalry charges", function()
+    install()
+    foes[2] = live_unit("inf", 100, 0)
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(0, ability_calls())
+      assert.are.equal(0, count_text("reflex: unit 1 square"))
+      assert.is_nil(state_text:find("reflex=", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("forms square when enemy infantry is at 150 m and cavalry charges", function()
+    install()
+    foes[2] = live_unit("inf", 150, 0)
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(1, count_text("reflex: unit 1 square"))
+      assert.is_truthy(state_text:find("reflex=1,square", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("does not form square for a 20-man cavalry unit", function()
+    install()
+    cavalry.state.men = 20
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(0, ability_calls())
+      assert.are.equal(0, count_text("reflex: unit 1 square"))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("forms square for a 25-man cavalry unit", function()
+    install()
+    cavalry.state.men = 25
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(1, count_text("reflex: unit 1 square"))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("leaves square when infantry is at 100 m and no cavalry is within 120 m", function()
+    install()
+    local enemy_inf = live_unit("inf", 400, 0)
+    foes[2] = enemy_inf
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      cavalry.state.x = 150
+      enemy_inf.state.x = 100
+      tick()
+      assert.are.equal(2, ability_calls())
+      assert.are.equal(1, count_text("reflex: unit 1 leaves square (infantry near)"))
+      assert.is_truthy(state_text:find("reflex=1,unsquare", 1, true))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("stays in square when cavalry is within 120 m even with infantry near", function()
+    install()
+    local enemy_inf = live_unit("inf", 400, 0)
+    foes[2] = enemy_inf
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      enemy_inf.state.x = 100
+      tick()
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(0, count_text("leaves square"))
+      assert.is_nil(state_text:find("reflex=1,unsquare", 1, true))
     end)
     restore()
     if not ok then error(err, 0) end
