@@ -18,6 +18,8 @@ Shot from side or rear: move to own position and set `angle`.
 
 Wheel a unit onto the end of the enemy line: flank fire hits men who cannot answer. Two of ours on one of theirs beats an even trade.
 
+The two ends of the line are where cavalry hits. Put only units that list `square_formation` among their abilities on the ends. Light infantry and militia cannot form square: put them in the centre, or beside the guns as the guard.
+
 Keep one fresh infantry unit in reserve behind each flank, to meet cavalry or fill a gap. That is the only reserve: every other infantry unit joins the fight. A full-strength unit standing idle while the line is engaged is wasted.
 
 Each decision, give every unit in `idle` a job now: a line slot, a wheel onto the enemy flank, or support for a unit losing men.
