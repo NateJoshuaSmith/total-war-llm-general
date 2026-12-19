@@ -14,7 +14,7 @@ from tw_general.models.decision import (
     ReleaseIntent,
 )
 from tw_general.services.commander_decider import CommanderDecider
-from tw_general.services.order_validator import OrderValidator
+from tw_general.services.order_validator import MAX_ORDERS, OrderValidator
 from tw_general.services.unit_abilities import AbilityBook
 from tw_general.services.wing_roster import HandoverNotes, WingRosterService
 
@@ -76,8 +76,11 @@ class WingLoops:
         for name in list(self._wings):
             if name not in kept:
                 del self._wings[name]
-        wing_decisions = [self._decider_for(name).decide(state, report) for name in names]
-        return _merge(general, wing_decisions)
+        wing_decisions: list[tuple[CommanderDecider, Decision]] = []
+        for name in names:
+            decider = self._decider_for(name)
+            wing_decisions.append((decider, decider.decide(state, report)))
+        return _merge(self._general, general, wing_decisions)
 
     def _note_wings(self, names: list[str]) -> None:
         if names == self._seen_wings:
@@ -112,29 +115,45 @@ class WingLoops:
         )
 
 
-def _merge(general: Decision, wings: list[Decision]) -> Decision:
-    """General's orders first. His order for a unit wins. One movement order each.
+def _merge(
+    general_loop: CommanderDecider,
+    general: Decision,
+    wings: list[tuple[CommanderDecider, Decision]],
+) -> Decision:
+    """General's orders first, then each wing, and stop at 30.
 
-    A camera does not count as taking the unit, so a wing can still move it.
+    His order for a unit wins. A camera does not count as taking the unit, so a wing
+    can still move it. An order that does not fit is rejected on that loop's next
+    result as batch full.
     """
-    claimed = {order.unit for order in general.orders if _claims(order)}
-    moved = {order.unit for order in general.orders if _is_movement(order)}
+    kept = list(general.orders[:MAX_ORDERS])
+    overflow = list(general.orders[MAX_ORDERS:])
+    if overflow:
+        general_loop.note_dropped(overflow)
+    claimed = {order.unit for order in kept if _claims(order)}
+    moved = {order.unit for order in kept if _is_movement(order)}
     extra: list[OrderIntent] = []
-    for decision in wings:
+    for decider, decision in wings:
+        dropped: list[OrderIntent] = []
         for order in decision.orders:
             if _claims(order) and order.unit in claimed:
                 continue
+            if _is_movement(order) and order.unit in moved:
+                continue
+            if len(kept) + len(extra) >= MAX_ORDERS:
+                dropped.append(order)
+                continue
             if _is_movement(order):
-                if order.unit in moved:
-                    continue
                 moved.add(order.unit)
             extra.append(order)
-    if not extra:
+        if dropped:
+            decider.note_dropped(dropped)
+    if not extra and not overflow:
         return general
     note = general.note
-    if not general.orders and not general.plan:
+    if not kept and not general.plan:
         note = f"wings: {len(extra)} orders"
-    return general.model_copy(update={"orders": [*general.orders, *extra], "note": note})
+    return general.model_copy(update={"orders": [*kept, *extra], "note": note})
 
 
 def _claims(order: OrderIntent) -> bool:

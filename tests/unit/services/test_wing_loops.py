@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from tw_general.models.battle_state import BattleState, Unit, UnitType
-from tw_general.models.decision import HaltIntent, MoveIntent, ToggleIntent
+from tw_general.models.decision import HaltIntent, MoveIntent, ReleaseIntent, ToggleIntent
 from tw_general.models.wing import Wing, WingRoster
 from tw_general.repositories.wing_roster import WingRosterRepository
 from tw_general.services.report import build_report
@@ -279,3 +279,85 @@ def test_a_silent_wing_keeps_its_orders_then_returns_them(
     assert caplog.text.count("wing left silent: units keep their orders") == 1
     assert "wing left silent: 2 units handed to the general" in caplog.text
     assert "general silent:" not in caplog.text
+
+
+def test_a_quiet_general_releases_only_the_units_he_still_owns(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    clock = _Clock()
+    loops = _loops(tmp_path, clock=clock)
+    units = [_unit(1, -10), _unit(2, 0), _unit(3, 10)]
+    _save(tmp_path, WingRoster(wings=[Wing(name="left", units=[1, 2], intent="Hold")]))
+    loops.decide(BattleState(tick=1, units=units), "r")
+    clock.now = 1
+    _drop(
+        tmp_path / "commander",
+        1,
+        [_move(1), _move(2), _move(3)],
+        plan="Hold the line",
+    )
+    ordered = loops.decide(BattleState(tick=2, units=units), "r")
+    assert [order.unit for order in ordered.orders] == [1, 2, 3]
+
+    clock.now = 61
+    assert loops.decide(BattleState(tick=3, units=units), "r").orders == []
+    assert "general silent:" not in caplog.text
+
+    clock.now = 121
+    released = loops.decide(BattleState(tick=4, units=units), "r")
+    assert released.orders == [ReleaseIntent(unit=3)]
+    assert "general silent: 1 units handed to the game AI" in caplog.text
+
+    clock.now = 180
+    assert loops.decide(BattleState(tick=5, units=units), "r").orders == []
+
+
+def test_a_full_batch_tells_the_wing_which_orders_were_left_out(tmp_path: Path) -> None:
+    loops = _loops(tmp_path)
+    units = [_unit(index, float(index)) for index in range(1, 21)]
+    _save(
+        tmp_path,
+        WingRoster(
+            wings=[
+                Wing(name="left", units=list(range(1, 11)), intent="Hold"),
+                Wing(name="right", units=list(range(11, 16)), intent="Press"),
+            ]
+        ),
+    )
+    loops.decide(BattleState(tick=1, units=units), "r")
+    commander = tmp_path / "commander"
+    _drop(commander, 1, [_move(unit) for unit in range(16, 21)], plan="Hold")
+    left_orders: list[dict[str, object]] = []
+    for unit in range(1, 11):
+        left_orders.append(_move(unit, x=float(unit)))
+        left_orders.append({"action": "fire_at_will", "unit": unit, "on": True})
+    right_orders = [_move(unit, x=float(unit)) for unit in range(11, 16)]
+    right_orders += [{"action": "fire_at_will", "unit": unit, "on": True} for unit in range(11, 16)]
+    _drop(commander / "left", 1, left_orders)
+    _drop(commander / "right", 1, right_orders)
+
+    merged = loops.decide(BattleState(tick=2, units=units), "r")
+    assert len(merged.orders) == 30
+    assert merged.orders[-5:] == [
+        MoveIntent(unit=unit, x=float(unit), z=0, run=True) for unit in range(11, 16)
+    ]
+    assert not any(isinstance(order, ToggleIntent) and order.unit >= 11 for order in merged.orders)
+
+    loops.decide(BattleState(tick=3, units=units), "r")
+    right = _read(commander / "right" / "result.json")
+    assert right["accepted"] == [
+        {"action": "move", "unit": unit, "x": float(unit), "z": 0.0, "run": True}
+        for unit in range(11, 16)
+    ]
+    assert right["rejected"] == [
+        {
+            "order": {"action": "fire_at_will", "unit": unit, "on": True},
+            "reason": "batch full",
+        }
+        for unit in range(11, 16)
+    ]
+    request = _read(commander / "right" / "request.json")
+    assert request["last_result"] == right
+    left = _read(commander / "left" / "result.json")
+    assert left["rejected"] == []

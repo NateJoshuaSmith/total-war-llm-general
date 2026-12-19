@@ -77,6 +77,7 @@ class CommanderDecider:
         self._report_chars: dict[int, int] = {}
         self._controlled: set[int] = set()
         self._silence_from: float | None = None
+        self._pending_drops: list[tuple[object, list[OrderIntent]]] = []
         self._battle_over = False
 
     def prepare(self) -> None:
@@ -96,7 +97,17 @@ class CommanderDecider:
             return handled
         return self._idle(state)
 
+    def note_dropped(self, orders: Sequence[OrderIntent]) -> None:
+        """Remember orders the merge left out, so the next result can say why."""
+        if not orders:
+            return
+        request_id: object = None
+        if isinstance(self._last_result, dict):
+            request_id = self._last_result.get("request_id")
+        self._pending_drops.append((request_id, list(orders)))
+
     def _write_request(self, state: BattleState, report: str) -> None:
+        self._flush_drops()
         now = self._clock()
         if self._silence_from is None:
             self._silence_from = now
@@ -261,16 +272,23 @@ class CommanderDecider:
         return Decision(note="commander: waiting")
 
     def _silence(self, state: BattleState) -> Decision | None:
-        """Hand controlled units back once, after silence_s with no accepted decision."""
+        """Release the general's own units once, after he has been silent too long.
+
+        With wings on the roster he decides more slowly, so the limit is the hand-back
+        time, and a unit a wing owns is never released here.
+        """
         if self._wing is not None:
             self._wing_silence()
             return None
         if not self._controlled or self._silence_from is None:
             return None
-        if self._clock() - self._silence_from < self._silence_s:
+        if self._clock() - self._silence_from < self._silence_limit():
             return None
-        pending = [ReleaseIntent(unit=unit) for unit in sorted(self._controlled)]
+        pending_units = [unit for unit in sorted(self._controlled) if self._general_owns(unit)]
         self._controlled.clear()
+        if not pending_units:
+            return None
+        pending = [ReleaseIntent(unit=unit) for unit in pending_units]
         checked = self._validator.validate(state, self._our_alliance, pending)
         orders = list(checked.accepted)
         if not orders:
@@ -303,6 +321,42 @@ class CommanderDecider:
         self._controlled.clear()
         self._silence_from = self._clock()
         self._keep_noted = False
+
+    def _silence_limit(self) -> float:
+        """60 s with no wings. With wings, the slower hand-back limit, so 60 s is normal."""
+        if self._roster is not None and self._roster.roster().wings:
+            return self._hand_back_s
+        return self._silence_s
+
+    def _general_owns(self, unit: int) -> bool:
+        if self._roster is None:
+            return True
+        return self._roster.owner(unit) == "general"
+
+    def _flush_drops(self) -> None:
+        """Add orders the merge could not fit to the result this loop shows next."""
+        if not self._pending_drops:
+            return
+        pending = self._pending_drops
+        self._pending_drops = []
+        current = self._last_result if isinstance(self._last_result, dict) else {}
+        accepted = current.get("accepted")
+        kept: list[object] = list(accepted) if isinstance(accepted, list) else []
+        rejected = current.get("rejected")
+        rows: list[object] = list(rejected) if isinstance(rejected, list) else []
+        current_id = current.get("request_id")
+        for request_id, orders in pending:
+            dumped = [_order_json(order) for order in orders]
+            if request_id == current_id:
+                kept = _without(kept, dumped)
+            rows.extend({"order": order, "reason": "batch full"} for order in dumped)
+        result: dict[str, object] = {
+            "request_id": current_id,
+            "accepted": kept,
+            "rejected": rows,
+        }
+        self._files.write_json(RESULT_FILE, result)
+        self._last_result = result
 
     def _remember(self, orders: Sequence[OrderIntent]) -> None:
         for order in orders:
@@ -412,6 +466,18 @@ def _indexes(state: BattleState, *, ours: bool, our_alliance: int) -> list[int]:
 
 def _order_json(order: OrderIntent) -> dict[str, object]:
     return order.model_dump(mode="json", exclude_none=True)
+
+
+def _without(accepted: list[object], dropped: list[dict[str, object]]) -> list[object]:
+    """Drop orders the merge left out of the file, once each."""
+    remaining = list(dropped)
+    kept: list[object] = []
+    for item in accepted:
+        if item in remaining:
+            remaining.remove(item)
+            continue
+        kept.append(item)
+    return kept
 
 
 def _peek_request_id(text: str) -> int | None:
