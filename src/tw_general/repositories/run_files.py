@@ -108,6 +108,7 @@ _FULL_BATTLES_COLUMNS = [
     "Rejected",
     "Silence fallbacks",
     "Bridge errors",
+    "Wings",
 ]
 _FULL_BATTLES_HEADER = (
     "\n## Full battles\n\n"

@@ -21,7 +21,12 @@ from tw_general.repositories.run_files import (
 )
 from tw_general.repositories.state_file import StateFileRepository
 from tw_general.repositories.user_script import UserScriptRepository
-from tw_general.services.battle_result import decision_stats, silence_fallbacks
+from tw_general.services.battle_result import (
+    decision_stats,
+    format_wing_metrics,
+    silence_fallbacks,
+    wing_decision_stats,
+)
 from tw_general.services.run_service import RunService, Timeouts
 from tw_general.services.startup_service import edit_startup_lines
 
@@ -104,8 +109,19 @@ def _full_battle_lines(result: RunResult) -> list[str]:
         f"orders rejected: {rejected}"
         + (f" ({reasons})" if reasons else "")
         + f", bridge tick errors: {result.bridge_errors}",
+        *_wing_summary_lines(result),
         f"phases: {', '.join(result.phases) or '-'}",
     ]
+
+
+def _wing_summary_lines(result: RunResult) -> list[str]:
+    if result.wing_count is None:
+        return []
+    lines = [f"wings: {result.wing_count}"]
+    for name, count in result.wing_decisions.items():
+        p50 = result.wing_decision_seconds_p50.get(name)
+        lines.append(f"wing {name}: {count} decisions, p50 {_dash(p50)} s")
+    return lines
 
 
 def _dash(value: object) -> str:
@@ -123,11 +139,16 @@ def _count(value: float | None) -> str:
 
 
 def _add_commander_stats(result: RunResult, logs: RunLogs) -> None:
-    handled, p50, worst = decision_stats(logs.decision_records())
+    records = logs.decision_records()
+    handled, p50, worst = decision_stats(records)
     result.decisions_handled = handled
     result.decision_seconds_p50 = p50
     result.decision_seconds_max = worst
     result.silence_fallbacks = silence_fallbacks(logs.bridge_lines())
+    wings = wing_decision_stats(records)
+    result.wing_count = len(wings)
+    result.wing_decisions = {name: count for name, count, _p50 in wings}
+    result.wing_decision_seconds_p50 = {name: p50 for name, _count, p50 in wings}
 
 
 def _metrics_row(result: RunResult, battle: str, decider: str) -> list[str]:
@@ -148,7 +169,18 @@ def _metrics_row(result: RunResult, battle: str, decider: str) -> list[str]:
         str(sum(result.rejections.values())),
         _dash(result.silence_fallbacks),
         str(result.bridge_errors),
+        _wings_cell(result),
     ]
+
+
+def _wings_cell(result: RunResult) -> str:
+    if result.wing_count is None:
+        return "-"
+    stats = [
+        (name, result.wing_decisions[name], result.wing_decision_seconds_p50.get(name))
+        for name in result.wing_decisions
+    ]
+    return format_wing_metrics(stats)
 
 
 def _bridge(args: argparse.Namespace, run_dir: Path, game_dir: Path) -> BridgeProcess:

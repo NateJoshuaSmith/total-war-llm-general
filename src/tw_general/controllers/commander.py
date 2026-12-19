@@ -7,7 +7,11 @@ from pathlib import Path
 from tw_general.controllers.bridge import default_commander_dir
 from tw_general.models.wing import WING_NAME_ERROR, is_wing_name
 from tw_general.repositories.commander_files import CommanderFiles
-from tw_general.repositories.playbook import PlaybookRepository, packaged_playbook
+from tw_general.repositories.playbook import (
+    PlaybookRepository,
+    packaged_playbook,
+    packaged_wing_playbook,
+)
 from tw_general.services.commander_tool import CommanderTool
 
 
@@ -63,9 +67,10 @@ def _tool(folder: str | None, wing: str | None) -> CommanderTool:
             print(WING_NAME_ERROR)
             raise SystemExit(2)
         path = path / wing
+    book = packaged_wing_playbook() if wing is not None else packaged_playbook()
     return CommanderTool(
         CommanderFiles(path),
-        PlaybookRepository(packaged_playbook()),
+        PlaybookRepository(book),
         wing=wing,
     )
 

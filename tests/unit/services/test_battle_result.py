@@ -4,8 +4,10 @@ from tw_general.services.battle_over import battle_over, beaten_alliances
 from tw_general.services.battle_result import (
     decision_stats,
     end_phase,
+    format_wing_metrics,
     men_by_side,
     silence_fallbacks,
+    wing_decision_stats,
     winner,
 )
 from tw_general.services.state_parser import parse_state
@@ -68,6 +70,27 @@ def test_decision_stats_counts_decisions_and_seconds() -> None:
 
 def test_decision_stats_with_no_decisions() -> None:
     assert decision_stats([{"kind": "request", "id": 1}]) == (0, None, None)
+
+
+def test_decision_stats_counts_the_general_when_wings_are_logged() -> None:
+    records = [
+        {"kind": "decision", "id": 1, "wing": "general", "seconds": 20.0},
+        {"kind": "decision", "id": 1, "wing": "left", "seconds": 4.0},
+        {"kind": "decision", "id": 2, "wing": "general", "seconds": 30.0},
+        {"kind": "decision", "id": 2, "wing": "left", "seconds": 5.0},
+        {"kind": "decision", "id": 2, "wing": "right", "seconds": 6.0},
+    ]
+    assert decision_stats(records) == (2, 20.0, 30.0)
+    assert wing_decision_stats(records) == [("left", 2, 4.0), ("right", 1, 6.0)]
+    assert format_wing_metrics(wing_decision_stats(records)) == (
+        "2; left 2 p50 4.0; right 1 p50 6.0"
+    )
+
+
+def test_wing_decision_stats_with_no_wings() -> None:
+    records = [{"kind": "decision", "id": 1, "seconds": 12.0}]
+    assert wing_decision_stats(records) == []
+    assert format_wing_metrics([]) == "0"
 
 
 def test_silence_fallbacks_are_counted_from_the_bridge_log() -> None:

@@ -52,3 +52,7 @@ class RunResult(BaseModel):
     report_chars_p50: float | None = None
     report_chars_max: float | None = None
     silence_fallbacks: int | None = None
+    # Wings used in a commander full battle. Empty when the general fought alone.
+    wing_count: int | None = None
+    wing_decisions: dict[str, int] = Field(default_factory=dict)
+    wing_decision_seconds_p50: dict[str, float | None] = Field(default_factory=dict)

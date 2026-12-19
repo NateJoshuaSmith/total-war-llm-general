@@ -161,6 +161,16 @@ def test_menu_playbook_and_status_commands(
     assert code == 0
     assert "+z is north" in text
     assert "30%" in text
+    assert "Commanding wings" in text
+
+    code, text = _run(
+        ["playbook", "--commander-dir", str(tmp_path), "--wing", "left"],
+        capsys,
+    )
+    assert code == 0
+    assert "You command one wing" in text
+    assert "Never send" in text
+    assert "Commanding wings" not in text
 
     code, text = _run(["status", "--commander-dir", str(tmp_path)], capsys)
     assert code == 0

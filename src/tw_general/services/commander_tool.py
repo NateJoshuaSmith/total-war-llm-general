@@ -248,6 +248,7 @@ def _format_request(payload: dict[str, object]) -> str:
         intent = payload.get("intent")
         intent_text = intent if isinstance(intent, str) and intent else "(none)"
         lines.append(f"intent: {intent_text}")
+        lines.extend(_neighbour_lines(payload.get("neighbours")))
     lines.extend(
         [
             f"tick: {tick}",
@@ -256,6 +257,7 @@ def _format_request(payload: dict[str, object]) -> str:
             *_summary_lines(payload.get("wing_summaries")),
             "report:",
             report_text,
+            *_other_summary_lines(payload.get("summary")),
             *_last_result_lines(payload.get("last_result")),
         ]
     )
@@ -278,6 +280,31 @@ def _roster_lines(roster: object) -> list[str]:
         intent_text = intent if isinstance(intent, str) and intent else "(none)"
         lines.append(f"  {item.get('name')}: units {unit_text}; intent: {intent_text}")
     return lines
+
+
+def _neighbour_lines(neighbours: object) -> list[str]:
+    if not isinstance(neighbours, dict):
+        return []
+    if not neighbours:
+        return ["neighbours: none"]
+    lines = ["neighbours:"]
+    for name, edge in neighbours.items():
+        if not isinstance(edge, dict):
+            lines.append(f"  {name}: unreadable")
+            continue
+        lo = edge.get("x_min")
+        hi = edge.get("x_max")
+        lines.append(f"  {name}: x {lo} to {hi}")
+    return lines
+
+
+def _other_summary_lines(summary: object) -> list[str]:
+    if not isinstance(summary, str):
+        return []
+    text = summary.rstrip("\n")
+    if not text:
+        return ["summary: (none)"]
+    return ["summary:", text]
 
 
 def _summary_lines(summaries: object) -> list[str]:
