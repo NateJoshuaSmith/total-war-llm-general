@@ -1,8 +1,9 @@
+import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from tw_general.models.battle_state import BattleState, Unit
+from tw_general.models.battle_state import BattleState, Unit, UnitType
 from tw_general.models.commander import AssignOrder, IntentOrder
 from tw_general.models.decision import (
     AbilityIntent,
@@ -21,6 +22,7 @@ MAX_ORDERS = 30
 MIN_WIDTH_M = 10.0
 MAX_WIDTH_M = 400.0
 DEFAULT_MAX_COORD_M = 1500.0
+GUN_BEHIND_M = 60.0
 
 ReasonKind = Literal[
     "no_such_unit",
@@ -38,6 +40,7 @@ ReasonKind = Literal[
     "second_movement",
     "too_many",
     "no_ability",
+    "gun_forward",
 ]
 
 # One of these per unit per batch. Toggles, abilities and camera are not movement.
@@ -185,7 +188,10 @@ class OrderValidator:
             if target_problem is not None:
                 return target_problem
         if isinstance(intent, MoveIntent):
-            return self._move_problem(intent)
+            problem = self._move_problem(intent)
+            if problem is not None:
+                return problem
+            return _gun_forward_problem(intent, unit, ours, enemies)
         return None
 
     def _move_problem(self, intent: MoveIntent) -> RejectedOrder | None:
@@ -338,3 +344,58 @@ def _num(value: float) -> str:
     if value == whole:
         return str(whole)
     return f"{value:g}"
+
+
+def _living(unit: Unit) -> bool:
+    return unit.men > 0 and not unit.gone
+
+
+def _centroid(units: list[Unit]) -> tuple[float, float]:
+    return (
+        sum(unit.x for unit in units) / len(units),
+        sum(unit.z for unit in units) / len(units),
+    )
+
+
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[mid]
+    return (ordered[mid - 1] + ordered[mid]) / 2.0
+
+
+def _gun_forward_problem(
+    intent: MoveIntent,
+    unit: Unit,
+    ours: dict[int, Unit],
+    enemies: dict[int, Unit],
+) -> RejectedOrder | None:
+    """Keep a gun's move target behind the infantry line."""
+    if unit.type is not UnitType.art:
+        return None
+    infantry = [item for item in ours.values() if item.type is UnitType.inf and _living(item)]
+    living_enemies = [item for item in enemies.values() if _living(item)]
+    if not infantry or not living_enemies:
+        return None
+    ix, iz = _centroid(infantry)
+    ex, ez = _centroid(living_enemies)
+    dx = ex - ix
+    dz = ez - iz
+    span = math.hypot(dx, dz)
+    if span == 0.0:
+        return None
+    ux = dx / span
+    uz = dz / span
+
+    def projected(x: float, z: float) -> float:
+        return (x - ix) * ux + (z - iz) * uz
+
+    line = _median([projected(item.x, item.z) for item in infantry])
+    if projected(intent.x, intent.z) > line - GUN_BEHIND_M:
+        reason = (
+            f"unit {intent.unit} (gun): target is level with or ahead of our infantry; "
+            "keep guns 80 to 100 m behind the line"
+        )
+        return RejectedOrder(intent, reason, "gun_forward")
+    return None

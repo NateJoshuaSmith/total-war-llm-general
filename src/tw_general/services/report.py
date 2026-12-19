@@ -15,6 +15,8 @@ FLANKED_LIMIT = 8
 CHANGE_MOVE_M = 10.0
 CHANGE_MEN_FRACTION = 0.05
 FULL_REPORT_EVERY = 5
+IDLE_AFTER_TICKS = 20
+IDLE_ENEMY_M = 500.0
 
 _COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 # atan2 can fall a hair short of an exact boundary (202.5 came back as 202.49999999999997).
@@ -65,11 +67,13 @@ def build_report(
     *,
     only_units: Collection[int] | None = None,
     include_enemies: bool = True,
+    idle: Collection[str] | None = None,
 ) -> str:
     """The battlefield report. ``only_units`` keeps those of our army-1 indexes.
 
     ``include_enemies`` false leaves out the enemy block. Near, within 150 m and
     cavalry still use the enemy. Defaults match the full report.
+    ``idle`` is the ids of our infantry and guns that have stood unused.
     """
     ours = [unit for unit in state.units if unit.alliance == our_alliance]
     enemies = [unit for unit in state.units if unit.alliance != our_alliance]
@@ -89,6 +93,7 @@ def build_report(
     lines.append("cav300: " + _ids(_cavalry_threats(ours_alive, enemies_alive)))
     lines.append("flanked: " + _flanked(ours_alive, enemies_alive))
     lines.append("below50: " + _ids(_weak(ours_alive)))
+    lines.append("idle: " + _ids(_idle_listed(ours, idle)))
     if wanted is None:
         reflexes = state.reflexes
     else:
@@ -115,11 +120,12 @@ def build_change_report(
     include_enemies: bool = True,
     squared: Collection[int] | None = None,
     previous_squared: Collection[int] | None = None,
+    idle: Collection[str] | None = None,
 ) -> str:
     """Unit lines only for units that moved, lost men, changed state, or matter now.
 
     The rest collapse to ``unchanged: ...`` (ours) and ``enemy unchanged: N units``.
-    Summary lines stay the same as the full report.
+    Summary lines stay the same as the full report. Idle units stay in full detail.
     """
     ours = [unit for unit in state.units if unit.alliance == our_alliance]
     enemies = [unit for unit in state.units if unit.alliance != our_alliance]
@@ -132,6 +138,7 @@ def build_change_report(
     now_square = set() if squared is None else set(squared)
     was_square = set() if previous_squared is None else set(previous_squared)
     matter = _matter_ids(ours_alive, enemies_alive)
+    matter.update(_unit_id(unit) for unit in _idle_listed(ours, idle))
 
     lines = [_tick_line(state)]
     lines.append(_header(_ours_title(our_alliance), ours, ours_alive))
@@ -165,6 +172,7 @@ def build_change_report(
     lines.append("cav300: " + _ids(_cavalry_threats(ours_alive, enemies_alive)))
     lines.append("flanked: " + _flanked(ours_alive, enemies_alive))
     lines.append("below50: " + _ids(_weak(ours_alive)))
+    lines.append("idle: " + _ids(_idle_listed(ours, idle)))
     if wanted is None:
         reflexes = state.reflexes
     else:
@@ -482,6 +490,118 @@ def _weak(units: list[Unit]) -> list[Unit]:
         if percent is not None and percent < WEAK_BELOW_PERCENT:
             weak.append(unit)
     return weak
+
+
+def _idle_listed(ours: list[Unit], idle: Collection[str] | None) -> list[Unit]:
+    if not idle:
+        return []
+    wanted = set(idle)
+    return [unit for unit in _listed(ours) if _unit_id(unit) in wanted]
+
+
+class IdleWatch:
+    """Count quiet game ticks per unit so a standing regiment is named as idle.
+
+    A unit is idle after ``IDLE_AFTER_TICKS`` ticks with no move of
+    ``CHANGE_MOVE_M``, no lost men, no drop in rounds per living man, and no
+    state change, and only while some living enemy is within ``IDLE_ENEMY_M``
+    of any of our living units. Ticks come from ``state.tick``, so a skipped
+    report still counts the time that passed.
+    """
+
+    def __init__(self) -> None:
+        self._quiet: dict[tuple[int, int, int], int] = {}
+        self._seen: dict[tuple[int, int, int], Unit] = {}
+        self._squared: set[int] = set()
+        self._ordered: set[tuple[int, int, int]] = set()
+        self._last_tick: int | None = None
+
+    def clear(self) -> None:
+        self._quiet.clear()
+        self._seen.clear()
+        self._squared = set()
+        self._ordered.clear()
+        self._last_tick = None
+
+    def note_order(self, unit: int, our_alliance: int) -> None:
+        """An accepted order means this unit is no longer waiting unused."""
+        key = (our_alliance, 1, unit)
+        self._quiet[key] = 0
+        self._ordered.add(key)
+
+    def observe(
+        self,
+        state: BattleState,
+        our_alliance: int,
+        squared: Collection[int] | None = None,
+    ) -> frozenset[str]:
+        now_square = set() if squared is None else set(squared)
+        close = _enemy_close(state, our_alliance)
+        idle: list[str] = []
+        seen_now: dict[tuple[int, int, int], Unit] = {}
+        elapsed = 0 if self._last_tick is None else max(state.tick - self._last_tick, 0)
+        for unit in state.units:
+            key = _unit_key(unit)
+            seen_now[key] = unit
+            previous = self._seen.get(key)
+            if not _can_idle(unit, our_alliance):
+                self._quiet[key] = 0
+                continue
+            if key in self._ordered:
+                self._quiet[key] = 0
+            elif previous is None:
+                self._quiet[key] = 1
+            elif _idle_broken(previous, unit, self._squared, now_square):
+                self._quiet[key] = 0
+            else:
+                self._quiet[key] = self._quiet.get(key, 0) + elapsed
+            if close and self._quiet[key] >= IDLE_AFTER_TICKS:
+                idle.append(_unit_id(unit))
+        self._seen = seen_now
+        self._squared = now_square
+        self._ordered.clear()
+        self._last_tick = state.tick
+        return frozenset(idle)
+
+
+def _can_idle(unit: Unit, our_alliance: int) -> bool:
+    if unit.alliance != our_alliance or unit.gone or unit.men <= 0:
+        return False
+    if unit.routing:
+        return False
+    return unit.type is UnitType.inf or unit.type is UnitType.art
+
+
+def _idle_broken(
+    previous: Unit,
+    unit: Unit,
+    previous_squared: set[int],
+    squared: set[int],
+) -> bool:
+    if distance(previous.x, previous.z, unit.x, unit.z) >= CHANGE_MOVE_M:
+        return True
+    if unit.men < previous.men:
+        return True
+    if _ammo_fell(previous, unit):
+        return True
+    return _state_key(previous, previous_squared, previous.alliance) != _state_key(
+        unit, squared, unit.alliance
+    )
+
+
+def _ammo_fell(previous: Unit, unit: Unit) -> bool:
+    """True when rounds per living man dropped, so the unit has been firing."""
+    if previous.ammo is None or unit.ammo is None:
+        return False
+    if previous.men <= 0 or unit.men <= 0:
+        return False
+    return unit.ammo / unit.men < previous.ammo / previous.men
+
+
+def _enemy_close(state: BattleState, our_alliance: int) -> bool:
+    ours = [unit for unit in state.units if unit.alliance == our_alliance and _fighting(unit)]
+    enemies = [unit for unit in state.units if unit.alliance != our_alliance and _fighting(unit)]
+    return any(_any_within(unit, enemies, IDLE_ENEMY_M) for unit in ours)
 
 
 def _unit_key(unit: Unit) -> tuple[int, int, int]:

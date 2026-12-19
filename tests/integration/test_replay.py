@@ -114,7 +114,7 @@ def test_scripted_decider_sends_one_valid_order(folder: Path, tmp_path: Path) ->
 @pytest.mark.parametrize("folder", BATTLES, ids=lambda p: p.name)
 def test_bad_orders_in_a_reply_are_dropped_and_counted(folder: Path, tmp_path: Path) -> None:
     reply = json.dumps(
-        {"orders": [{"unit": 99, "x": 0, "z": 0}, {"unit": 2, "x": 10, "z": -100, "run": False}]}
+        {"orders": [{"unit": 99, "x": 0, "z": 0}, {"unit": 2, "x": 10, "z": -450, "run": False}]}
     )
     service, written = _run(folder, _CannedReplyDecider(reply), tmp_path)
     ticks = len(_Replay(folder).texts)

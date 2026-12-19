@@ -18,3 +18,4 @@ within150: none
 cav300: none
 flanked: none
 below50: none
+idle: none

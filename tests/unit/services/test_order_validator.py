@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from tw_general.models.battle_state import BattleState, Unit
+from tw_general.models.battle_state import BattleState, Unit, UnitType
 from tw_general.models.decision import (
     AbilityIntent,
     AttackIntent,
@@ -340,3 +340,90 @@ def test_orders_past_thirty_are_rejected() -> None:
     assert [item.kind for item in result.rejected] == ["too_many", "too_many"]
     assert result.rejected[0].reason == "more than 30 orders"
     assert result.rejected[1].intent == orders[31]
+
+
+def _placed(
+    alliance: int,
+    index: int,
+    x: float,
+    z: float,
+    kind: UnitType,
+    *,
+    men: int = 100,
+) -> Unit:
+    return Unit(
+        alliance=alliance,
+        army=1,
+        index=index,
+        x=x,
+        z=z,
+        men=men,
+        type=kind,
+    )
+
+
+def _gun_line(*, gun_z: float = -80.0, infantry: bool = True, enemy: bool = True) -> BattleState:
+    units = [_placed(2, 2, 0, gun_z, UnitType.art)]
+    if infantry:
+        units.extend(
+            [
+                _placed(2, 1, -40, 0, UnitType.inf),
+                _placed(2, 3, 40, 0, UnitType.inf),
+            ]
+        )
+    if enemy:
+        units.append(_placed(1, 1, 0, 400, UnitType.inf))
+    return _state(*units)
+
+
+def test_a_gun_move_behind_the_line_is_accepted() -> None:
+    move = MoveIntent(unit=2, x=0, z=-80)
+    result = _check([move], _gun_line())
+    assert result.accepted == (move,)
+    assert result.rejected == ()
+
+
+def test_a_gun_move_level_or_ahead_of_the_line_is_rejected() -> None:
+    state = _gun_line()
+    level = MoveIntent(unit=2, x=0, z=0)
+    ahead = MoveIntent(unit=2, x=0, z=40)
+    for move in (level, ahead):
+        result = _check([move], state)
+        assert result.accepted == ()
+        assert result.rejected[0].kind == "gun_forward"
+        assert result.rejected[0].reason == (
+            "unit 2 (gun): target is level with or ahead of our infantry; "
+            "keep guns 80 to 100 m behind the line"
+        )
+
+
+def test_infantry_moves_are_not_held_behind_the_line() -> None:
+    move = MoveIntent(unit=1, x=0, z=80)
+    result = _check([move], _gun_line())
+    assert result.accepted == (move,)
+
+
+def test_a_gun_already_ahead_can_be_ordered_back() -> None:
+    move = MoveIntent(unit=2, x=0, z=-80)
+    result = _check([move], _gun_line(gun_z=50))
+    assert result.accepted == (move,)
+
+
+def test_gun_forward_is_skipped_without_infantry_or_an_enemy() -> None:
+    move = MoveIntent(unit=2, x=0, z=40)
+    no_infantry = _check([move], _gun_line(infantry=False))
+    no_enemy = _check([move], _gun_line(enemy=False))
+    assert no_infantry.accepted == (move,)
+    assert no_enemy.accepted == (move,)
+
+
+def test_unlimber_and_fire_orders_are_not_gun_forward() -> None:
+    state = _gun_line(gun_z=40)
+    orders = [
+        AbilityIntent(unit=2, name="unlimber"),
+        ToggleIntent(action="fire_at_will", unit=2, on=True),
+        HaltIntent(unit=2),
+    ]
+    result = _check(orders, state)
+    assert result.accepted == tuple(orders)
+    assert result.rejected == ()
