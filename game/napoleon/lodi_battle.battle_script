@@ -59,9 +59,15 @@ local charge_closing_m = 15
 local square_release_m = 200
 local square_release_ticks = 2
 local square_cooldown_ticks = 3
+-- A unit coming out of square ignores a move, attack or halt on the same tick.
+-- Hold that order and apply it this many ticks later.
+local square_leave_wait_ticks = 1
 local reflex_enabled = true
 local in_reflex_square = {}
 local general_square = {}
+-- Move, attack or halt held until the unit has left square.
+local pending_after_square = {}
+local pending_after_square_due = {}
 -- Tick before which a unit whose reflex square was cancelled may form again.
 local reflex_ready_tick = {}
 local square_failed = {}
@@ -131,9 +137,12 @@ function twllm_test_reset()
   square_release_m = 200
   square_release_ticks = 2
   square_cooldown_ticks = 3
+  square_leave_wait_ticks = 1
   reflex_enabled = true
   in_reflex_square = {}
   general_square = {}
+  pending_after_square = {}
+  pending_after_square_due = {}
   reflex_ready_tick = {}
   square_failed = {}
   quiet_ticks = {}
@@ -1099,19 +1108,29 @@ local function command_unit(index, unit)
   return controller
 end
 
+local function clear_pending_after_square(unit)
+  pending_after_square[unit] = nil
+  pending_after_square_due[unit] = nil
+end
+
 -- Range check, take control, handler, then the applied or FAILED line.
 -- Its own pcall, so one order failing does not stop the next.
-local function apply_one(order)
-  log("order seq=" .. order_label(order) .. " read: " .. order.action .. " unit " .. order.unit)
+-- from_pending is a held move, attack or halt running after the unit left square.
+local function apply_one(order, from_pending)
+  if not from_pending then
+    log("order seq=" .. order_label(order) .. " read: " .. order.action .. " unit " .. order.unit)
+  end
 
   local rec, why = roster_record(our_index(), 1, order.unit)
   local units = our_army():units()
   local count = units:count()
   if why == "gone" then
+    clear_pending_after_square(order.unit)
     log("order seq=" .. order_label(order) .. " unit " .. order.unit .. " is gone")
     return
   end
   if rec == nil and order.unit > count then
+    clear_pending_after_square(order.unit)
     log("order seq=" .. order_label(order) .. " unit " .. order.unit
       .. " is out of range (" .. tostring(count) .. " units)")
     return
@@ -1123,6 +1142,10 @@ local function apply_one(order)
   end
 
   local controller = controllers[order.unit]
+  -- Release drops a held order, then gives the unit back.
+  if order.action == "release" then
+    clear_pending_after_square(order.unit)
+  end
   -- Release and camera never take control. Release only gives back a unit we
   -- already command. Camera only looks at one, so it never changes who commands it.
   if order.action == "release" and controller == nil then
@@ -1131,11 +1154,30 @@ local function apply_one(order)
   end
 
   -- The general's own square is his until he orders square again (that toggle
-  -- takes them out) or sends a move, attack or halt. Those three are taken to
-  -- leave square. The same three, while we put them in square, stop our tracking
-  -- until the cooldown. The order is still applied either way.
+  -- takes them out) or sends a move, attack or halt. Those three first toggle
+  -- the unit out of square, then the order waits until a later tick. The same
+  -- three, while we put them in square, stop our tracking until the cooldown.
   local movement = order.action == "move" or order.action == "attack"
     or order.action == "halt"
+  -- A unit still coming out of square ignores a same-tick move. A newer
+  -- move, attack or halt replaces the held one. square_formation drops it.
+  if not from_pending and pending_after_square[order.unit] ~= nil then
+    if movement then
+      pending_after_square[order.unit] = order
+      if order.action == "move" and order.width ~= nil then
+        last_move_width[order.unit] = order.width
+      end
+      face_hold[order.unit] = tick_count
+      last_face_order[order.unit] = order.action
+      released[order.unit] = nil
+      return
+    end
+    if order.action == "ability" and order.name == "square_formation" then
+      clear_pending_after_square(order.unit)
+    end
+  end
+  local leave_for_order = (not from_pending) and movement
+    and (in_reflex_square[order.unit] or general_square[order.unit])
   if order.action == "ability" and order.name == "square_formation" then
     if general_square[order.unit] then
       general_square[order.unit] = nil
@@ -1162,6 +1204,7 @@ local function apply_one(order)
     last_move_width[order.unit] = order.width
   end
 
+  local held = false
   local ok, err = pcall(function()
     local unit = nil
     if order.action ~= "release" then
@@ -1174,13 +1217,46 @@ local function apply_one(order)
         controller = command_unit(order.unit, unit)
       end
     end
+    -- square_formation is a toggle. A unit coming out of square ignores a
+    -- same-tick move, so leave square now and hold the order for a later tick.
+    if leave_for_order then
+      controller:perform_special_ability("square_formation")
+      log("unit " .. order.unit .. " leaves square for " .. order.action)
+      held = true
+      return
+    end
     return order_handlers[order.action](order, unit, controller)
   end)
   if order.action == "release" then
     controllers[order.unit] = nil
     released[order.unit] = true
   end
+  if held and ok then
+    pending_after_square[order.unit] = order
+    pending_after_square_due[order.unit] = tick_count + square_leave_wait_ticks
+    return
+  end
   finish_unless_skipped(order, ok, err)
+end
+
+-- Apply held orders once the wait after leaving square has passed.
+local function apply_pending_after_square()
+  local due_units = {}
+  for unit, due in pairs(pending_after_square_due) do
+    if tick_count >= due then
+      due_units[#due_units + 1] = unit
+    end
+  end
+  for _, unit in ipairs(due_units) do
+    local order = pending_after_square[unit]
+    clear_pending_after_square(unit)
+    if order ~= nil then
+      local ok, err = pcall(apply_one, order, true)
+      if not ok then
+        log("order seq=" .. order_label(order) .. " FAILED: " .. tostring(err))
+      end
+    end
+  end
 end
 
 -- Once per new seq, before the orders. The same text is logged once.
@@ -1729,6 +1805,8 @@ function twllm_tick()
   if not ok_ids then log_tick_error(err_ids) end
   local ok_order, err_order = pcall(apply_order)
   if not ok_order then log_tick_error(err_order) end
+  local ok_pending, err_pending = pcall(apply_pending_after_square)
+  if not ok_pending then log_tick_error(err_pending) end
   local ok_reflex, err_reflex = pcall(apply_square_reflex)
   if not ok_reflex then log_tick_error(err_reflex) end
   local ok_face, err_face = pcall(apply_face_reflex)

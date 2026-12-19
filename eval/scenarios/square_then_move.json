@@ -1,0 +1,18 @@
+{
+  "name": "square_then_move",
+  "battle": "test1",
+  "description": "Infantry unit 3 forms square, waits about 10 s, then walks 60 m. A unit in square ignores a move, so this checks that the later move takes it out of square and then walks. The unit must move at least 30 m within 30 s.",
+  "steps": [
+    {"order": {"action": "ability", "unit": 3, "name": "square_formation"}},
+    {"wait": 10},
+    {"mark": "squared"},
+    {"order": {"action": "move", "unit": 3, "x": -120, "z": -300, "run": false}},
+    {
+      "check": "moved",
+      "unit": "a2.1.3",
+      "since": "squared",
+      "min_m": 20,
+      "within_s": 30
+    }
+  ]
+}
