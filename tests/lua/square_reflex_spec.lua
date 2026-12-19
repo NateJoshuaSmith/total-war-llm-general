@@ -816,7 +816,7 @@ describe("cavalry square reflex", function()
     if not ok then error(err, 0) end
   end)
 
-  it("logs a throwing ability once and keeps writing state", function()
+  it("logs a throwing ability and keeps writing state", function()
     install()
     local ok, err = pcall(function()
       tick()
@@ -824,16 +824,133 @@ describe("cavalry square reflex", function()
       cavalry.state.x = 100
       tick()
       assert.are.equal(1, ability_calls())
-      assert.are.equal(1, count_text("reflex: unit 1 square FAILED:"))
+      assert.are.equal(1, count_text("reflex: unit 1 square FAILED (1 of 5):"))
       assert.is_truthy(lines_text():find("no square", 1, true))
       assert.is_nil(lines_text():find("tick ERR", 1, true))
       assert.are.equal(2, state_writes)
       cavalry.state.x = 70
       tick()
       assert.are.equal(1, ability_calls())
-      assert.are.equal(1, count_text("square FAILED:"))
+      assert.are.equal(1, count_text("square FAILED"))
       assert.is_nil(lines_text():find("tick ERR", 1, true))
       assert.are.equal(3, state_writes)
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("retries a failed form toggle after 3 ticks", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      fault.message = "no square"
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(1, count_text("square FAILED (1 of 5)"))
+      assert.are.equal(0, count_text("reflex: unit 1 square ("))
+      cavalry.state.x = 80
+      tick()
+      cavalry.state.x = 60
+      tick()
+      assert.are.equal(1, ability_calls())
+      fault.message = nil
+      cavalry.state.x = 40
+      tick()
+      assert.are.equal(2, ability_calls())
+      assert.are.equal(1, count_text("reflex: unit 1 square (cav a1.1.1 at 40 m"))
+      assert.is_truthy(state_text:find("reflex=1,square", 1, true))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("retries a failed leave toggle after 3 ticks and stays in square until then", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      cavalry.state.x = 250
+      tick()
+      fault.message = "busy"
+      tick()
+      assert.are.equal(2, ability_calls())
+      assert.are.equal(1, count_text("square FAILED (1 of 5)"))
+      assert.are.equal(0, count_text("leaves square"))
+      assert.is_nil(state_text:find("reflex=1,unsquare", 1, true))
+      tick()
+      tick()
+      assert.are.equal(2, ability_calls())
+      assert.are.equal(0, count_text("leaves square"))
+      fault.message = nil
+      tick()
+      assert.are.equal(3, ability_calls())
+      assert.are.equal(1, count_text("reflex: unit 1 leaves square"))
+      assert.is_truthy(state_text:find("reflex=1,unsquare", 1, true))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("gives up after 5 failures in a row and logs once", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      fault.message = "no square"
+      cavalry.state.x = 100
+      tick()
+      local x = 100
+      for _ = 1, 4 do
+        tick()
+        tick()
+        x = x - 20
+        cavalry.state.x = x
+        tick()
+      end
+      assert.are.equal(5, ability_calls())
+      assert.are.equal(1, count_text("square FAILED (5 of 5)"))
+      assert.are.equal(1, count_text("reflex: unit 1 square gave up"))
+      tick()
+      tick()
+      tick()
+      cavalry.state.x = 10
+      tick()
+      assert.are.equal(5, ability_calls())
+      assert.are.equal(1, count_text("square gave up"))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("a success resets the failure count", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      fault.message = "no square"
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, count_text("square FAILED (1 of 5)"))
+      tick()
+      tick()
+      fault.message = nil
+      cavalry.state.x = 80
+      tick()
+      assert.are.equal(1, count_text("reflex: unit 1 square (cav a1.1.1 at 80 m"))
+      cavalry.state.x = 250
+      tick()
+      tick()
+      assert.are.equal(1, count_text("leaves square"))
+      fault.message = "busy"
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(2, count_text("square FAILED (1 of 5)"))
+      assert.are.equal(0, count_text("square FAILED (2 of 5)"))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
     end)
     restore()
     if not ok then error(err, 0) end
