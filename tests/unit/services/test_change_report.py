@@ -146,7 +146,7 @@ def test_enemy_units_that_did_not_change_collapse_to_a_count() -> None:
 def test_summary_lines_always_appear() -> None:
     previous, current = _pair()
     report = build_change_report(current, previous)
-    for name in ("within150", "cav300", "flanked", "below50", "idle"):
+    for name in ("within150", "cav300", "flanked", "below50", "idle", "guns_threat", "battle"):
         assert any(line.startswith(f"{name}:") for line in report.splitlines())
     full = build_report(current)
     assert "ours a2 men" in report

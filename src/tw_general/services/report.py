@@ -17,6 +17,9 @@ CHANGE_MEN_FRACTION = 0.05
 FULL_REPORT_EVERY = 5
 IDLE_AFTER_TICKS = 20
 IDLE_ENEMY_M = 500.0
+GUNS_THREAT_METERS = 250
+WINNING_ABOVE = 1.15
+LOSING_BELOW = 0.85
 
 _COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 # atan2 can fall a hair short of an exact boundary (202.5 came back as 202.49999999999997).
@@ -68,12 +71,15 @@ def build_report(
     only_units: Collection[int] | None = None,
     include_enemies: bool = True,
     idle: Collection[str] | None = None,
+    battle: str | None = None,
 ) -> str:
     """The battlefield report. ``only_units`` keeps those of our army-1 indexes.
 
     ``include_enemies`` false leaves out the enemy block. Near, within 150 m and
     cavalry still use the enemy. Defaults match the full report.
     ``idle`` is the ids of our infantry and guns that have stood unused.
+    ``battle`` is ``winning``, ``losing`` or ``even``. Left out, the word is
+    taken from this state alone, starting from ``even``.
     """
     ours = [unit for unit in state.units if unit.alliance == our_alliance]
     enemies = [unit for unit in state.units if unit.alliance != our_alliance]
@@ -94,6 +100,8 @@ def build_report(
     lines.append("flanked: " + _flanked(ours_alive, enemies_alive))
     lines.append("below50: " + _ids(_weak(ours_alive)))
     lines.append("idle: " + _ids(_idle_listed(ours, idle)))
+    lines.append("guns_threat: " + _ids(_guns_under_threat(ours_alive, enemies_alive)))
+    lines.append(_battle_line(state, our_alliance, battle))
     if wanted is None:
         reflexes = state.reflexes
     else:
@@ -121,11 +129,13 @@ def build_change_report(
     squared: Collection[int] | None = None,
     previous_squared: Collection[int] | None = None,
     idle: Collection[str] | None = None,
+    battle: str | None = None,
 ) -> str:
     """Unit lines only for units that moved, lost men, changed state, or matter now.
 
     The rest collapse to ``unchanged: ...`` (ours) and ``enemy unchanged: N units``.
     Summary lines stay the same as the full report. Idle units stay in full detail.
+    Guns named on ``guns_threat`` stay in full detail too.
     """
     ours = [unit for unit in state.units if unit.alliance == our_alliance]
     enemies = [unit for unit in state.units if unit.alliance != our_alliance]
@@ -139,6 +149,7 @@ def build_change_report(
     was_square = set() if previous_squared is None else set(previous_squared)
     matter = _matter_ids(ours_alive, enemies_alive)
     matter.update(_unit_id(unit) for unit in _idle_listed(ours, idle))
+    matter.update(_unit_id(unit) for unit in _guns_under_threat(ours_alive, enemies_alive))
 
     lines = [_tick_line(state)]
     lines.append(_header(_ours_title(our_alliance), ours, ours_alive))
@@ -173,6 +184,8 @@ def build_change_report(
     lines.append("flanked: " + _flanked(ours_alive, enemies_alive))
     lines.append("below50: " + _ids(_weak(ours_alive)))
     lines.append("idle: " + _ids(_idle_listed(ours, idle)))
+    lines.append("guns_threat: " + _ids(_guns_under_threat(ours_alive, enemies_alive)))
+    lines.append(_battle_line(state, our_alliance, battle))
     if wanted is None:
         reflexes = state.reflexes
     else:
@@ -483,6 +496,54 @@ def _cavalry_threats(ours: list[Unit], enemies: list[Unit]) -> list[Unit]:
     return _within(infantry, cavalry, CAVALRY_THREAT_METERS)
 
 
+def _guns_under_threat(ours: list[Unit], enemies: list[Unit]) -> list[Unit]:
+    cavalry = [unit for unit in enemies if unit.type is UnitType.cav]
+    guns = [unit for unit in ours if unit.type is UnitType.art]
+    return _within(guns, cavalry, GUNS_THREAT_METERS)
+
+
+def _living_men(state: BattleState, our_alliance: int) -> tuple[int, int]:
+    ours = 0
+    theirs = 0
+    for unit in state.units:
+        if not _fighting(unit):
+            continue
+        if unit.alliance == our_alliance:
+            ours += unit.men
+        else:
+            theirs += unit.men
+    return ours, theirs
+
+
+def _men_ratio(ours: int, theirs: int) -> float:
+    if theirs <= 0:
+        return float("inf") if ours > 0 else 1.0
+    return ours / theirs
+
+
+def _ratio_text(ours: int, theirs: int) -> str:
+    if theirs <= 0:
+        return "inf" if ours > 0 else "1.00"
+    return f"{ours / theirs:.2f}"
+
+
+def _battle_word(previous: str, ours: int, theirs: int) -> str:
+    ratio = _men_ratio(ours, theirs)
+    if ratio > WINNING_ABOVE:
+        return "winning"
+    if ratio < LOSING_BELOW:
+        return "losing"
+    return previous
+
+
+def _battle_line(state: BattleState, our_alliance: int, word: str | None) -> str:
+    ours, theirs = _living_men(state, our_alliance)
+    current = _battle_word("even", ours, theirs) if word is None else word
+    return (
+        f"battle: {current} (ours {ours} men, theirs {theirs}, ratio {_ratio_text(ours, theirs)})"
+    )
+
+
 def _weak(units: list[Unit]) -> list[Unit]:
     weak: list[Unit] = []
     for unit in units:
@@ -562,6 +623,26 @@ class IdleWatch:
         self._ordered.clear()
         self._last_tick = state.tick
         return frozenset(idle)
+
+
+class BattleWatch:
+    """Keep winning, losing or even across reports so the word does not flip.
+
+    The word becomes winning when our living men are more than 1.15 times
+    theirs, and losing when they are less than 0.85 times. Otherwise it keeps
+    the previous word. It starts as even.
+    """
+
+    def __init__(self) -> None:
+        self._word = "even"
+
+    def clear(self) -> None:
+        self._word = "even"
+
+    def observe(self, state: BattleState, our_alliance: int) -> str:
+        ours, theirs = _living_men(state, our_alliance)
+        self._word = _battle_word(self._word, ours, theirs)
+        return self._word
 
 
 def _can_idle(unit: Unit, our_alliance: int) -> bool:

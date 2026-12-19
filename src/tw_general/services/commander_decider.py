@@ -29,6 +29,7 @@ from tw_general.services.battle_over import battle_over
 from tw_general.services.order_validator import OrderValidator
 from tw_general.services.report import (
     FULL_REPORT_EVERY,
+    BattleWatch,
     IdleWatch,
     build_change_report,
     build_report,
@@ -102,6 +103,7 @@ class CommanderDecider:
         self._last_squared: set[int] = set()
         self._force_full = False
         self._idle_watch = IdleWatch()
+        self._battle_watch = BattleWatch()
 
     def prepare(self) -> None:
         """Empty the commander folder. The bridge calls this once, at start."""
@@ -114,6 +116,7 @@ class CommanderDecider:
         self._last_squared = set()
         self._force_full = False
         self._idle_watch.clear()
+        self._battle_watch.clear()
 
     def set_log_wing(self, wing: str | None) -> None:
         """Tag this loop's log lines. None leaves them as they are today."""
@@ -199,6 +202,7 @@ class CommanderDecider:
         only_units = None if self._wing is None else set(owned)
         include_enemies = self._wing is None
         idle = self._idle_watch.observe(state, self._our_alliance, self._squared)
+        battle = self._battle_watch.observe(state, self._our_alliance)
         if full or self._last_state is None or self._last_request_id is None:
             report = build_report(
                 state,
@@ -207,6 +211,7 @@ class CommanderDecider:
                 only_units=only_units,
                 include_enemies=include_enemies,
                 idle=idle,
+                battle=battle,
             )
             kind = "report: full"
         else:
@@ -220,6 +225,7 @@ class CommanderDecider:
                 squared=self._squared,
                 previous_squared=self._last_squared,
                 idle=idle,
+                battle=battle,
             )
             kind = f"report: changes since request {self._last_request_id}"
         self._request_count += 1
