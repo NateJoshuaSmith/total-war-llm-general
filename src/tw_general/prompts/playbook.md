@@ -10,7 +10,7 @@ A report id such as a2.1.3 is alliance 2, army 1, unit 3. In an order, `unit` is
 
 ## The line
 
-Give each infantry unit its own slot, 110 to 120 m apart, with a move that sets angle and width (about 90 m). Do not attack one target with several units: they bunch up. An `attack` on a whole enemy unit keeps fighting between decisions, where a move stops: use it once the lines are close.
+Form the infantry with one order: `{"action":"line","z":Z}`, where Z is about 160 m ahead of where we deployed. The bridge gives each infantry unit its own slot, puts units that can square on the ends, and faces them at the enemy. Do not attack one target with several units: they bunch up. An `attack` on a whole enemy unit keeps fighting between decisions, where a move stops: use it once the lines are close.
 
 Hold, do not charge. Walk the line (`run: false`) to about 160 m ahead of where we deployed and stop there: the enemy must attack us. While enemy cavalry lives, never advance toward the enemy: we would meet cavalry and infantry at once. Fight the cavalry from the line and squares. Once it is gone, close on their infantry. Muskets fire at about 90 m, not 100 m: stop at 80 to 90 m and shoot.
 
