@@ -529,8 +529,9 @@ describe("cavalry square reflex", function()
   it("skips the reflex when the unit count is not a number", function()
     install()
     local ok, err = pcall(function()
-      -- Two reflex counts, then two state-write counts, per tick.
-      count_script({ "nope", "nope", 1, 1, 1, 1, 1, 1 })
+      -- Tick 1: refresh counts fail, then the state write falls back.
+      -- Tick 2: refresh counts succeed; reflex and state use the roster.
+      count_script({ "nope", "nope", 1, 1, 1, 1 })
       tick()
       assert.are.equal(1, count_text("reflex: skipped, unit count unreadable"))
       assert.is_nil(lines_text():find("readable again", 1, true))

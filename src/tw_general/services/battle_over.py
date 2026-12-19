@@ -19,4 +19,4 @@ def beaten_alliances(state: BattleState) -> set[int]:
 
 
 def _finished(unit: Unit) -> bool:
-    return unit.men <= 0 or unit.routing is True or unit.shattered is True
+    return unit.gone or unit.men <= 0 or unit.routing is True or unit.shattered is True

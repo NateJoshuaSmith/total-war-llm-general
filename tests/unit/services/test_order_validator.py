@@ -28,6 +28,7 @@ def _unit(
     men: int = 100,
     routing: bool = False,
     shattered: bool = False,
+    gone: bool = False,
 ) -> Unit:
     return Unit(
         alliance=alliance,
@@ -38,6 +39,7 @@ def _unit(
         men=men,
         routing=routing,
         shattered=shattered,
+        gone=gone,
     )
 
 
@@ -97,6 +99,24 @@ def test_a_living_unit_is_accepted() -> None:
     move = MoveIntent(unit=1, x=1, z=1)
     result = _check([move], _state(_unit(2, 1, men=1)))
     assert result.accepted == (move,)
+
+
+def test_a_gone_unit_is_rejected() -> None:
+    state = _state(_unit(2, 1), _unit(2, 3, men=0, gone=True), _unit(1, 1, men=80))
+    move = MoveIntent(unit=3, x=0, z=0)
+    result = _check([move], state)
+    assert result.accepted == ()
+    assert result.rejected[0].kind == "gone"
+    assert result.rejected[0].reason == "unit 3: gone"
+
+
+def test_attack_on_a_gone_enemy_is_rejected() -> None:
+    state = _state(_unit(2, 1), _unit(1, 2, men=0, gone=True))
+    attack = AttackIntent(unit=1, target=2)
+    result = _check([attack], state)
+    assert result.accepted == ()
+    assert result.rejected[0].kind == "target_gone"
+    assert result.rejected[0].reason == "unit 1: target 2 is gone"
 
 
 def test_a_dead_unit_is_rejected() -> None:

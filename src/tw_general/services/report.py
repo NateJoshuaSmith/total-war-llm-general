@@ -73,15 +73,15 @@ def build_report(
     wanted = None if only_units is None else set(only_units)
     if wanted is not None:
         ours = [unit for unit in ours if unit.army == 1 and unit.index in wanted]
-    ours_alive = [unit for unit in ours if unit.men > 0]
-    enemies_alive = [unit for unit in enemies if unit.men > 0]
+    ours_alive = [unit for unit in ours if _fighting(unit)]
+    enemies_alive = [unit for unit in enemies if _fighting(unit)]
 
     lines = [_tick_line(state)]
     lines.append(_header(_ours_title(our_alliance), ours, ours_alive))
-    lines.extend(_our_unit_line(unit, enemies_alive, abilities) for unit in ours_alive)
+    lines.extend(_listed_our_line(unit, enemies_alive, abilities) for unit in _listed(ours))
     if include_enemies:
         lines.append(_header(_enemy_title(enemies), enemies, enemies_alive))
-        lines.extend(_enemy_unit_line(unit) for unit in enemies_alive)
+        lines.extend(_listed_enemy_line(unit) for unit in _listed(enemies))
     lines.append("within150: " + _ids(_within(ours_alive, enemies_alive, WITHIN_METERS)))
     lines.append("cav300: " + _ids(_cavalry_threats(ours_alive, enemies_alive)))
     lines.append("flanked: " + _flanked(ours_alive, enemies_alive))
@@ -107,7 +107,7 @@ def wing_summary_line(
         for unit in state.units
         if unit.alliance == our_alliance and unit.army == 1 and unit.index in set(units)
     ]
-    alive = [unit for unit in owned if unit.men > 0]
+    alive = [unit for unit in owned if _fighting(unit)]
     strength = _men(owned) if owned else "men 0/0"
     if alive:
         x = sum(unit.x for unit in alive) / len(alive)
@@ -130,7 +130,7 @@ def summarize_others(
     others = [
         unit
         for unit in state.units
-        if unit.men > 0
+        if _fighting(unit)
         and not (unit.alliance == our_alliance and unit.army == 1 and unit.index in skip)
     ]
     others.sort(
@@ -181,13 +181,23 @@ def _enemy_title(enemies: list[Unit]) -> str:
     return "enemy " + " ".join(f"a{alliance}" for alliance in alliances)
 
 
+def _fighting(unit: Unit) -> bool:
+    return unit.men > 0 and not unit.gone
+
+
+def _listed(units: list[Unit]) -> list[Unit]:
+    return [unit for unit in units if unit.gone or unit.men > 0]
+
+
 def _header(title: str, units: list[Unit], alive: list[Unit]) -> str:
     skipped = len(units) - len(alive)
     return f"{title} {_men(units)} units {len(alive)} skipped {skipped}"
 
 
 def _men(units: list[Unit]) -> str:
-    now = sum(unit.men for unit in units)
+    present = [unit for unit in units if not unit.gone]
+    now = sum(unit.men for unit in present)
+    units = present
     known = [unit.initial_men for unit in units if unit.initial_men is not None]
     if len(known) == len(units):
         return f"men {now}/{sum(known)}"
@@ -227,6 +237,8 @@ def _strength(unit: Unit) -> str:
 
 
 def _status(unit: Unit) -> str:
+    if unit.gone:
+        return "gone"
     parts: list[str] = []
     if unit.routing:
         parts.append("routing")
@@ -269,6 +281,26 @@ def _ability_text(unit: Unit, abilities: AbilityBook) -> str:
     if unavailable:
         text += " unavailable: " + ", ".join(unavailable)
     return text
+
+
+def _gone_line(unit: Unit) -> str:
+    return f"{_unit_id(unit)} {_type_name(unit)} gone"
+
+
+def _listed_our_line(
+    unit: Unit,
+    enemies: list[Unit],
+    abilities: AbilityBook | None,
+) -> str:
+    if unit.gone:
+        return _gone_line(unit)
+    return _our_unit_line(unit, enemies, abilities)
+
+
+def _listed_enemy_line(unit: Unit) -> str:
+    if unit.gone:
+        return _gone_line(unit)
+    return _enemy_unit_line(unit)
 
 
 def _enemy_unit_line(unit: Unit) -> str:
