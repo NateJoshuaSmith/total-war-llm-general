@@ -55,6 +55,7 @@ from tw_general.services.report import (
     summarize_others,
     wing_summary_line,
 )
+from tw_general.services.run_near_enemy import run_near_enemy
 from tw_general.services.skirmish_spot import SKIRMISH_SPOT_MARK, skirmish_spot_orders
 from tw_general.services.skirmish_withdraw import WITHDRAW_MARK, withdraw_orders
 from tw_general.services.unit_abilities import AbilityBook
@@ -428,6 +429,14 @@ class CommanderDecider:
         light_accepted, light_rejected = self._light_start(state, accepted, owners)
         accepted.extend(light_accepted)
         rejected.extend(light_rejected)
+        accepted, swapped = _apply_run_near_enemy(state, self._our_alliance, accepted)
+        auto_accepted = _remap(auto_accepted, swapped)
+        line_accepted = _remap(line_accepted, swapped)
+        withdraw_accepted = _remap(withdraw_accepted, swapped)
+        spot_accepted = _remap(spot_accepted, swapped)
+        regroup_accepted = _remap(regroup_accepted, swapped)
+        start_accepted = _remap(start_accepted, swapped)
+        light_accepted = _remap(light_accepted, swapped)
         seconds = self._seconds_since(parsed.request_id)
         self._plan = parsed.plan
         self._silence_from = self._clock()
@@ -1127,6 +1136,20 @@ def _indexes(state: BattleState, *, ours: bool, our_alliance: int) -> list[int]:
         seen.add(unit.index)
         found.append(unit.index)
     return sorted(found)
+
+
+def _apply_run_near_enemy(
+    state: BattleState,
+    our_alliance: int,
+    accepted: list[OrderIntent],
+) -> tuple[list[OrderIntent], dict[int, OrderIntent]]:
+    updated = run_near_enemy(state, our_alliance, accepted)
+    swapped = {id(old): new for old, new in zip(accepted, updated, strict=True)}
+    return updated, swapped
+
+
+def _remap[T](orders: list[T], swapped: dict[int, OrderIntent]) -> list[T]:
+    return [swapped[id(order)] for order in orders]  # type: ignore[misc]
 
 
 def _split_line(

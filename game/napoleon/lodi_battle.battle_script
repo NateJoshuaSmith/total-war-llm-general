@@ -1754,7 +1754,7 @@ local function turn_to_face(row, decision)
   local ok, err = pcall(function()
     local controller = command_unit(row.index, row.unit)
     local position = row.unit:position()
-    controller:goto_location_angle_width(position, decision.angle, decision.width, false)
+    controller:goto_location_angle_width(position, decision.angle, decision.width, true)
   end)
   if not ok then
     face_ready_tick[row.index] = tick_count + face_cooldown_ticks

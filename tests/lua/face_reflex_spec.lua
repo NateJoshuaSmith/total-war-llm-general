@@ -191,7 +191,7 @@ describe("face the enemy reflex", function()
       assert.are.equal(1, face_calls())
       assert.are.equal(0, seen.angle)
       assert.are.equal(90, seen.width)
-      assert.is_false(seen.run)
+      assert.is_true(seen.run)
       assert.are.equal(1, count_text(
         "reflex: unit 1 face 0 (enemy a1.1.1 at 150 m, off 180 deg)"))
       assert.is_truthy(state_text:find("reflex=1,face", 1, true))
