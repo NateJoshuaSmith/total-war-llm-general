@@ -197,6 +197,8 @@ def test_lua_error_line_fails_the_run() -> None:
     result = _service(game, world, clock).run()
     assert not result.passed
     assert "tick ERR" in (result.error or "")
+    assert result.tick_errors == 1
+    assert result.tick_error_first == "tick ERR: something broke"
 
 
 def test_game_already_running_is_refused() -> None:
@@ -354,6 +356,16 @@ def test_a_refusal_does_not_fail_the_probe_through_a_tick_error_or_the_reflex() 
     ).run()
     assert result.passed
     assert result.step == "scenario_passed"
+
+
+def test_a_tick_error_still_fails_a_scenario() -> None:
+    clock = _Clock()
+    progress = ScenarioProgress(name="s")
+    lines = [*_STARTED, "tick ERR: something broke"]
+    result = _scenario_service(lines, progress, BridgeMetrics(), clock).run()
+    assert not result.passed
+    assert "tick ERR" in (result.error or "")
+    assert result.tick_errors == 1
 
 
 def test_a_reflex_failure_still_fails_a_normal_scenario() -> None:
@@ -549,9 +561,43 @@ def test_full_battle_does_not_fail_on_a_failed_order() -> None:
     assert result.winner == "ours"
 
 
-def test_full_battle_still_fails_on_a_lua_tick_error() -> None:
+def _error_ticks(count: int, start: int = 2) -> list[str]:
+    lines: list[str] = []
+    for i in range(count):
+        lines.append(f"tick ERR: boom {i + 1}")
+        lines.append(f"tick {start + i} state written")
+    return lines
+
+
+def test_full_battle_one_tick_error_is_counted_and_the_battle_goes_on() -> None:
     clock = _Clock()
-    lines = [*_STARTED, "tick ERR attempt to index nil"]
+    lines = [*_STARTED, "tick ERR: once", "tick 2 state written"]
+    result = _full_service(lines, _States([_FIGHTING, _THEY_ROUT]), clock).run()
+    assert result.passed
+    assert result.winner == "ours"
+    assert result.tick_errors == 1
+    assert result.tick_error_first == "tick ERR: once"
+
+
+def test_full_battle_five_tick_errors_in_a_row_fail() -> None:
+    clock = _Clock()
+    lines = [*_STARTED, *_error_ticks(5)]
     result = _full_service(lines, _States([_FIGHTING]), clock).run()
     assert not result.passed
-    assert "tick ERR" in (result.error or "")
+    assert result.error == "Lua error: tick ERR: boom 5"
+    assert result.tick_errors == 5
+    assert result.tick_error_first == "tick ERR: boom 1"
+
+
+def test_full_battle_a_clean_tick_resets_the_error_streak() -> None:
+    clock = _Clock()
+    lines = [
+        *_STARTED,
+        *_error_ticks(4),
+        "tick 6 state written",
+        *_error_ticks(4, start=7),
+        "tick 11 state written",
+    ]
+    result = _full_service(lines, _States([_FIGHTING] * 40 + [_THEY_ROUT]), clock).run()
+    assert result.passed
+    assert result.tick_errors == 8
