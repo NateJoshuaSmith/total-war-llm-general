@@ -8,16 +8,17 @@ x and z are metres from the map centre. +z is north. +x is east. Facing is in de
 
 A report id such as a2.1.3 is alliance 2, army 1, unit 3. In an order, `unit` is that last number for our army 1. `target` is the last number of an enemy id.
 
-## The line
+## Each decision: a checklist
 
-Our job is one solid row of infantry that shoots. Four jobs, in order:
+Hold your ground and shoot: one solid row of infantry firing is how we win. Go down this list in order. Each step names a report field. Send orders only for what the step says. If nothing applies, send no orders.
 
-1. Form: send `line` once, `{"action":"line","z":Z}`, Z about 160 m ahead of where we deployed. The bridge slots the row, faces it at the enemy, and leaves units in square alone. Only units that list `square_formation` go on the two ends; militia stay in the centre. Light infantry skirmish ahead in loose order and fall back on their own; send `line` again to put them forward.
-2. Hold your ground and shoot: every infantry unit holds the row and shoots from 80 to 90 m. Never `attack` infantry against infantry. If enemy infantry marches at us, hold and let it close. Walk (`run: false`).
-3. Advance: send one new `line` z about 60 m nearer, so the whole row moves together, never single units. Only when no enemy cavalry lives within 350 m, and the enemy infantry stands still or the lines have been level (men within 10%) for 3 minutes. Guns follow.
-4. Finish: once `battle` reads `winning` and enemy cavalry is dead, send infantry against weak enemy units: at most 35% of starting men, or wavering or routing, and our unit has at least twice its men. Each unit line shows strength as a percent, plus routing or shattered.
-
-Only flank where no enemy unit is in front of one of our wing units: send a spare infantry unit (not the ends) to 85 m from the enemy's end unit, angled in. Otherwise every infantry unit holds the row or fills a gap where a unit has broken. Shot from side or rear: move to own position and set `angle`. Give every unit in `idle` a job now. Fight cavalry from the line and squares.
+1. First decision only: send `line` once, `{"action":"line","z":Z}`, Z about 160 m ahead of where we deployed. The bridge puts the units in a row and faces them at the enemy. Never send it again unless step 5 says so.
+2. `cav300` lists enemy cavalry: do nothing new. The game squares units itself. Do not advance.
+3. Every unit that is not `art` and not the general: `fire_at_will` on. Never `attack` enemy infantry with infantry.
+4. Every infantry unit that is NOT in `within150` and not in square is sitting out the fight. Give each one a `move` to 85 m from the enemy infantry unit on its `near` line, facing it (`angle` towards it). This is how wings flank: a unit with no enemy in front of it goes round to the nearest enemy infantry. Skip light infantry (ability `light_infantry_behaviour`): they skirmish ahead on their own. Keep the two end units in the row.
+5. `battle` reads `winning`, `cav300` is none: advance the whole row once with a new `line` z about 60 m nearer the enemy, then wait 3 minutes. If `battle` is level, advance once after the lines have held 3 minutes. If enemy infantry is marching at us, hold and let it close.
+6. An enemy unit listed routing or under 35%, and one of ours has at least twice its men: `attack` it with that unit. Otherwise never melee.
+7. Units in `idle` need a job from steps 3 to 6. Walk everywhere (`run: false`).
 
 ## Guns
 
