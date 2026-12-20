@@ -20,11 +20,11 @@ Walk (`run: false`). While enemy cavalry lives within 350 m, do not advance. Fig
 
 Shot from side or rear: move to own position and set `angle`.
 
-Flank where there is an opening: if no enemy unit is in front of one of our wing units, send a spare or reserve infantry unit (not the ends) to a point 85 m from the enemy's end unit, angled in. If an enemy is in front of a wing unit, it holds and shoots. The row itself stays solid. Two of ours on one of theirs beats an even trade.
+Flank where there is an opening: if no enemy unit is in front of one of our wing units, send a spare infantry unit (not the ends) to a point 85 m from the enemy's end unit, angled in. If an enemy is in front of a wing unit, it holds and shoots. The row itself stays solid. Two of ours on one of theirs beats an even trade.
 
 The two ends of the line are where cavalry hits. Put only units that list `square_formation` among their abilities on the ends. Light infantry skirmish ahead in loose order and fall back on their own; send `line` again to put them forward. Militia stay in the centre of the row.
 
-Keep one fresh infantry unit in reserve behind each flank, to meet cavalry or fill a gap. That is the only reserve: every other infantry unit holds the line or flanks.
+No infantry sits in reserve: every infantry unit holds the line, flanks, or fills a gap where a unit has broken.
 
 Each decision, give every unit in `idle` a job now: a line slot, a hold at musket range, a wheel onto the enemy flank, or support for a unit losing men.
 
