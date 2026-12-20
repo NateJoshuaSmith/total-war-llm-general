@@ -612,6 +612,11 @@ class CommanderDecider:
             return [], rejected
         self._line_front.remember_line(state, self._our_alliance, line, self._abilities)
         named = {order.unit for order in model_orders if not isinstance(order, LineIntent)}
+        placed = {
+            order.unit
+            for order in model_orders
+            if isinstance(order, (MoveIntent, AttackIntent, HaltIntent, ReleaseIntent))
+        }
         proposed: list[OrderIntent] = [
             move
             for move in line_moves(
@@ -621,7 +626,7 @@ class CommanderDecider:
                 self._abilities,
                 squared=self._squared,
             )
-            if move.unit not in named
+            if move.unit not in placed
         ]
         proposed.extend(skirmish_on_orders(state, self._our_alliance, self._abilities, skip=named))
         if not proposed:

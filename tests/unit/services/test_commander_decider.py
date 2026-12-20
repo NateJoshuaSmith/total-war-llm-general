@@ -6,10 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from tw_general.models.battle_state import BattleState, Unit
-from tw_general.models.decision import MoveIntent, ReleaseIntent
+from tw_general.models.battle_state import BattleState, Unit, UnitType
+from tw_general.models.decision import LineIntent, MoveIntent, ReleaseIntent, ToggleIntent
 from tw_general.services.commander_decider import CommanderDecider
+from tw_general.services.line_order import line_moves
 from tw_general.services.report import build_report, label_report
+from tw_general.services.unit_abilities import AbilityBook
 
 _SRC = Path(__file__).resolve().parents[3] / "src" / "tw_general"
 
@@ -352,3 +354,159 @@ def test_the_package_does_not_import_anthropic() -> None:
         text = path.read_text(encoding="utf-8")
         assert "import anthropic" not in text
         assert "from anthropic" not in text
+
+
+_LINE_TYPE = "Inf_Line_Austrian_German_Fusiliers"
+_LIGHT_TYPE = "Inf_Light_Austrian_Grenzers"
+_MILITIA_TYPE = "Inf_Militia_Austrian_Landwehr"
+_ABILITY_TABLE = {
+    _LINE_TYPE: ["square_formation"],
+    _LIGHT_TYPE: ["light_infantry_behaviour"],
+    _MILITIA_TYPE: [],
+}
+
+
+def _infantry(
+    alliance: int,
+    index: int,
+    x: float,
+    z: float,
+    *,
+    men: int = 100,
+) -> Unit:
+    return Unit(
+        alliance=alliance,
+        army=1,
+        index=index,
+        x=x,
+        z=z,
+        men=men,
+        initial_men=100,
+        type=UnitType.inf,
+        routing=False,
+        shattered=False,
+        ammo=10,
+        bearing=0.0,
+    )
+
+
+def _line_battle() -> tuple[BattleState, AbilityBook]:
+    ours = [
+        _infantry(2, 3, -40, 0, men=120),
+        _infantry(2, 4, -20, 10, men=80),
+        _infantry(2, 5, 0, 0, men=100),
+        _infantry(2, 6, 20, 5, men=90),
+        _infantry(2, 7, 40, 0, men=70),
+    ]
+    enemy = Unit(
+        alliance=1,
+        army=1,
+        index=1,
+        x=0.0,
+        z=400.0,
+        men=100,
+        initial_men=100,
+        type=UnitType.inf,
+    )
+    types = {3: _LINE_TYPE, 4: _LIGHT_TYPE, 5: _LINE_TYPE, 6: _LINE_TYPE, 7: _MILITIA_TYPE}
+    return BattleState(tick=4, units=[*ours, enemy]), AbilityBook(_ABILITY_TABLE, types)
+
+
+def _line_decider(tmp_path: Path, book: AbilityBook) -> CommanderDecider:
+    return CommanderDecider(tmp_path / "commander", tmp_path / "run", abilities=book)
+
+
+def test_line_still_places_units_that_only_got_fire_at_will(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _line_battle()
+    expected = {move.unit: move for move in line_moves(state, 2, LineIntent(z=200), book)}
+    decider = _line_decider(tmp_path, book)
+    decider.decide(state, "ignored")
+    _drop(
+        tmp_path,
+        4,
+        [
+            {"action": "line", "z": 200},
+            {"action": "fire_at_will", "unit": 3, "on": True},
+            {"action": "fire_at_will", "unit": 4, "on": True},
+            {"action": "fire_at_will", "unit": 5, "on": True},
+            {"action": "fire_at_will", "unit": 6, "on": True},
+            {"action": "fire_at_will", "unit": 7, "on": True},
+        ],
+    )
+    sent = decider.decide(state, "ignored")
+    moved = {order.unit: order for order in sent.orders if isinstance(order, MoveIntent)}
+    assert set(expected) <= set(moved)
+    for unit, slot in expected.items():
+        assert moved[unit].x == slot.x
+        assert moved[unit].z == slot.z
+    assert moved[4].z == 208.0
+    toggles = [
+        order
+        for order in sent.orders
+        if isinstance(order, ToggleIntent) and order.action == "fire_at_will"
+    ]
+    assert {order.unit for order in toggles} == {3, 4, 5, 6, 7}
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"action": "move", "unit": 5, "x": 10, "z": 20, "run": False},
+        {"action": "attack", "unit": 5, "target": 1, "run": True},
+        {"action": "halt", "unit": 5},
+        {"action": "release", "unit": 5},
+    ],
+)
+def test_a_movement_order_still_drops_that_unit_line_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, override: dict[str, object]
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _line_battle()
+    expected = {move.unit: move for move in line_moves(state, 2, LineIntent(z=200), book)}
+    decider = _line_decider(tmp_path, book)
+    decider.decide(state, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}, override])
+    sent = decider.decide(state, "ignored")
+    line_moves_sent = [
+        order
+        for order in sent.orders
+        if isinstance(order, MoveIntent) and order.unit == 5 and order.z == expected[5].z
+    ]
+    assert line_moves_sent == []
+    others = {order.unit for order in sent.orders if isinstance(order, MoveIntent)}
+    assert {3, 4, 6, 7} <= others
+    if override["action"] == "move":
+        kept = next(
+            order for order in sent.orders if isinstance(order, MoveIntent) and order.unit == 5
+        )
+        assert kept.x == 10
+        assert kept.z == 20
+
+
+def test_a_model_skirmish_toggle_still_wins_over_the_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _line_battle()
+    decider = _line_decider(tmp_path, book)
+    decider.decide(state, "ignored")
+    _drop(
+        tmp_path,
+        4,
+        [
+            {"action": "line", "z": 200},
+            {"action": "skirmish", "unit": 4, "on": False},
+        ],
+    )
+    sent = decider.decide(state, "ignored")
+    skirmish = [
+        order
+        for order in sent.orders
+        if isinstance(order, ToggleIntent) and order.action == "skirmish" and order.unit == 4
+    ]
+    assert [(order.on,) for order in skirmish] == [(False,)]
+    moved = {order.unit: order for order in sent.orders if isinstance(order, MoveIntent)}
+    assert moved[4].z == 208.0
