@@ -20,7 +20,7 @@ Walk (`run: false`). While enemy cavalry lives within 350 m, do not advance. Fig
 
 Shot from side or rear: move to own position and set `angle`.
 
-Flank where there is an opening: if no enemy unit is in front of one of our wing units, send a spare or reserve infantry unit (not the ends, not the gun guard) to a point 85 m from the enemy's end unit, angled in. If an enemy is in front of a wing unit, it holds and shoots. The row itself stays solid. Two of ours on one of theirs beats an even trade.
+Flank where there is an opening: if no enemy unit is in front of one of our wing units, send a spare or reserve infantry unit (not the ends) to a point 85 m from the enemy's end unit, angled in. If an enemy is in front of a wing unit, it holds and shoots. The row itself stays solid. Two of ours on one of theirs beats an even trade.
 
 The two ends of the line are where cavalry hits. Put only units that list `square_formation` among their abilities on the ends. Light infantry skirmish ahead in loose order and fall back on their own; send `line` again to put them forward. Militia stay in the centre of the row.
 
@@ -28,13 +28,15 @@ Keep one fresh infantry unit in reserve behind each flank, to meet cavalry or fi
 
 Each decision, give every unit in `idle` a job now: a line slot, a hold at musket range, a wheel onto the enemy flank, or support for a unit losing men.
 
+Once `battle` reads `winning` and enemy cavalry is dead, advance the whole line with a new `line` z and send infantry against routing or weak enemy units to finish them before time runs out.
+
 ## Guns
 
 Get the artillery firing early: 250 to 350 m from the enemy, then halt, `unlimber` and fire at will on. A limbered gun does nothing.
 
 Guns stay 80 to 100 m behind our infantry line, never level with it or in front. When the line advances, move the guns up after it. Keep guns from enemy cavalry.
 
-Gun guard: while `battle` reads `winning` or `even`, keep one infantry unit within 60 m of the guns. When `guns_threat` names a gun, the game squares the guard. If `battle` reads `losing`, send the guard to the line at once: guns do not outweigh the battle. Take the guard from the flank reserve.
+If we have a spare cavalry unit that is not the general, keep it within about 60 m of the guns and out of the line; if the only cavalry is the general, nobody guards the guns.
 
 ## Enemy cavalry
 

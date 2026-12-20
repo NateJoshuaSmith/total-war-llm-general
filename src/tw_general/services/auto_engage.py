@@ -11,7 +11,6 @@ AUTO_ENGAGE_MARK = "auto-engage"
 AUTO_ENGAGE_M = 150.0
 AUTO_ENGAGE_CAP = 3
 AUTO_ENGAGE_PER_TARGET = 2
-GUN_GUARD_M = 60.0
 STAND_OFF_M = 85.0
 STAND_OFF_HOLD_M = 95.0
 STAND_OFF_WIDTH_M = 90.0
@@ -36,9 +35,9 @@ def auto_engage_orders(
     Each unit gets the nearest living enemy infantry or cavalry within 150 m.
     The walk stops 85 m from that target, facing it, width 90. A unit already
     within 95 m stands and fires, so it gets no order. Units farther from every
-    enemy stay where they are. Guns, cavalry, squared units, gun guards, and
-    units already given a movement order this decision are left alone. At most
-    two auto-engaged units share a target, and at most three orders are returned.
+    enemy stay where they are. Guns, cavalry, squared units, and units already
+    given a movement order this decision are left alone. At most two
+    auto-engaged units share a target, and at most three orders are returned.
     """
     if not idle:
         return []
@@ -51,7 +50,6 @@ def auto_engage_orders(
         for unit in state.units
         if unit.alliance == our_alliance and unit.army == 1 and _living(unit)
     ]
-    guns = [unit for unit in ours if unit.type is UnitType.art]
     enemies = [
         unit
         for unit in state.units
@@ -70,7 +68,6 @@ def auto_engage_orders(
         and unit.index not in square
         and unit.index not in busy
         and (allowed is None or unit.index in allowed)
-        and not _guards_gun(unit, guns)
     ]
     candidates.sort(key=lambda unit: unit.index)
     taken: dict[int, int] = {}
@@ -130,10 +127,6 @@ def _facing(x: float, z: float, target_x: float, target_z: float) -> float:
     if degrees < 0.0:
         degrees += 360.0
     return degrees
-
-
-def _guards_gun(unit: Unit, guns: list[Unit]) -> bool:
-    return any(distance(unit.x, unit.z, gun.x, gun.z) <= GUN_GUARD_M for gun in guns)
 
 
 def _living(unit: Unit) -> bool:
