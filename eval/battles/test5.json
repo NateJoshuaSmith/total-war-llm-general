@@ -95,12 +95,6 @@
         },
         {
           "type": "Cav_Heavy_French_Dragoons",
-          "x": 0,
-          "z": -380,
-          "experience": 1
-        },
-        {
-          "type": "Cav_Heavy_French_Dragoons",
           "x": 200,
           "z": -380,
           "experience": 1
