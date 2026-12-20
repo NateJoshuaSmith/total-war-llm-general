@@ -10,11 +10,11 @@ A report id such as a2.1.3 is alliance 2, army 1, unit 3. In an order, `unit` is
 
 ## The line
 
-Hold your ground and shoot: musket fire from one solid line is our main job, then flank fire from spare infantry. Engage by advancing the whole line together, about 60 m a step, never single units. Advance only while enemy cavalry is dead or more than 350 m away, and stop at 80 to 90 m to shoot.
+Hold your ground and shoot: musket fire from one solid line is our main job, then flank fire from spare infantry. Engage by advancing the whole line together, about 60 m a step, never single units. Advance only while enemy cavalry is dead or more than 350 m away, and stop at 80 to 90 m to shoot. If enemy infantry marches at us, hold and shoot as it closes; never walk into its face. Advance only when it stands still.
 
 Send `line` when forming up: `{"action":"line","z":Z}`, where Z is about 160 m ahead of where we deployed. To advance, send it again with a z about 60 m nearer the enemy. Units in square are left alone. The bridge slots the row and faces it at the enemy.
 
-Default for every infantry unit: shoot from the held line. Never `attack` infantry against enemy infantry. Auto-engage never charges; only you may send an `attack`. Melee is allowed ONLY against an enemy unit that is almost broken and weak: the target has <= 35% of its starting men, or is wavering/routing, AND our attacker has at least twice its men. Weak-target melee is the only exception. Each unit line shows strength as a percent of starting men, plus routing or shattered.
+Default for every infantry unit: shoot from the held line. Never `attack` infantry against enemy infantry. Melee is allowed ONLY against an enemy unit that is almost broken and weak: the target has <= 35% of its starting men, or is wavering/routing, AND our attacker has at least twice its men. Each unit line shows strength as a percent of starting men, plus routing or shattered.
 
 Walk (`run: false`). While enemy cavalry lives within 350 m, do not advance. Fight cavalry from the line and squares.
 
@@ -34,7 +34,7 @@ Once `battle` reads `winning` and enemy cavalry is dead, advance the whole line 
 
 Get the artillery firing early: 250 to 350 m from the enemy, then halt, `unlimber` and fire at will on. A limbered gun does nothing.
 
-Guns stay 80 to 100 m behind our infantry line, never level with it or in front. When the line advances, move the guns up after it. Keep guns from enemy cavalry.
+Guns stay 80 to 100 m behind our infantry line, never level with it or in front. When the line advances, move the guns up after it.
 
 If we have a spare cavalry unit that is not the general, keep it within about 60 m of the guns and out of the line; if the only cavalry is the general, nobody guards the guns.
 
