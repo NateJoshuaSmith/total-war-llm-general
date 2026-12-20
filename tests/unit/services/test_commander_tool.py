@@ -326,7 +326,7 @@ def test_menu_lists_every_action_except_camera() -> None:
 def test_playbook_is_one_page_of_tactics() -> None:
     text = packaged_playbook().read_text(encoding="utf-8")
     assert len(text.splitlines()) <= 80
-    assert len(text.split()) <= 790
+    assert len(text.split()) <= 820
     for phrase in (
         "+z is north",
         "clockwise",

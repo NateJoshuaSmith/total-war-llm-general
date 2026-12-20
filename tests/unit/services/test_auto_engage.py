@@ -1,16 +1,17 @@
 import json
+import math
 from pathlib import Path
 
 import pytest
 
 from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit, UnitType
-from tw_general.models.decision import AttackIntent
+from tw_general.models.decision import MoveIntent
 from tw_general.repositories.commander_files import CommanderFiles
 from tw_general.repositories.playbook import PlaybookRepository
-from tw_general.services.auto_engage import auto_engage_orders
+from tw_general.services.auto_engage import STAND_OFF_M, STAND_OFF_WIDTH_M, auto_engage_orders
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.commander_tool import CommanderTool
-from tw_general.services.report import IDLE_AFTER_TICKS
+from tw_general.services.report import IDLE_AFTER_TICKS, distance
 
 
 def _unit(
@@ -50,11 +51,32 @@ def _ids(*units: Unit) -> frozenset[str]:
     return frozenset(f"a{unit.alliance}.{unit.army}.{unit.index}" for unit in units)
 
 
-def test_idle_infantry_attacks_the_nearest_enemy_infantry_or_cavalry() -> None:
+def _facing(x: float, z: float, target_x: float, target_z: float) -> float:
+    degrees = math.degrees(math.atan2(target_x - x, target_z - z))
+    if degrees < 0.0:
+        degrees += 360.0
+    return degrees
+
+
+def _stand_off(unit: int, ours: Unit, target: Unit) -> MoveIntent:
+    gap = distance(ours.x, ours.z, target.x, target.z)
+    x = target.x + STAND_OFF_M * (ours.x - target.x) / gap
+    z = target.z + STAND_OFF_M * (ours.z - target.z) / gap
+    return MoveIntent(
+        unit=unit,
+        x=x,
+        z=z,
+        run=False,
+        angle=_facing(x, z, target.x, target.z),
+        width=STAND_OFF_WIDTH_M,
+    )
+
+
+def test_idle_infantry_walks_to_musket_range_of_the_nearest_enemy() -> None:
     ours = _unit(2, 1, 0, 0)
     gun_target = _unit(1, 1, 0, 40, kind=UnitType.art)
     far_inf = _unit(1, 2, 0, 180)
-    near_cav = _unit(1, 3, 30, 0, kind=UnitType.cav)
+    near_cav = _unit(1, 3, 150, 0, kind=UnitType.cav)
     orders = auto_engage_orders(
         _state(20, ours, gun_target, far_inf, near_cav),
         2,
@@ -62,7 +84,36 @@ def test_idle_infantry_attacks_the_nearest_enemy_infantry_or_cavalry() -> None:
         squared=(),
         moved=(),
     )
-    assert orders == [AttackIntent(unit=1, target=3, run=True)]
+    assert orders == [_stand_off(1, ours, near_cav)]
+
+
+def test_stand_off_is_85m_from_the_target_and_faces_it() -> None:
+    ours = _unit(2, 1, 0, 0)
+    enemy = _unit(1, 1, 40, 180)
+    orders = auto_engage_orders(_state(20, ours, enemy), 2, _ids(ours), (), ())
+    assert len(orders) == 1
+    order = orders[0]
+    assert order.run is False
+    assert order.width == STAND_OFF_WIDTH_M
+    assert distance(order.x, order.z, enemy.x, enemy.z) == pytest.approx(STAND_OFF_M)
+    assert order.angle == pytest.approx(_facing(order.x, order.z, enemy.x, enemy.z))
+    along_x = order.x - enemy.x
+    along_z = order.z - enemy.z
+    unit_x = ours.x - enemy.x
+    unit_z = ours.z - enemy.z
+    assert along_x * unit_z == pytest.approx(along_z * unit_x)
+    assert along_x * unit_x + along_z * unit_z > 0
+
+
+def test_no_order_when_already_within_95m() -> None:
+    ours = _unit(2, 1, 0, 0)
+    at_hold = _unit(1, 1, 0, 95)
+    inside = _unit(1, 2, 0, 80)
+    just_over = _unit(1, 3, 0, 96)
+    assert auto_engage_orders(_state(20, ours, at_hold), 2, _ids(ours), (), ()) == []
+    assert auto_engage_orders(_state(20, ours, inside), 2, _ids(ours), (), ()) == []
+    orders = auto_engage_orders(_state(20, ours, just_over), 2, _ids(ours), (), ())
+    assert orders == [_stand_off(1, ours, just_over)]
 
 
 def test_gun_cavalry_square_own_order_and_far_enemy_get_nothing() -> None:
@@ -87,7 +138,7 @@ def test_gun_cavalry_square_own_order_and_far_enemy_get_nothing() -> None:
     assert auto_engage_orders(state, 2, _ids(guard), (), ()) == []
     assert auto_engage_orders(state, 2, _ids(far), (), ()) == []
     assert auto_engage_orders(state, 2, idle, squared={4}, moved={5}) == [
-        AttackIntent(unit=1, target=1, run=True)
+        _stand_off(1, infantry, enemy)
     ]
 
 
@@ -95,22 +146,23 @@ def test_at_most_two_auto_engaged_units_share_a_target() -> None:
     a = _unit(2, 1, 0, 0)
     b = _unit(2, 2, 10, 0)
     c = _unit(2, 3, 20, 0)
-    near = _unit(1, 1, 0, 80)
-    other = _unit(1, 2, 200, 80)
+    near = _unit(1, 1, 0, 200)
+    other = _unit(1, 2, 200, 200)
     orders = auto_engage_orders(_state(20, a, b, c, near, other), 2, _ids(a, b, c), (), ())
     assert orders == [
-        AttackIntent(unit=1, target=1, run=True),
-        AttackIntent(unit=2, target=1, run=True),
-        AttackIntent(unit=3, target=2, run=True),
+        _stand_off(1, a, near),
+        _stand_off(2, b, near),
+        _stand_off(3, c, other),
     ]
 
 
 def test_at_most_three_auto_engage_orders_per_decision() -> None:
     ours = [_unit(2, index, index * 20, 0) for index in range(1, 5)]
-    enemies = [_unit(1, index, index * 20, 80) for index in range(1, 5)]
+    enemies = [_unit(1, index, index * 20, 200) for index in range(1, 5)]
     orders = auto_engage_orders(_state(20, *ours, *enemies), 2, _ids(*ours), (), ())
     assert len(orders) == 3
     assert [order.unit for order in orders] == [1, 2, 3]
+    assert all(isinstance(order, MoveIntent) and order.run is False for order in orders)
 
 
 def _decider(tmp_path: Path) -> CommanderDecider:
@@ -144,13 +196,23 @@ def _log(tmp_path: Path) -> list[dict[str, object]]:
 def test_a_hold_sends_idle_infantry_in_and_marks_the_log(tmp_path: Path) -> None:
     ours = _unit(2, 1, 0, 0)
     enemy = _unit(1, 1, 0, 150)
+    expected = _stand_off(1, ours, enemy)
     decider = _idle_battle(tmp_path, ours, enemy)
     _drop(tmp_path, IDLE_AFTER_TICKS, [])
     sent = decider.decide(_state(IDLE_AFTER_TICKS + 1, ours, enemy), "ignored")
-    assert sent.orders == [AttackIntent(unit=1, target=1, run=True)]
+    assert sent.orders == [expected]
     accepted = _result(tmp_path)["accepted"]
     assert accepted == [
-        {"action": "attack", "unit": 1, "target": 1, "run": True, "mark": "auto-engage"}
+        {
+            "action": "move",
+            "unit": 1,
+            "x": expected.x,
+            "z": expected.z,
+            "run": False,
+            "angle": expected.angle,
+            "width": expected.width,
+            "mark": "auto-engage",
+        }
     ]
     logged = [line for line in _log(tmp_path) if line["kind"] == "decision"][-1]
     assert logged["accepted"] == accepted
@@ -213,10 +275,13 @@ def test_wait_prints_an_auto_engage_order(tmp_path: Path) -> None:
             "request_id": 4,
             "accepted": [
                 {
-                    "action": "attack",
+                    "action": "move",
                     "unit": 1,
-                    "target": 2,
-                    "run": True,
+                    "x": 0,
+                    "z": 65,
+                    "run": False,
+                    "angle": 0,
+                    "width": 90,
                     "mark": "auto-engage",
                 }
             ],
@@ -226,4 +291,4 @@ def test_wait_prints_an_auto_engage_order(tmp_path: Path) -> None:
     (folder / "request.json").write_text(json.dumps(payload), encoding="utf-8")
     code, text = tool.wait(0)
     assert code == 0
-    assert "accepted: attack unit 1: auto-engage" in text
+    assert "accepted: move unit 1: auto-engage" in text

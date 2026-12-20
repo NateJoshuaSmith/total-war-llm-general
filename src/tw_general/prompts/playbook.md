@@ -10,19 +10,23 @@ A report id such as a2.1.3 is alliance 2, army 1, unit 3. In an order, `unit` is
 
 ## The line
 
-Send `line` ONCE when forming up: `{"action":"line","z":Z}`, where Z is about 160 m ahead of where we deployed. Send it again only if the front moves. Units in square are left alone. The bridge gives each infantry unit its own slot, puts units that can square on the ends, and faces them at the enemy. Do not attack one target with several units: they bunch up. An `attack` on a whole enemy unit keeps fighting between decisions, where a move stops: use it once the lines are close.
+Send `line` ONCE when forming up: `{"action":"line","z":Z}`, where Z is about 160 m ahead of where we deployed. Send it again only if the front moves. Units in square are left alone. The bridge slots each infantry unit, puts units that can square on the ends, and faces them at the enemy.
 
-Hold, do not charge. Walk the line (`run: false`) to about 160 m ahead of where we deployed and stop there: the enemy must attack us. While enemy cavalry lives, never advance toward the enemy: we would meet cavalry and infantry at once. Fight the cavalry from the line and squares. Once it is gone, close on their infantry. Muskets fire at about 90 m, not 100 m: stop at 80 to 90 m and shoot.
+Default for every infantry unit: get into musket range (80-90 m) and shoot. Never `attack` infantry against enemy infantry. Auto-engage never charges; only you may send an `attack`. Melee is allowed ONLY against an enemy unit that is almost broken and weak: the target has <= 35% of its starting men, or is wavering/routing, AND our attacker has at least twice its men. Weak-target melee is the only exception. Each unit line shows strength as a percent of starting men, plus routing or shattered.
+
+Walk (`run: false`). While enemy cavalry lives, never advance toward the enemy. Fight cavalry from the line and squares. Once it is gone, close to 80-90 m and shoot.
+
+Face the enemy: every move sets `angle` towards them.
 
 Shot from side or rear: move to own position and set `angle`.
 
-Wheel a unit onto the end of the enemy line: flank fire hits men who cannot answer. Two of ours on one of theirs beats an even trade.
+Once the line is shooting, send spare or reserve infantry (not the ends, not the gun guard) to a point 85 m from the enemy's end unit, angled in, so its fire hits the flank. Two of ours on one of theirs beats an even trade.
 
 The two ends of the line are where cavalry hits. Put only units that list `square_formation` among their abilities on the ends. Light infantry and militia cannot form square: put them in the centre, or beside the guns as the guard.
 
 Keep one fresh infantry unit in reserve behind each flank, to meet cavalry or fill a gap. That is the only reserve: every other infantry unit joins the fight. A full-strength unit standing idle while the line is engaged is wasted.
 
-Each decision, give every unit in `idle` a job now: a line slot, a wheel onto the enemy flank, or support for a unit losing men.
+Each decision, give every unit in `idle` a job now: a line slot, a stand-off at 80-90 m, a wheel onto the enemy flank, or support for a unit losing men.
 
 ## Guns
 
@@ -56,6 +60,6 @@ On a full army, split into left, centre, right and reserve. Assign units, then g
 
 ## How to order
 
-A short plan, then a few orders. An empty order list holds. Leave angle and width out of a move to keep facing.
+A short plan, then a few orders. An empty order list holds. Every move sets `angle` towards the enemy.
 
 The camera is for tests only. Do not send it.
