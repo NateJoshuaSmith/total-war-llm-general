@@ -11,6 +11,7 @@ AbilityName = Literal[
     "wedge_formation",
     "unlimber",
     "rally",
+    "light_infantry_behaviour",
 ]
 
 
@@ -77,7 +78,7 @@ class CameraOrder(BaseModel):
 
 
 class AbilityOrder(BaseModel):
-    """Form square, fire and advance, wedge, unlimber artillery, or rally."""
+    """Form square, fire and advance, wedge, unlimber artillery, rally, or light infantry mode."""
 
     model_config = ConfigDict(frozen=True)
 

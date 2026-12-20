@@ -188,7 +188,14 @@ def test_camera_rejects_seq_zero() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["square_formation", "fire_and_advance", "wedge_formation", "unlimber", "rally"],
+    [
+        "square_formation",
+        "fire_and_advance",
+        "wedge_formation",
+        "unlimber",
+        "rally",
+        "light_infantry_behaviour",
+    ],
 )
 def test_ability_order(name: AbilityName) -> None:
     order = AbilityOrder(seq=1794100000000, unit=3, name=name)

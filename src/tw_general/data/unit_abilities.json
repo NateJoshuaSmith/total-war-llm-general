@@ -3,7 +3,7 @@
   "Gen_Johann_Beaulieu": ["rally"],
   "Art_Foot_Austrian_12_lber": ["unlimber"],
   "Inf_Line_Austrian_German_Fusiliers": ["square_formation", "fire_and_advance"],
-  "Inf_Light_Austrian_Grenzers": [],
+  "Inf_Light_Austrian_Grenzers": ["light_infantry_behaviour"],
   "Inf_Gren_Austrian_German_Grenadiers": ["square_formation", "fire_and_advance"],
   "Inf_Militia_Austrian_Landwehr": [],
   "Gen_Early_Napoleon": ["rally"],

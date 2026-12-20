@@ -58,8 +58,8 @@ def table_from_probe_log(
 ) -> dict[str, list[str]]:
     """Ability table from an ability_probe Lua log.
 
-    A unit type is included only when all five abilities were ordered for it.
-    The list is the ones the log did not refuse, in menu order. All five refused
+    A unit type is included only when every menu ability was ordered for it.
+    The list is the ones the log did not refuse, in menu order. All refused
     is an empty list. A type the probe did not finish is left out.
     """
     attempted: dict[str, set[str]] = {}
