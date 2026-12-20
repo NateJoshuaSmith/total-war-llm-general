@@ -143,24 +143,27 @@ def test_gun_cavalry_square_own_order_and_far_enemy_get_nothing() -> None:
     horse = _unit(2, 3, 160, 0, kind=UnitType.cav)
     squared = _unit(2, 4, 240, 0)
     ordered = _unit(2, 5, 320, 0)
-    guard = _unit(2, 6, 0, 50)
-    near_gun = _unit(2, 7, 0, 90, kind=UnitType.art)
     far = _unit(2, 8, 0, 900)
     enemy = _unit(1, 1, 0, 140)
     far_enemy = _unit(1, 2, 0, 1400)
-    state = _state(
-        20, infantry, gun, horse, squared, ordered, guard, near_gun, far, enemy, far_enemy
-    )
-    idle = _ids(infantry, gun, horse, squared, ordered, guard, far)
+    state = _state(20, infantry, gun, horse, squared, ordered, far, enemy, far_enemy)
+    idle = _ids(infantry, gun, horse, squared, ordered, far)
     assert auto_engage_orders(state, 2, _ids(gun), (), ()) == []
     assert auto_engage_orders(state, 2, _ids(horse), (), ()) == []
     assert auto_engage_orders(state, 2, _ids(squared), squared={4}, moved=()) == []
     assert auto_engage_orders(state, 2, _ids(ordered), (), moved={5}) == []
-    assert auto_engage_orders(state, 2, _ids(guard), (), ()) == []
     assert auto_engage_orders(state, 2, _ids(far), (), ()) == []
     assert auto_engage_orders(state, 2, idle, squared={4}, moved={5}) == [
         _stand_off(1, infantry, enemy)
     ]
+
+
+def test_idle_infantry_near_a_gun_is_auto_engaged() -> None:
+    ours = _unit(2, 1, 0, 0)
+    gun = _unit(2, 2, 0, 40, kind=UnitType.art)
+    enemy = _unit(1, 1, 0, 140)
+    orders = auto_engage_orders(_state(20, ours, gun, enemy), 2, _ids(ours), (), ())
+    assert orders == [_stand_off(1, ours, enemy)]
 
 
 def test_at_most_two_auto_engaged_units_share_a_target() -> None:
