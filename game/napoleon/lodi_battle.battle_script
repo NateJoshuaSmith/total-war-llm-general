@@ -1528,10 +1528,12 @@ local function form_square(row, threat)
   reflex_lines[#reflex_lines + 1] = "reflex=" .. row.index .. ",square"
 end
 
--- Alive enemy cavalry inside the release distance, or one we cannot place, keeps the square.
+-- Cavalry with enough men, not routing and not shattered, inside the release
+-- distance, or one we cannot place, keeps the square.
 local function release_blocked(row, enemies)
   for _, cav in ipairs(enemies) do
-    if cav.kind == "cav" and cav.men ~= nil and cav.men > 0 then
+    if cav.kind == "cav" and cav.men ~= nil and cav.men >= square_min_cav_men
+        and cav.routing_no and cav.shattered_no then
       if cav.x == nil then return true end
       if gap(row.x, row.z, cav.x, cav.z) <= square_release_m then return true end
     end
