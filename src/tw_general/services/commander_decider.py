@@ -410,8 +410,8 @@ class CommanderDecider:
         state: BattleState,
         accepted: list[OrderIntent],
         owners: dict[int, str] | None,
-    ) -> tuple[list[AttackIntent], list[dict[str, object]]]:
-        """Send idle infantry into the fight when the model left them standing."""
+    ) -> tuple[list[MoveIntent], list[dict[str, object]]]:
+        """Walk idle infantry to musket range when the model left them standing."""
         if not auto_engage_enabled():
             return [], []
         moved = {
@@ -441,7 +441,7 @@ class CommanderDecider:
         auto_accepted = [
             order
             for order in extra.accepted
-            if isinstance(order, AttackIntent) and order.unit in proposed_units
+            if isinstance(order, MoveIntent) and order.unit in proposed_units
         ]
         auto_rejected = [
             {
@@ -449,7 +449,7 @@ class CommanderDecider:
                 "reason": f"{AUTO_ENGAGE_MARK}: {item.reason}",
             }
             for item in extra.rejected
-            if isinstance(item.intent, AttackIntent) and item.intent in proposed
+            if isinstance(item.intent, MoveIntent) and item.intent in proposed
         ]
         return auto_accepted, auto_rejected
 
