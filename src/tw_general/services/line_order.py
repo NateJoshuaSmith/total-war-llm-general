@@ -24,6 +24,7 @@ SKIRMISH_SPACING_M = 80.0
 SKIRMISH_WIDTH_M = 80.0
 LIGHT_MODE: AbilityName = "light_infantry_behaviour"
 GAP_HOLD_DECISIONS = 2
+RESERVE_MIN_ROW = 4
 
 
 def line_width(spacing: float) -> float:
@@ -41,6 +42,11 @@ class LineFront:
         self.slots: list[int] = []
         self.withdrawn: set[int] = set()
         self._gaps: dict[int, int] = {}
+        self.reserve: int | None = None
+        self.covering_unit: int | None = None
+        self.covering_enemy: int | None = None
+        self.covering_side: str | None = None
+        self.reserve_clear: int = 0
 
     def clear(self) -> None:
         self.z = None
@@ -49,6 +55,7 @@ class LineFront:
         self.slots = []
         self.withdrawn = set()
         self._gaps = {}
+        self._clear_reserve()
 
     def form(
         self,
@@ -63,6 +70,14 @@ class LineFront:
         self.slots = [] if slots is None else list(slots)
         self.withdrawn = set()
         self._gaps = {}
+        self._clear_reserve()
+
+    def _clear_reserve(self) -> None:
+        self.reserve = None
+        self.covering_unit = None
+        self.covering_enemy = None
+        self.covering_side = None
+        self.reserve_clear = 0
 
     def remember_line(
         self,
@@ -77,8 +92,12 @@ class LineFront:
             for unit in _line_units(state, our_alliance)
             if not is_light_infantry(unit, abilities)
         ]
+        reserve = pick_reserve(row, abilities)
+        if reserve is not None:
+            row = [unit for unit in row if unit.index != reserve.index]
         ordered = slot_units(row, lambda unit: _can_square(unit, abilities))
         self.form(line.z, line.x_center, line.spacing, [unit.index for unit in ordered])
+        self.reserve = None if reserve is None else reserve.index
 
     def has_template(self) -> bool:
         return self.z is not None and bool(self.slots)
@@ -148,6 +167,9 @@ def line_moves(
     lights = [unit for unit in units if is_light_infantry(unit, abilities)]
     light_ids = {unit.index for unit in lights}
     row = [unit for unit in units if unit.index not in light_ids]
+    reserve = pick_reserve(row, abilities)
+    if reserve is not None:
+        row = [unit for unit in row if unit.index != reserve.index]
     enemy = _enemy_centroid(state, our_alliance)
     square = set() if squared is None else set(squared)
     moves = _row_moves(row, line, enemy, square, abilities)
@@ -200,6 +222,21 @@ def is_light_infantry(unit: Unit, abilities: AbilityBook | None) -> bool:
         return False
     name = abilities.type_name(unit.index)
     return name is not None and name.startswith(LIGHT_PREFIX)
+
+
+def pick_reserve(units: list[Unit], abilities: AbilityBook | None = None) -> Unit | None:
+    """The middle-slot unit kept behind the row, or None when the row is short.
+
+    Needs at least 4 non-light infantry. The two end slots are never taken.
+    Most men wins; a tie keeps the lower unit index.
+    """
+    if len(units) < RESERVE_MIN_ROW:
+        return None
+    ordered = slot_units(units, lambda unit: _can_square(unit, abilities))
+    middle = ordered[1:-1]
+    if not middle:
+        return None
+    return min(middle, key=lambda unit: (-unit.men, unit.index))
 
 
 def slot_units(units: list[Unit], can_square: Callable[[Unit], bool]) -> list[Unit]:

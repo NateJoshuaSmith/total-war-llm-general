@@ -72,6 +72,7 @@ def build_report(
     include_enemies: bool = True,
     idle: Collection[str] | None = None,
     battle: str | None = None,
+    reserve: str = "none",
 ) -> str:
     """The battlefield report. ``only_units`` keeps those of our army-1 indexes.
 
@@ -80,6 +81,7 @@ def build_report(
     ``idle`` is the ids of our infantry and guns that have stood unused.
     ``battle`` is ``winning``, ``losing`` or ``even``. Left out, the word is
     taken from this state alone, starting from ``even``.
+    ``reserve`` is the text after ``reserve:``.
     """
     ours = [unit for unit in state.units if unit.alliance == our_alliance]
     enemies = [unit for unit in state.units if unit.alliance != our_alliance]
@@ -98,6 +100,7 @@ def build_report(
     lines.append("within150: " + _ids(_within(ours_alive, enemies_alive, WITHIN_METERS)))
     lines.append("cav300: " + _ids(_cavalry_threats(ours_alive, enemies_alive)))
     lines.append("flanked: " + _flanked(ours_alive, enemies_alive))
+    lines.append("reserve: " + reserve)
     lines.append("below50: " + _ids(_weak(ours_alive)))
     lines.append("idle: " + _ids(_idle_listed(ours, idle)))
     lines.append("guns_threat: " + _ids(_guns_under_threat(ours_alive, enemies_alive)))
@@ -130,6 +133,7 @@ def build_change_report(
     previous_squared: Collection[int] | None = None,
     idle: Collection[str] | None = None,
     battle: str | None = None,
+    reserve: str = "none",
 ) -> str:
     """Unit lines only for units that moved, lost men, changed state, or matter now.
 
@@ -182,6 +186,7 @@ def build_change_report(
     lines.append("within150: " + _ids(_within(ours_alive, enemies_alive, WITHIN_METERS)))
     lines.append("cav300: " + _ids(_cavalry_threats(ours_alive, enemies_alive)))
     lines.append("flanked: " + _flanked(ours_alive, enemies_alive))
+    lines.append("reserve: " + reserve)
     lines.append("below50: " + _ids(_weak(ours_alive)))
     lines.append("idle: " + _ids(_idle_listed(ours, idle)))
     lines.append("guns_threat: " + _ids(_guns_under_threat(ours_alive, enemies_alive)))
@@ -456,7 +461,7 @@ def _any_within(unit: Unit, others: list[Unit], limit: float) -> bool:
 def _flanked(ours: list[Unit], enemies: list[Unit]) -> str:
     threats: list[tuple[float, Unit, Unit, str]] = []
     for unit in ours:
-        threat = _flank_threat(unit, enemies)
+        threat = flank_threat(unit, enemies)
         if threat is None:
             continue
         enemy, side, gap = threat
@@ -475,7 +480,8 @@ def _flanked(ours: list[Unit], enemies: list[Unit]) -> str:
     return "; ".join(parts)
 
 
-def _flank_threat(unit: Unit, enemies: list[Unit]) -> tuple[Unit, str, float] | None:
+def flank_threat(unit: Unit, enemies: list[Unit]) -> tuple[Unit, str, float] | None:
+    """Nearest fighting enemy within 150 m on this unit's left, right or rear."""
     if unit.bearing is None:
         return None
     nearest = _nearest(unit, enemies)
@@ -694,7 +700,7 @@ def _matter_ids(ours: list[Unit], enemies: list[Unit]) -> set[str]:
     ids.update(_unit_id(unit) for unit in _cavalry_threats(ours, enemies))
     ids.update(_unit_id(unit) for unit in _weak(ours))
     for unit in ours:
-        if _flank_threat(unit, enemies) is not None:
+        if flank_threat(unit, enemies) is not None:
             ids.add(_unit_id(unit))
     return ids
 

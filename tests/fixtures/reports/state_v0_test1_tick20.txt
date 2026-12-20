@@ -17,6 +17,7 @@ a1.1.6 ? 24 men (-200,380) ok
 within150: none
 cav300: none
 flanked: none
+reserve: none
 below50: none
 idle: none
 guns_threat: none
