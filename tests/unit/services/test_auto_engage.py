@@ -8,7 +8,12 @@ from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit
 from tw_general.models.decision import MoveIntent
 from tw_general.repositories.commander_files import CommanderFiles
 from tw_general.repositories.playbook import PlaybookRepository
-from tw_general.services.auto_engage import STAND_OFF_M, STAND_OFF_WIDTH_M, auto_engage_orders
+from tw_general.services.auto_engage import (
+    AUTO_ENGAGE_M,
+    STAND_OFF_M,
+    STAND_OFF_WIDTH_M,
+    auto_engage_orders,
+)
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.commander_tool import CommanderTool
 from tw_general.services.report import IDLE_AFTER_TICKS, distance
@@ -89,7 +94,7 @@ def test_idle_infantry_walks_to_musket_range_of_the_nearest_enemy() -> None:
 
 def test_stand_off_is_85m_from_the_target_and_faces_it() -> None:
     ours = _unit(2, 1, 0, 0)
-    enemy = _unit(1, 1, 40, 180)
+    enemy = _unit(1, 1, 20, 120)
     orders = auto_engage_orders(_state(20, ours, enemy), 2, _ids(ours), (), ())
     assert len(orders) == 1
     order = orders[0]
@@ -116,6 +121,22 @@ def test_no_order_when_already_within_95m() -> None:
     assert orders == [_stand_off(1, ours, just_over)]
 
 
+def test_idle_infantry_beyond_150m_stays_put() -> None:
+    ours = _unit(2, 1, 0, 0)
+    just_over = _unit(1, 1, 0, AUTO_ENGAGE_M + 1)
+    old_range = _unit(1, 2, 0, 200)
+    assert AUTO_ENGAGE_M == 150.0
+    assert auto_engage_orders(_state(20, ours, just_over), 2, _ids(ours), (), ()) == []
+    assert auto_engage_orders(_state(20, ours, old_range), 2, _ids(ours), (), ()) == []
+
+
+def test_idle_infantry_at_150m_still_steps_to_musket_range() -> None:
+    ours = _unit(2, 1, 0, 0)
+    enemy = _unit(1, 1, 0, AUTO_ENGAGE_M)
+    orders = auto_engage_orders(_state(20, ours, enemy), 2, _ids(ours), (), ())
+    assert orders == [_stand_off(1, ours, enemy)]
+
+
 def test_gun_cavalry_square_own_order_and_far_enemy_get_nothing() -> None:
     infantry = _unit(2, 1, 0, 0)
     gun = _unit(2, 2, 80, 0, kind=UnitType.art)
@@ -125,7 +146,7 @@ def test_gun_cavalry_square_own_order_and_far_enemy_get_nothing() -> None:
     guard = _unit(2, 6, 0, 50)
     near_gun = _unit(2, 7, 0, 90, kind=UnitType.art)
     far = _unit(2, 8, 0, 900)
-    enemy = _unit(1, 1, 0, 200)
+    enemy = _unit(1, 1, 0, 140)
     far_enemy = _unit(1, 2, 0, 1400)
     state = _state(
         20, infantry, gun, horse, squared, ordered, guard, near_gun, far, enemy, far_enemy
@@ -146,8 +167,8 @@ def test_at_most_two_auto_engaged_units_share_a_target() -> None:
     a = _unit(2, 1, 0, 0)
     b = _unit(2, 2, 10, 0)
     c = _unit(2, 3, 20, 0)
-    near = _unit(1, 1, 0, 200)
-    other = _unit(1, 2, 200, 200)
+    near = _unit(1, 1, 0, 140)
+    other = _unit(1, 2, 140, 80)
     orders = auto_engage_orders(_state(20, a, b, c, near, other), 2, _ids(a, b, c), (), ())
     assert orders == [
         _stand_off(1, a, near),
@@ -158,7 +179,7 @@ def test_at_most_two_auto_engaged_units_share_a_target() -> None:
 
 def test_at_most_three_auto_engage_orders_per_decision() -> None:
     ours = [_unit(2, index, index * 20, 0) for index in range(1, 5)]
-    enemies = [_unit(1, index, index * 20, 200) for index in range(1, 5)]
+    enemies = [_unit(1, index, index * 20, 140) for index in range(1, 5)]
     orders = auto_engage_orders(_state(20, *ours, *enemies), 2, _ids(*ours), (), ())
     assert len(orders) == 3
     assert [order.unit for order in orders] == [1, 2, 3]
