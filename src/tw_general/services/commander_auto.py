@@ -24,6 +24,7 @@ DEFAULT_MODEL = "haiku"
 WAIT_TIMEOUT_S = 120.0
 MAX_WAIT_TIMEOUTS = 3
 PLAN_MAX = 120
+_SEND_KEYS = frozenset({"request_id", "plan", "orders"})
 
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
 
@@ -178,6 +179,11 @@ class CommanderAuto:
         if plan_cut:
             record["plan_cut"] = True
             self._log(f"auto: request {request_id}, plan cut to {PLAN_MAX} characters\n")
+        raw, dropped_keys = keep_send_keys(raw)
+        if dropped_keys:
+            record["dropped_keys"] = dropped_keys
+            names = ", ".join(dropped_keys)
+            self._log(f"auto: request {request_id}, dropped keys: {names}\n")
         code, text = self._tool.send(raw, request_id)
         if code != EXIT_OK:
             record["sent"] = False
@@ -257,6 +263,21 @@ def clip_plan(raw: str) -> tuple[str, bool]:
         return raw, False
     payload["plan"] = plan[:PLAN_MAX]
     return json.dumps(payload, ensure_ascii=False), True
+
+
+def keep_send_keys(raw: str) -> tuple[str, list[str]]:
+    """Keep only request_id, plan and orders. Extra keys from a model reply are dropped."""
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        return raw, []
+    if not isinstance(payload, dict):
+        return raw, []
+    dropped = sorted(key for key in payload if key not in _SEND_KEYS)
+    if not dropped:
+        return raw, []
+    kept = {key: payload[key] for key in ("request_id", "plan", "orders") if key in payload}
+    return json.dumps(kept, ensure_ascii=False), dropped
 
 
 def _rejection_line(result: object) -> str:
