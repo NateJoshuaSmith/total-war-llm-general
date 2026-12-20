@@ -489,6 +489,59 @@ def test_a_retreating_general_move_is_accepted_when_already_at_the_front() -> No
     assert result.rejected == ()
 
 
+def _square_hold(cavalry_x: float | None, *, men: int = 100) -> BattleState:
+    units = [_placed(2, 5, 0, 0, UnitType.inf)]
+    if cavalry_x is None:
+        units.append(_placed(1, 1, 0, 400, UnitType.inf))
+    else:
+        units.append(_placed(1, 2, cavalry_x, 0, UnitType.cav, men=men))
+        units.append(_placed(1, 1, 0, 400, UnitType.inf))
+    return _state(*units)
+
+
+def test_a_move_on_a_squared_unit_is_rejected_when_cavalry_is_300_m_away() -> None:
+    move = MoveIntent(unit=5, x=10, z=20)
+    result = OrderValidator().validate(_square_hold(300), 2, [move], squared={5})
+    assert result.accepted == ()
+    assert result.rejected[0].kind == "in_square"
+    assert result.rejected[0].reason == "unit 5 is in square with enemy cavalry 300 m away"
+
+
+def test_an_attack_on_a_squared_unit_is_rejected_when_cavalry_is_close() -> None:
+    attack = AttackIntent(unit=5, target=1)
+    result = OrderValidator().validate(_square_hold(300), 2, [attack], squared={5})
+    assert result.accepted == ()
+    assert result.rejected[0].kind == "in_square"
+
+
+def test_a_move_on_a_squared_unit_passes_when_cavalry_is_400_m_away() -> None:
+    move = MoveIntent(unit=5, x=10, z=20)
+    result = OrderValidator().validate(_square_hold(400), 2, [move], squared={5})
+    assert result.accepted == (move,)
+    assert result.rejected == ()
+
+
+def test_a_move_on_a_squared_unit_passes_when_there_is_no_cavalry() -> None:
+    move = MoveIntent(unit=5, x=10, z=20)
+    result = OrderValidator().validate(_square_hold(None), 2, [move], squared={5})
+    assert result.accepted == (move,)
+    assert result.rejected == ()
+
+
+def test_halt_on_a_squared_unit_is_allowed_when_cavalry_is_close() -> None:
+    halt = HaltIntent(unit=5)
+    result = OrderValidator().validate(_square_hold(300), 2, [halt], squared={5})
+    assert result.accepted == (halt,)
+    assert result.rejected == ()
+
+
+def test_cavalry_under_25_men_does_not_hold_a_square() -> None:
+    move = MoveIntent(unit=5, x=10, z=20)
+    result = OrderValidator().validate(_square_hold(300, men=24), 2, [move], squared={5})
+    assert result.accepted == (move,)
+    assert result.rejected == ()
+
+
 def test_halt_and_release_are_accepted_for_the_general() -> None:
     halt = HaltIntent(unit=1)
     release = ReleaseIntent(unit=1)

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from tw_general.models.battle_state import BattleState, Unit, UnitType
+from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit, UnitType
 from tw_general.models.decision import LineIntent, MoveIntent
 from tw_general.repositories.commander_files import CommanderFiles
 from tw_general.repositories.playbook import PlaybookRepository
@@ -111,6 +111,37 @@ def test_ties_keep_the_lower_unit_index() -> None:
     assert [unit.index for unit in ordered] == [3, 4, 5]
 
 
+def test_line_skips_a_squared_unit() -> None:
+    state, book = _five()
+    moves = line_moves(state, 2, LineIntent(z=200), book, squared={3})
+    assert [move.unit for move in moves] == [4, 7, 6, 5]
+
+
+def test_line_skips_a_unit_already_in_its_slot() -> None:
+    state, book = _five()
+    placed = []
+    for unit in state.units:
+        if unit.alliance == 2 and unit.index == 3:
+            placed.append(unit.model_copy(update={"x": -220.0, "z": 200.0}))
+        else:
+            placed.append(unit)
+    moves = line_moves(_state(*placed), 2, LineIntent(z=200), book)
+    assert 3 not in [move.unit for move in moves]
+    assert {4, 5, 6, 7} <= {move.unit for move in moves}
+
+
+def test_line_still_moves_a_unit_just_outside_its_slot() -> None:
+    state, book = _five()
+    placed = []
+    for unit in state.units:
+        if unit.alliance == 2 and unit.index == 3:
+            placed.append(unit.model_copy(update={"x": -220.0, "z": 184.0}))
+        else:
+            placed.append(unit)
+    moves = line_moves(_state(*placed), 2, LineIntent(z=200), book)
+    assert 3 in [move.unit for move in moves]
+
+
 def test_routing_and_gone_units_are_skipped() -> None:
     state = _state(
         _unit(2, 3, 0, 0, men=100),
@@ -180,6 +211,82 @@ def test_the_model_order_for_a_unit_overrides_its_line_slot(
     assert isinstance(accepted, list)
     marked = [item for item in accepted if isinstance(item, dict) and item.get("mark") == "line"]
     assert {item["unit"] for item in marked} == {3, 5, 6, 7}
+
+
+def _square_battle(cavalry_x: float | None) -> BattleState:
+    ours = _unit(2, 5, 0, 0)
+    units = [ours]
+    if cavalry_x is not None:
+        units.append(_unit(1, 2, cavalry_x, 0, kind=UnitType.cav))
+    else:
+        units.append(_unit(1, 1, 0, 400))
+    return BattleState(
+        tick=4,
+        units=units,
+        reflexes=[Reflex(unit=5, action=ReflexKind.square)],
+    )
+
+
+def test_a_model_move_on_a_squared_unit_is_rejected_when_cavalry_is_close(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state = _square_battle(300)
+    decider = CommanderDecider(tmp_path / "commander", tmp_path / "run")
+    decider.decide(state, "ignored")
+    _drop(tmp_path, [{"action": "move", "unit": 5, "x": 10, "z": 20, "run": False}])
+    sent = decider.decide(state, "ignored")
+    assert sent.orders == []
+    rejected = _result(tmp_path)["rejected"]
+    assert isinstance(rejected, list)
+    assert rejected[0]["reason"] == "unit 5 is in square with enemy cavalry 300 m away"
+
+
+def test_a_model_move_on_a_squared_unit_passes_when_cavalry_is_far(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state = _square_battle(400)
+    decider = CommanderDecider(tmp_path / "commander", tmp_path / "run")
+    decider.decide(state, "ignored")
+    _drop(tmp_path, [{"action": "move", "unit": 5, "x": 10, "z": 20, "run": False}])
+    sent = decider.decide(state, "ignored")
+    moved = [order for order in sent.orders if isinstance(order, MoveIntent)]
+    assert [order.unit for order in moved] == [5]
+
+
+def test_a_model_move_on_a_squared_unit_passes_when_no_cavalry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state = _square_battle(None)
+    decider = CommanderDecider(tmp_path / "commander", tmp_path / "run")
+    decider.decide(state, "ignored")
+    _drop(tmp_path, [{"action": "move", "unit": 5, "x": 10, "z": 20, "run": False}])
+    sent = decider.decide(state, "ignored")
+    moved = [order for order in sent.orders if isinstance(order, MoveIntent)]
+    assert [order.unit for order in moved] == [5]
+
+
+def test_a_squared_unit_is_left_out_of_a_line_with_no_rejection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _five()
+    squared = BattleState(
+        tick=4,
+        units=state.units,
+        reflexes=[Reflex(unit=3, action=ReflexKind.square)],
+    )
+    decider = CommanderDecider(tmp_path / "commander", tmp_path / "run", abilities=book)
+    decider.decide(squared, "ignored")
+    _drop(tmp_path, [{"action": "line", "z": 200}])
+    sent = decider.decide(squared, "ignored")
+    moved = [order.unit for order in sent.orders if isinstance(order, MoveIntent)]
+    assert 3 not in moved
+    assert {4, 5, 6, 7} <= set(moved)
+    rejected = _result(tmp_path)["rejected"]
+    assert rejected == []
 
 
 def test_send_accepts_a_line_order(tmp_path: Path) -> None:
