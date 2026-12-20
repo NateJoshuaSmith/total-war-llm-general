@@ -43,6 +43,7 @@ from tw_general.services.line_order import (
     skirmish_on_orders,
     skirmishers,
 )
+from tw_general.services.line_regroup import REGROUP_COOLDOWN_S, REGROUP_MARK, regroup_orders
 from tw_general.services.order_validator import DEFAULT_MAX_COORD_M, OrderValidator
 from tw_general.services.report import (
     FULL_REPORT_EVERY,
@@ -129,6 +130,8 @@ class CommanderDecider:
         self._line_front = line_front if line_front is not None else LineFront()
         self._skirmish_started = False
         self._light_started = False
+        self._regroup_until: dict[int, float] = {}
+        self._men_history: list[dict[int, int]] = []
 
     def prepare(self) -> None:
         """Empty the commander folder. The bridge calls this once, at start."""
@@ -146,6 +149,8 @@ class CommanderDecider:
         self._line_front.clear()
         self._skirmish_started = False
         self._light_started = False
+        self._regroup_until = {}
+        self._men_history = []
 
     def set_log_wing(self, wing: str | None) -> None:
         """Tag this loop's log lines. None leaves them as they are today."""
@@ -408,6 +413,9 @@ class CommanderDecider:
         auto_accepted, auto_rejected = self._auto_engage(state, accepted, owners)
         accepted.extend(auto_accepted)
         rejected.extend(auto_rejected)
+        regroup_accepted, regroup_rejected = self._regroup(state, accepted, owners)
+        accepted.extend(regroup_accepted)
+        rejected.extend(regroup_rejected)
         start_accepted, start_rejected = self._skirmish_start(state, accepted, owners)
         accepted.extend(start_accepted)
         rejected.extend(start_rejected)
@@ -425,15 +433,25 @@ class CommanderDecider:
         auto_ids = {id(order) for order in auto_accepted}
         line_ids = {id(order) for order in line_accepted}
         withdraw_ids = {id(order) for order in withdraw_accepted}
+        regroup_ids = {id(order) for order in regroup_accepted}
         start_ids = {id(order) for order in start_accepted}
         light_ids = {id(order) for order in light_accepted}
         logged = [_order_json(order) for order in applied] + [
             _order_json(
                 order,
-                mark=_mark(order, auto_ids, line_ids, withdraw_ids, start_ids, light_ids),
+                mark=_mark(
+                    order,
+                    auto_ids,
+                    line_ids,
+                    withdraw_ids,
+                    regroup_ids,
+                    start_ids,
+                    light_ids,
+                ),
             )
             for order in accepted
         ]
+        self._remember_men(state)
         self._record(parsed.request_id, parsed.plan, logged, rejected, seconds)
         return Decision(
             orders=accepted,
@@ -489,6 +507,77 @@ class CommanderDecider:
             if isinstance(item.intent, MoveIntent) and item.intent in proposed
         ]
         return auto_accepted, auto_rejected
+
+    def _regroup(
+        self,
+        state: BattleState,
+        accepted: list[OrderIntent],
+        owners: dict[int, str] | None,
+    ) -> tuple[list[MoveIntent], list[dict[str, object]]]:
+        """Turn or close up idle line infantry after the general's own orders."""
+        if self._wing is not None:
+            return [], []
+        ordered = {order.unit for order in accepted}
+        now_s = state.tick * SCRIPT_TICK_S
+        proposed = regroup_orders(
+            state,
+            self._our_alliance,
+            abilities=self._abilities,
+            squared=self._squared,
+            ordered=ordered,
+            owned=self._auto_engage_owned(state),
+            cooldown_until=self._regroup_until,
+            lost_men=self._lost_men(state),
+            now_s=now_s,
+        )
+        if not proposed:
+            return [], []
+        extra = self._validator.validate(
+            state,
+            self._our_alliance,
+            [*accepted, *proposed],
+            owner=self._wing,
+            owners=owners,
+            squared=self._squared,
+        )
+        regroup_accepted = [
+            order for order in extra.accepted if isinstance(order, MoveIntent) and order in proposed
+        ]
+        until = now_s + REGROUP_COOLDOWN_S
+        for order in regroup_accepted:
+            self._regroup_until[order.unit] = until
+        regroup_rejected = [
+            {
+                "order": _order_json(item.intent, mark=REGROUP_MARK),
+                "reason": f"{REGROUP_MARK}: {item.reason}",
+            }
+            for item in extra.rejected
+            if isinstance(item.intent, MoveIntent) and item.intent in proposed
+        ]
+        return regroup_accepted, regroup_rejected
+
+    def _lost_men(self, state: BattleState) -> set[int]:
+        current = {
+            unit.index: unit.men
+            for unit in state.units
+            if unit.alliance == self._our_alliance and unit.army == 1
+        }
+        lost: set[int] = set()
+        for snapshot in self._men_history:
+            for index, men in current.items():
+                previous = snapshot.get(index)
+                if previous is not None and men < previous:
+                    lost.add(index)
+        return lost
+
+    def _remember_men(self, state: BattleState) -> None:
+        snapshot = {
+            unit.index: unit.men
+            for unit in state.units
+            if unit.alliance == self._our_alliance and unit.army == 1
+        }
+        self._men_history.append(snapshot)
+        self._men_history = self._men_history[-2:]
 
     def _expand_line(
         self,
@@ -994,6 +1083,7 @@ def _mark(
     auto_ids: set[int],
     line_ids: set[int],
     withdraw_ids: set[int],
+    regroup_ids: set[int],
     start_ids: set[int],
     light_ids: set[int],
 ) -> str | None:
@@ -1003,6 +1093,8 @@ def _mark(
         return WITHDRAW_MARK
     if id(order) in line_ids:
         return LINE_MARK
+    if id(order) in regroup_ids:
+        return REGROUP_MARK
     if id(order) in start_ids:
         return SKIRMISH_START_MARK
     if id(order) in light_ids:
