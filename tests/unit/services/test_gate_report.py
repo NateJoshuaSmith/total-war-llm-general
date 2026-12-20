@@ -33,6 +33,7 @@ def test_gate_report_counts_wins_losses_and_draws() -> None:
     text = format_gate_report(_TABLE, ["test1", "test2", "test3"])
     lines = text.splitlines()
     assert lines[0].startswith("Wins-losses-draws")
+    assert "neither side 2x the other" in lines[0]
     by_battle = {line.split()[0]: line for line in lines[2:]}
     # test1 vanilla is one win and one draw. Commander is one of each. The crash is left out.
     assert by_battle["test1"].split()[1:] == ["1-0-1", "1-1-1"]

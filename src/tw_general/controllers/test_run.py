@@ -108,13 +108,21 @@ def _crash_line(result: RunResult) -> str:
     return f"crash: last lua: {last}; {after} after Deployed; last click at {click}"
 
 
+def _winner_line(result: RunResult) -> str:
+    """The summary winner line. A time-limit end names the 2x rule."""
+    reason = result.end_reason or "no end seen"
+    if reason.startswith("time limit"):
+        minutes = reason.removeprefix("time limit (").removesuffix(" min)")
+        return f"winner: {result.winner or '-'} (time limit {minutes} min, 2x rule)"
+    return f"winner: {result.winner or '-'} ({reason}), {result.minutes_played} min of battle"
+
+
 def _full_battle_lines(result: RunResult) -> list[str]:
     start, end = result.men_start, result.men_end
     rejected = sum(result.rejections.values())
     reasons = ", ".join(f"{kind} {count}" for kind, count in sorted(result.rejections.items()))
     return [
-        f"winner: {result.winner or '-'} ({result.end_reason or 'no end seen'}), "
-        f"{result.minutes_played} min of battle",
+        _winner_line(result),
         f"men ours: {start.get('ours', '-')} -> {end.get('ours', '-')}, "
         f"theirs: {start.get('theirs', '-')} -> {end.get('theirs', '-')}",
         f"decisions handled: {_dash(result.decisions_handled)}, request to decision: "

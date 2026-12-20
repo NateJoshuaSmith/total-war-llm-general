@@ -33,6 +33,20 @@ def winner(state: BattleState, our_alliance: int) -> str:
     return "none"
 
 
+def timeout_winner(men: dict[str, int]) -> str:
+    """ours or theirs when one side has more than twice the other's men; else none.
+
+    Exactly twice is not enough. Both sides at zero is a draw.
+    """
+    ours = men.get("ours", 0)
+    theirs = men.get("theirs", 0)
+    if ours > 2 * theirs:
+        return "ours"
+    if theirs > 2 * ours:
+        return "theirs"
+    return "none"
+
+
 def percentile(values: list[float], fraction: float) -> float | None:
     """Nearest-rank percentile; None for no values."""
     if not values:

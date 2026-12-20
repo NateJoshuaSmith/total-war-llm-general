@@ -2,7 +2,9 @@
 
 The gate is Claude's win/loss record against the attacking AI, on test2, test3, test4, and ai_attacks. It passes when commander wins are more than commander losses across those battles.
 
-Each full battle (`test_run --full-battle`) adds a row to `eval/metrics.md`. Count `vanilla` and `commander`. A win is Winner `ours`, a loss is `theirs`, and a draw is `none` (the time limit). A crash, or any other winner cell, is not counted. Draws are not wins and not losses.
+Each full battle (`test_run --full-battle`) adds a row to `eval/metrics.md`. Count `vanilla` and `commander`. A win is Winner `ours`, a loss is `theirs`, and a draw is `none`. A crash, or any other winner cell, is not counted. Draws are not wins and not losses.
+
+When a full battle hits the time limit, or the game ends it with nobody beaten, the winner is scored by the 2x men rule: our men more than twice theirs is `ours`, their men more than twice ours is `theirs`, and anything else (including exactly twice, or both sides at zero) is `none`. A side that is beaten before the limit is still scored by who was beaten.
 
 `python -m tw_general.controllers.gate_report` reads that table and prints wins-losses-draws for test2, test3, test4, and ai_attacks. A battle that already has a row, such as test1, is printed after those. `--decider vanilla` writes no orders, so you can watch the game's AI. The gate uses the commander column.
 

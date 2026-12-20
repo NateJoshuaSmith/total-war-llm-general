@@ -37,7 +37,7 @@ class RunResult(BaseModel):
     scenario: str | None = None
     # Full battles only (test_run --full-battle).
     full_battle: bool = False
-    winner: str | None = None  # ours, theirs, or none (time limit)
+    winner: str | None = None  # ours, theirs, or none (2x rule at the time limit)
     end_reason: str | None = None
     minutes_played: float | None = None
     men_start: dict[str, int] = Field(default_factory=dict)  # ours / theirs

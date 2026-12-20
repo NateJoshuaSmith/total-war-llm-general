@@ -35,6 +35,14 @@ def test_summary_has_the_full_battle_lines() -> None:
     assert text.splitlines()[-1].startswith("logs:")
 
 
+def test_summary_time_limit_names_the_2x_rule() -> None:
+    result = _result()
+    result.end_reason = "time limit (20 min)"
+    result.minutes_played = 20.0
+    text = _summary(result)
+    assert "winner: ours (time limit 20 min, 2x rule)" in text
+
+
 def test_smoke_summary_has_no_full_battle_lines() -> None:
     assert "winner:" not in _summary(RunResult(passed=True, step="unit_moved"))
 

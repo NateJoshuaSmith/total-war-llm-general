@@ -36,7 +36,8 @@ def gate_counts(
 ) -> dict[str, dict[str, list[int]]]:
     """For each battle, vanilla and commander as [wins, losses, draws].
 
-    A win is Winner ``ours``, a loss is ``theirs``, a draw is ``none`` (the time limit).
+    A win is Winner ``ours``, a loss is ``theirs``, a draw is ``none``
+    (the time limit with neither side 2x the other).
     Battles with no counted rows stay at zero. A battle that only appears in the
     table is listed after the names we were given.
     """
@@ -59,7 +60,8 @@ def format_gate_report(text: str, battles: Sequence[str]) -> str:
     """The table a person reads. One line per battle, wins-losses-draws."""
     counts = gate_counts(parse_full_battle_rows(text), battles)
     lines = [
-        "Wins-losses-draws. A draw is the time limit (winner none). A crash is not counted.",
+        "Wins-losses-draws. A draw is the time limit with neither side 2x the other. "
+        "A crash is not counted.",
         f"{'Battle':<8} {'vanilla':<16} commander",
     ]
     for battle, sides in counts.items():

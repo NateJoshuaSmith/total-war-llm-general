@@ -10,7 +10,13 @@ from tw_general.models.decision import BridgeMetrics
 from tw_general.models.run_result import STEPS, RunResult
 from tw_general.models.scenario import ScenarioProgress
 from tw_general.services.battle_over import battle_over
-from tw_general.services.battle_result import end_phase, men_by_side, percentile, winner
+from tw_general.services.battle_result import (
+    end_phase,
+    men_by_side,
+    percentile,
+    timeout_winner,
+    winner,
+)
 from tw_general.services.state_parser import parse_state
 
 # seq or seq/n. A single order logs seq. A batch logs seq/n, n being the o= line.
@@ -303,16 +309,30 @@ class RunService:
             if self.result.end_reason is None and battle_over(state):
                 self.result.end_reason = "one side beaten"
         if self.result.end_reason is not None:
-            self.result.winner = (
-                winner(self._last_state, self._our_alliance) if self._last_state else "none"
-            )
+            self.result.winner = self._winner_when_ended()
             self._reach("battle_over")
             return True
         if now - self._battle_started_at > self._t.max_battle_s:
             self.result.end_reason = f"time limit ({self._t.max_battle_s / 60:.0f} min)"
-            self.result.winner = "none"
+            self.result.winner = self._timeout_winner()
             return True
         return False
+
+    def _winner_when_ended(self) -> str:
+        """Beaten sides use winner(); a game end with nobody beaten uses the 2x rule."""
+        if self._last_state is None:
+            return "none"
+        beaten = winner(self._last_state, self._our_alliance)
+        if beaten != "none":
+            return beaten
+        if self.result.end_reason == "one side beaten":
+            return "none"
+        return self._timeout_winner()
+
+    def _timeout_winner(self) -> str:
+        if self._last_state is None:
+            return "none"
+        return timeout_winner(men_by_side(self._last_state, self._our_alliance))
 
     def _latest_state(self) -> BattleState | None:
         text = self._read_state()
