@@ -19,7 +19,7 @@ Hold your ground and shoot: one solid row of infantry firing is how we win. Go d
 5. When at least one of our infantry units has an enemy in `within150`, each infantry unit with none in `within150` (not in square, not light infantry) gets a `move` to 85 m from the enemy infantry on its `near` line, facing it (`angle` towards it). This is how units flank. Keep the two end units in the row.
 6. `battle` reads `winning`, `cav300` is none: advance the whole row once with a new `line` z about 60 m nearer the enemy, then wait 3 minutes. If `battle` is level, advance once after the lines have held 3 minutes. If enemy infantry is marching at us, hold and let it close.
 7. An enemy unit listed routing or under 35%, and one of ours has at least twice its men: `attack` it with that unit. Otherwise never melee.
-8. Units in `idle` need a job from steps 3 to 7. Walk everywhere (`run: false`).
+8. Units in `idle` need a job from steps 3 to 7. Walk when no enemy is within 150 m; the bridge makes units run when one is.
 
 ## Guns
 

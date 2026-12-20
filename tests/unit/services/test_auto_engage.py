@@ -220,7 +220,7 @@ def _log(tmp_path: Path) -> list[dict[str, object]]:
 def test_a_hold_sends_idle_infantry_in_and_marks_the_log(tmp_path: Path) -> None:
     ours = _unit(2, 1, 0, 0)
     enemy = _unit(1, 1, 0, 150)
-    expected = _stand_off(1, ours, enemy)
+    expected = _stand_off(1, ours, enemy).model_copy(update={"run": True})
     decider = _idle_battle(tmp_path, ours, enemy)
     _drop(tmp_path, IDLE_AFTER_TICKS, [])
     sent = decider.decide(_state(IDLE_AFTER_TICKS + 1, ours, enemy), "ignored")
@@ -232,7 +232,7 @@ def test_a_hold_sends_idle_infantry_in_and_marks_the_log(tmp_path: Path) -> None
             "unit": 1,
             "x": expected.x,
             "z": expected.z,
-            "run": False,
+            "run": True,
             "angle": expected.angle,
             "width": expected.width,
             "mark": "auto-engage",
