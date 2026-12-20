@@ -57,11 +57,12 @@ local rosters = {}
 -- reflex_square=0 in the orders file turns the reflex off.
 local square_trigger_m = 250
 local charge_closing_m = 15
-local square_release_m = 200
-local square_release_ticks = 2
+local square_release_m = 350
+local square_release_ticks = 4
 local square_cooldown_ticks = 3
--- Enemy infantry this close: do not form square, and leave if no cavalry is this close.
+-- Enemy infantry this close: do not form square, and leave if no cavalry is within 250 m.
 local square_infantry_m = 120
+local square_infantry_cav_m = 250
 -- Cavalry with fewer living men than this is not a charge.
 local square_min_cav_men = 25
 -- A unit coming out of square ignores a move, attack or halt on the same tick.
@@ -141,10 +142,11 @@ function twllm_test_reset()
   test_lines = {}
   square_trigger_m = 250
   charge_closing_m = 15
-  square_release_m = 200
-  square_release_ticks = 2
+  square_release_m = 350
+  square_release_ticks = 4
   square_cooldown_ticks = 3
   square_infantry_m = 120
+  square_infantry_cav_m = 250
   square_min_cav_men = 25
   square_leave_wait_ticks = 1
   reflex_enabled = true
@@ -1606,7 +1608,7 @@ local function apply_square_reflex()
       if our_infantry(row) and not hands_off then
         if in_reflex_square[row.index] or general_square[row.index] then
           local near = living_near(row, enemies, "inf", square_infantry_m)
-            and not living_near(row, enemies, "cav", square_infantry_m)
+            and not living_near(row, enemies, "cav", square_infantry_cav_m)
           leave_square(row, enemies, near)
         else
           local threat = best_threat(row, enemies)

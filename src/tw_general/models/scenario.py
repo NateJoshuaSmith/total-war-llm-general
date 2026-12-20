@@ -76,7 +76,7 @@ class ReflexClosingStep(_Step):
 class ReflexReleaseStep(_Step):
     """Set how far cavalry must be before a reflex square is left, and send no orders.
 
-    A test setting. 50 means cavalry at 112 m counts as gone. 200 is the battle default.
+    A test setting. 50 means cavalry at 112 m counts as gone. 350 is the battle default.
     It may also set reflex_closing_m, and both go in the same file.
     """
 
