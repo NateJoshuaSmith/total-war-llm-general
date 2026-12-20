@@ -160,6 +160,76 @@ def test_test6_is_evenly_matched() -> None:
     ]
 
 
+_EVEN_GUNS_OURS = [
+    "Gen_Johann_Beaulieu",
+    "Inf_Line_Austrian_German_Fusiliers",
+    "Inf_Line_Austrian_German_Fusiliers",
+    "Inf_Gren_Austrian_German_Grenadiers",
+    "Inf_Line_Austrian_German_Fusiliers",
+    "Inf_Line_Austrian_German_Fusiliers",
+    "Art_Foot_Austrian_12_lber",
+    "Cav_Heavy_Austrian_Dragoons",
+]
+_EVEN_GUNS_THEIRS = [
+    "Gen_Early_Napoleon",
+    "Inf_Line_French_Fusiliers",
+    "Inf_Line_French_Fusiliers",
+    "Inf_Gren_French_Grenadiers",
+    "Inf_Line_French_Fusiliers",
+    "Inf_Line_French_Fusiliers",
+    "Art_Foot_French_12_lber",
+    "Cav_Heavy_French_Dragoons",
+]
+_EVEN_GUNS_OURS_POS = [
+    (0, 450),
+    (-160, 360),
+    (-80, 360),
+    (0, 360),
+    (80, 360),
+    (160, 360),
+    (0, 440),
+    (200, 420),
+]
+_EVEN_GUNS_THEIRS_POS = [
+    (0, -450),
+    (-160, -360),
+    (-80, -360),
+    (0, -360),
+    (80, -360),
+    (160, -360),
+    (0, -440),
+    (-200, -420),
+]
+
+
+def _assert_even_guns(name: str, timeout_winner: int) -> None:
+    battle, sides = _built(name)
+    assert battle.name == name
+    assert battle.opponent == "ai"
+    assert battle.our_side == 0
+    assert battle.our_alliance == 1
+    assert battle.timeout_winner == timeout_winner
+    assert [len(side) for side in sides] == [8, 8]
+    assert sides[0] == _EVEN_GUNS_OURS
+    assert sides[1] == _EVEN_GUNS_THEIRS
+    ours, theirs = battle.sides
+    assert [unit.experience for unit in ours.units] == [unit.experience for unit in theirs.units]
+    assert [unit.experience for unit in ours.units] == [1, 0, 0, 1, 0, 0, 0, 1]
+    assert ours.units[0].general is not None
+    assert theirs.units[0].general is not None
+    assert ours.units[0].general.experience == theirs.units[0].general.experience
+    assert [(unit.x, unit.z) for unit in ours.units] == _EVEN_GUNS_OURS_POS
+    assert [(unit.x, unit.z) for unit in theirs.units] == _EVEN_GUNS_THEIRS_POS
+
+
+def test_test7_is_evenly_matched_and_we_defend() -> None:
+    _assert_even_guns("test7", 0)
+
+
+def test_test8_is_evenly_matched_and_we_attack() -> None:
+    _assert_even_guns("test8", 1)
+
+
 def test_french_probe_has_the_french_types_the_gate_battles_use() -> None:
     probe, sides = _built("french_probe")
     assert probe.our_side == 0
