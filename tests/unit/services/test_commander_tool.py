@@ -265,6 +265,24 @@ def test_send_rejects_a_plan_that_is_not_one_line(tmp_path: Path) -> None:
     assert not (folder / "decision.json").exists()
 
 
+def test_send_refuses_an_unknown_top_level_key(tmp_path: Path) -> None:
+    tool, folder = _tool(tmp_path)
+    raw = json.dumps(
+        {
+            "request_id": 1,
+            "plan": "assign the left",
+            "commands": [{"action": "assign", "wing": "left", "units": [3]}],
+        }
+    )
+    code, text = tool.send(raw)
+    assert code == EXIT_BAD_DECISION
+    assert "unknown key 'commands'" in text
+    assert "request_id" in text
+    assert "plan" in text
+    assert "orders" in text
+    assert not (folder / "decision.json").exists()
+
+
 def test_send_rejects_broken_json_and_a_missing_request(tmp_path: Path) -> None:
     tool, folder = _tool(tmp_path)
     code, text = tool.send("{")

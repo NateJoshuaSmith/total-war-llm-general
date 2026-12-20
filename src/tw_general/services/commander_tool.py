@@ -28,6 +28,8 @@ CAMERA_REASON = "camera is for tests only"
 LINE_REASON = "only the general can form a line"
 
 _VALUE_PREFIX = "Value error, "
+_ALLOWED_DECISION_KEYS = ("request_id", "plan", "orders")
+_ALLOWED_DECISION_KEY_SET = frozenset(_ALLOWED_DECISION_KEYS)
 
 
 class CommanderTool:
@@ -183,7 +185,7 @@ def _parse_decision(
     *,
     wing: bool = False,
 ) -> tuple[CommanderDecision | None, list[str]]:
-    problems: list[str] = []
+    problems: list[str] = _unknown_key_problems(payload)
     decision: CommanderDecision | None
     try:
         decision = CommanderDecision.model_validate(payload)
@@ -197,6 +199,15 @@ def _parse_decision(
     if problems:
         return None, problems
     return decision, []
+
+
+def _unknown_key_problems(payload: dict[str, object]) -> list[str]:
+    """Refuse keys the send format does not use, so a mistyped list is not a silent hold."""
+    extra = sorted(key for key in payload if key not in _ALLOWED_DECISION_KEY_SET)
+    if not extra:
+        return []
+    allowed = ", ".join(_ALLOWED_DECISION_KEYS)
+    return [f"unknown key '{key}'; allowed keys: {allowed}" for key in extra]
 
 
 def _camera_problems(payload: dict[str, object], decision: CommanderDecision | None) -> list[str]:
