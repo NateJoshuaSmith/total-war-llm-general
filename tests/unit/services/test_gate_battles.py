@@ -113,6 +113,53 @@ def test_test4_is_a_full_army_with_a_normal_mix() -> None:
     assert sides[0][0] == "Gen_Johann_Beaulieu"
 
 
+def test_test6_is_evenly_matched() -> None:
+    battle, sides = _built("test6")
+    assert battle.name == "test6"
+    assert battle.opponent == "ai"
+    assert battle.our_side == 0
+    assert battle.our_alliance == 1
+    assert battle.timeout_winner == 0
+    assert [len(side) for side in sides] == [6, 6]
+    assert sides[0] == [
+        "Gen_Johann_Beaulieu",
+        "Inf_Line_Austrian_German_Fusiliers",
+        "Inf_Line_Austrian_German_Fusiliers",
+        "Inf_Gren_Austrian_German_Grenadiers",
+        "Inf_Line_Austrian_German_Fusiliers",
+        "Inf_Line_Austrian_German_Fusiliers",
+    ]
+    assert sides[1] == [
+        "Gen_Early_Napoleon",
+        "Inf_Line_French_Fusiliers",
+        "Inf_Line_French_Fusiliers",
+        "Inf_Gren_French_Grenadiers",
+        "Inf_Line_French_Fusiliers",
+        "Inf_Line_French_Fusiliers",
+    ]
+    ours, theirs = battle.sides
+    assert [unit.experience for unit in ours.units] == [unit.experience for unit in theirs.units]
+    assert ours.units[0].general is not None
+    assert theirs.units[0].general is not None
+    assert ours.units[0].general.experience == theirs.units[0].general.experience
+    assert [(unit.x, unit.z) for unit in ours.units] == [
+        (0, 450),
+        (-160, 360),
+        (-80, 360),
+        (0, 360),
+        (80, 360),
+        (160, 360),
+    ]
+    assert [(unit.x, unit.z) for unit in theirs.units] == [
+        (0, -450),
+        (-160, -360),
+        (-80, -360),
+        (0, -360),
+        (80, -360),
+        (160, -360),
+    ]
+
+
 def test_french_probe_has_the_french_types_the_gate_battles_use() -> None:
     probe, sides = _built("french_probe")
     assert probe.our_side == 0
