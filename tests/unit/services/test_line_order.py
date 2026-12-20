@@ -387,6 +387,56 @@ def test_militia_stays_in_the_middle_of_the_row() -> None:
     assert 4 not in row
 
 
+def test_the_first_decision_turns_skirmish_on_for_light_infantry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _five()
+    decider = CommanderDecider(tmp_path / "commander", tmp_path / "run", abilities=book)
+    decider.decide(state, "ignored")
+    _drop(tmp_path, [])
+    sent = decider.decide(state, "ignored")
+    skirmish = [
+        order
+        for order in sent.orders
+        if isinstance(order, ToggleIntent) and order.action == "skirmish"
+    ]
+    assert [(order.unit, order.on) for order in skirmish] == [(4, True)]
+    accepted = _result(tmp_path)["accepted"]
+    assert isinstance(accepted, list)
+    marked = [
+        item for item in accepted if isinstance(item, dict) and item.get("mark") == "skirmish-start"
+    ]
+    assert [(item.get("unit"), item.get("on")) for item in marked] == [(4, True)]
+    _drop(tmp_path, [])
+    again = decider.decide(state, "ignored")
+    assert [
+        order
+        for order in again.orders
+        if isinstance(order, ToggleIntent) and order.action == "skirmish"
+    ] == []
+
+
+def test_the_first_decision_adds_nothing_without_light_infantry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    ours = [
+        _unit(2, 3, -40, 0, men=120),
+        _unit(2, 5, 0, 0, men=100),
+        _unit(2, 6, 20, 5, men=90),
+        _unit(2, 7, 40, 0, men=70),
+    ]
+    state = _state(*ours, _unit(1, 1, 0, 400))
+    book = _book({3: _LINE, 5: _LINE, 6: _LINE, 7: _MILITIA}, _TABLE)
+    decider = CommanderDecider(tmp_path / "commander", tmp_path / "run", abilities=book)
+    decider.decide(state, "ignored")
+    _drop(tmp_path, [])
+    sent = decider.decide(state, "ignored")
+    assert sent.orders == []
+    assert _result(tmp_path)["accepted"] == []
+
+
 def test_a_line_turns_skirmish_on_for_light_infantry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
