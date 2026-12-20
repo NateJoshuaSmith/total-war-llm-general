@@ -17,8 +17,6 @@
 -- and abilities all use that stable number. A unit that has left is written with gone=1.
 -- After orders, infantry forms square on its own when enemy cavalry closes,
 -- and leaves square once that cavalry has gone. reflex_square=0 turns it off.
--- square_units=3,5,6 lists the units that may form square. Absent tries every
--- infantry unit. A unit the game refuses once is skipped for the rest of the battle.
 -- reflex_closing_m (0 to 50) is a test setting for how much closing counts.
 -- reflex_release_m (0 to 1000) is a test setting for how far cavalry must be
 -- before a square is left. Absent leaves that distance at 200.
@@ -71,9 +69,6 @@ local square_min_cav_men = 25
 -- Hold that order and apply it this many ticks later.
 local square_leave_wait_ticks = 1
 local reflex_enabled = true
--- Nil means no list yet: every infantry unit may be tried. A table is the allow list.
-local square_allowed = nil
-local last_square_units_seq = nil
 local in_reflex_square = {}
 local general_square = {}
 -- Move, attack or halt held until the unit has left square.
@@ -155,8 +150,6 @@ function twllm_test_reset()
   square_min_cav_men = 25
   square_leave_wait_ticks = 1
   reflex_enabled = true
-  square_allowed = nil
-  last_square_units_seq = nil
   in_reflex_square = {}
   general_square = {}
   pending_after_square = {}
@@ -856,48 +849,6 @@ local function read_orders()
   return text or ""
 end
 
--- Empty means nobody. Comma-separated stable ids, no spaces. Nil is a bad list.
-local function parse_square_units_text(raw)
-  local text = trim(raw)
-  if text == "" then return {} end
-  if text:find("[^%d,]") or text:sub(1, 1) == "," or text:sub(-1) == ","
-      or text:find(",,", 1, true) then
-    return nil
-  end
-  local allowed = {}
-  for token in string.gmatch(text, "[^,]+") do
-    local n = finite_number(token)
-    if n == nil or n % 1 ~= 0 or n < 1 then return nil end
-    allowed[n] = true
-  end
-  return allowed
-end
-
--- Reads square_units= on its own. The order parser is left unchanged.
--- Absent leaves the last list. A leftover seq from deploy is ignored.
-function twllm_read_square_units()
-  local text = read_orders()
-  if text == nil or text == "" then return end
-  local seq_text, raw = nil, nil
-  for line in (text:gsub("\r\n", "\n"):gsub("\r", "\n") .. "\n"):gmatch("(.-)\n") do
-    line = trim(line)
-    local seq = line:match("^seq=(.*)$")
-    if seq ~= nil then seq_text = trim(seq) end
-    local value = line:match("^square_units=(.*)$")
-    if value ~= nil then raw = value end
-  end
-  if raw == nil or seq_text == nil then return end
-  if seq_text == last_seq_text or seq_text == last_square_units_seq then return end
-  last_square_units_seq = seq_text
-  local allowed = parse_square_units_text(raw)
-  if allowed == nil then
-    log("bad square_units")
-    return
-  end
-  square_allowed = allowed
-  log("reflex square_units=" .. trim(raw))
-end
-
 local function gone_coord(value)
   if value == nil then return "0.0" end
   return string.format("%.1f", value)
@@ -1576,13 +1527,7 @@ local function toggle_square(index, unit)
   return false
 end
 
-local function may_form_square(index)
-  if square_allowed == nil then return true end
-  return square_allowed[index] == true
-end
-
 local function form_square(row, threat)
-  if not may_form_square(row.index) then return end
   if not toggle_square(row.index, row.unit) then return end
   in_reflex_square[row.index] = true
   quiet_ticks[row.index] = 0
@@ -1919,8 +1864,6 @@ function twllm_tick()
   reflex_lines = {}
   local ok_ids, err_ids = pcall(refresh_rosters)
   if not ok_ids then log_tick_error(err_ids) end
-  local ok_units, err_units = pcall(twllm_read_square_units)
-  if not ok_units then log_tick_error(err_units) end
   local ok_order, err_order = pcall(apply_order)
   if not ok_order then log_tick_error(err_order) end
   local ok_pending, err_pending = pcall(apply_pending_after_square)

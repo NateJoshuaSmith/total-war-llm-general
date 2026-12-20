@@ -39,7 +39,6 @@ class _Repository:
         self.batch_faces: list[float | None] = []
         self.face_files: list[tuple[int, float]] = []
         self.setting_files: list[tuple[int, float | None, float | None]] = []
-        self.square_units: list[list[int] | tuple[int, ...] | None] = []
 
     def write(
         self,
@@ -55,7 +54,6 @@ class _Repository:
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
         reflex_face_m: float | None = None,
-        square_units: list[int] | tuple[int, ...] | None = None,
     ) -> None:
         self.orders.append(order)
         self.order_speeds.append(speed)
@@ -63,7 +61,6 @@ class _Repository:
         self.closings.append(reflex_closing_m)
         self.releases.append(reflex_release_m)
         self.faces.append(reflex_face_m)
-        self.square_units.append(square_units)
 
     def write_batch(
         self,
@@ -74,7 +71,6 @@ class _Repository:
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
         reflex_face_m: float | None = None,
-        square_units: list[int] | tuple[int, ...] | None = None,
     ) -> None:
         self.batches.append((seq, list(orders)))
         self.batch_speeds.append(speed)
@@ -82,34 +78,15 @@ class _Repository:
         self.batch_closings.append(reflex_closing_m)
         self.batch_releases.append(reflex_release_m)
         self.batch_faces.append(reflex_face_m)
-        self.square_units.append(square_units)
 
-    def write_reflex_closing(
-        self,
-        seq: int,
-        metres: float,
-        square_units: list[int] | tuple[int, ...] | None = None,
-    ) -> None:
+    def write_reflex_closing(self, seq: int, metres: float) -> None:
         self.closing_files.append((seq, metres))
-        self.square_units.append(square_units)
 
-    def write_reflex_release(
-        self,
-        seq: int,
-        metres: float,
-        square_units: list[int] | tuple[int, ...] | None = None,
-    ) -> None:
+    def write_reflex_release(self, seq: int, metres: float) -> None:
         self.release_files.append((seq, metres))
-        self.square_units.append(square_units)
 
-    def write_reflex_face(
-        self,
-        seq: int,
-        metres: float,
-        square_units: list[int] | tuple[int, ...] | None = None,
-    ) -> None:
+    def write_reflex_face(self, seq: int, metres: float) -> None:
         self.face_files.append((seq, metres))
-        self.square_units.append(square_units)
 
     def write_reflex_settings(
         self,
@@ -117,30 +94,15 @@ class _Repository:
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
         reflex_face_m: float | None = None,
-        square_units: list[int] | tuple[int, ...] | None = None,
     ) -> None:
         self.setting_files.append((seq, reflex_closing_m, reflex_release_m))
-        self.square_units.append(square_units)
 
-    def write_speed(
-        self,
-        seq: int,
-        speed: float,
-        plan: str | None = None,
-        square_units: list[int] | tuple[int, ...] | None = None,
-    ) -> None:
+    def write_speed(self, seq: int, speed: float, plan: str | None = None) -> None:
         self.speeds.append((seq, speed))
         self.order_plans.append(plan)
-        self.square_units.append(square_units)
 
-    def write_plan(
-        self,
-        seq: int,
-        plan: str,
-        square_units: list[int] | tuple[int, ...] | None = None,
-    ) -> None:
+    def write_plan(self, seq: int, plan: str) -> None:
         self.plans.append((seq, plan))
-        self.square_units.append(square_units)
 
 
 def test_seq_comes_from_the_clock() -> None:

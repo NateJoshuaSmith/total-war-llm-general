@@ -82,20 +82,6 @@ def format_face(metres: float) -> str:
     return _format_metres(metres, 300, "reflex_face_m")
 
 
-def format_square_units(units: Sequence[int]) -> str:
-    """Comma-separated stable ids for square_units. An empty list writes an empty value."""
-    numbers: list[int] = []
-    seen: set[int] = set()
-    for unit in units:
-        if isinstance(unit, bool) or not isinstance(unit, int) or unit < 1:
-            raise ValueError("square_units must be positive integers")
-        if unit not in seen:
-            seen.add(unit)
-            numbers.append(unit)
-    numbers.sort()
-    return ",".join(str(number) for number in numbers)
-
-
 _PLAN_MAX = 120
 
 
@@ -118,7 +104,6 @@ def _finish(
     reflex_closing_m: float | None = None,
     reflex_release_m: float | None = None,
     reflex_face_m: float | None = None,
-    square_units: Sequence[int] | None = None,
 ) -> bytes:
     lines = [f"seq={seq}"]
     if speed is not None:
@@ -134,8 +119,6 @@ def _finish(
         lines.append(f"reflex_release_m={format_release(reflex_release_m)}")
     if reflex_face_m is not None:
         lines.append(f"reflex_face_m={format_face(reflex_face_m)}")
-    if square_units is not None:
-        lines.append(f"square_units={format_square_units(square_units)}")
     lines.extend(body)
     lines.append("end")
     return ("\n".join(lines) + "\n").encode("ascii")
@@ -150,7 +133,6 @@ def _render_batch(
     reflex_closing_m: float | None = None,
     reflex_release_m: float | None = None,
     reflex_face_m: float | None = None,
-    square_units: Sequence[int] | None = None,
 ) -> bytes:
     return _finish(
         seq,
@@ -161,7 +143,6 @@ def _render_batch(
         reflex_closing_m,
         reflex_release_m,
         reflex_face_m,
-        square_units,
     )
 
 
@@ -207,7 +188,6 @@ def _render(
     reflex_closing_m: float | None = None,
     reflex_release_m: float | None = None,
     reflex_face_m: float | None = None,
-    square_units: Sequence[int] | None = None,
 ) -> bytes:
     return _finish(
         order.seq,
@@ -218,7 +198,6 @@ def _render(
         reflex_closing_m,
         reflex_release_m,
         reflex_face_m,
-        square_units,
     )
 
 
@@ -235,7 +214,6 @@ class OrdersFileRepository:
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
         reflex_face_m: float | None = None,
-        square_units: Sequence[int] | None = None,
     ) -> None:
         self._commit(
             _render(
@@ -246,7 +224,6 @@ class OrdersFileRepository:
                 reflex_closing_m,
                 reflex_release_m,
                 reflex_face_m,
-                square_units,
             )
         )
 
@@ -260,7 +237,6 @@ class OrdersFileRepository:
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
         reflex_face_m: float | None = None,
-        square_units: Sequence[int] | None = None,
     ) -> None:
         self._commit(
             _render_batch(
@@ -272,49 +248,34 @@ class OrdersFileRepository:
                 reflex_closing_m,
                 reflex_release_m,
                 reflex_face_m,
-                square_units,
             )
         )
 
-    def write_speed(
-        self,
-        seq: int,
-        speed: float,
-        plan: str | None = None,
-        square_units: Sequence[int] | None = None,
-    ) -> None:
+    def write_speed(self, seq: int, speed: float, plan: str | None = None) -> None:
         """A file with seq, speed and end, and no orders. plan= is included when set."""
-        self._commit(_finish(seq, [], speed, plan, square_units=square_units))
+        self._commit(_finish(seq, [], speed, plan))
 
-    def write_plan(self, seq: int, plan: str, square_units: Sequence[int] | None = None) -> None:
+    def write_plan(self, seq: int, plan: str) -> None:
         """A file with seq, plan and end, and no orders. An empty plan is refused."""
         if not sanitize_plan(plan):
             raise ValueError("plan is empty")
-        self._commit(_finish(seq, [], None, plan, square_units=square_units))
+        self._commit(_finish(seq, [], None, plan))
 
     def write_reflex(self, seq: int, enabled: bool) -> None:
         """A file with seq, reflex_square and end, and no orders. 1 is on, 0 is off."""
         self._commit(_finish(seq, [], None, None, enabled))
 
-    def write_reflex_closing(
-        self, seq: int, metres: float, square_units: Sequence[int] | None = None
-    ) -> None:
+    def write_reflex_closing(self, seq: int, metres: float) -> None:
         """A file with seq, reflex_closing_m and end, and no orders. 0 to 50 metres."""
-        self._commit(_finish(seq, [], None, None, None, metres, square_units=square_units))
+        self._commit(_finish(seq, [], None, None, None, metres))
 
-    def write_reflex_release(
-        self, seq: int, metres: float, square_units: Sequence[int] | None = None
-    ) -> None:
+    def write_reflex_release(self, seq: int, metres: float) -> None:
         """A file with seq, reflex_release_m and end, and no orders. 0 to 1000 metres."""
-        self._commit(_finish(seq, [], None, None, None, None, metres, square_units=square_units))
+        self._commit(_finish(seq, [], None, None, None, None, metres))
 
-    def write_reflex_face(
-        self, seq: int, metres: float, square_units: Sequence[int] | None = None
-    ) -> None:
+    def write_reflex_face(self, seq: int, metres: float) -> None:
         """A file with seq, reflex_face_m and end, and no orders. 0 to 300 metres."""
-        self._commit(
-            _finish(seq, [], None, None, None, None, None, metres, square_units=square_units)
-        )
+        self._commit(_finish(seq, [], None, None, None, None, None, metres))
 
     def write_reflex_settings(
         self,
@@ -322,21 +283,10 @@ class OrdersFileRepository:
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
         reflex_face_m: float | None = None,
-        square_units: Sequence[int] | None = None,
     ) -> None:
         """A file with seq, whichever reflex distances are set, and end. No orders."""
         self._commit(
-            _finish(
-                seq,
-                [],
-                None,
-                None,
-                None,
-                reflex_closing_m,
-                reflex_release_m,
-                reflex_face_m,
-                square_units,
-            )
+            _finish(seq, [], None, None, None, reflex_closing_m, reflex_release_m, reflex_face_m)
         )
 
     def _commit(self, payload: bytes) -> None:

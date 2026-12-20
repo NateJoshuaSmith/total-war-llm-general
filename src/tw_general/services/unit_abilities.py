@@ -4,7 +4,6 @@ import re
 from collections.abc import Mapping, Sequence
 
 from tw_general.models.battle import Battle
-from tw_general.models.battle_state import Unit
 from tw_general.repositories.unit_abilities import MENU_ABILITIES
 
 # The game's own refusal. The name is on the attempt line just before this FAILED line.
@@ -147,23 +146,6 @@ class AbilityBook:
         if known is None:
             return True
         return name in known
-
-    def square_units(self, units: Sequence[Unit], alliance: int) -> tuple[int, ...]:
-        """Stable ids of our living units that may still form square.
-
-        A gone unit is left out. A unit whose table entry has no square, or
-        whose square this battle already refused, is left out. An unknown type
-        is kept, the same way any other ability is still offered.
-        """
-        found = [
-            unit.index
-            for unit in units
-            if unit.alliance == alliance
-            and unit.army == 1
-            and not unit.gone
-            and self.allows(unit.index, "square_formation")
-        ]
-        return tuple(sorted(found))
 
     def note_log_line(self, line: str) -> bool:
         """Remember a refusal. True the first time this unit and ability are seen.

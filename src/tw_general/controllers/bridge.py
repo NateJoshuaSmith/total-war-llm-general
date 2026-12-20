@@ -217,12 +217,10 @@ def main(argv: list[str] | None = None) -> None:
         battle = _load_battle(args.battle, log)
         our_alliance = _our_alliance(battle, args.battle, log)
         # The probe orders every ability, including ones the table will later refuse.
-        # The square list still uses the table on every run.
-        square_book = _load_ability_book(battle, args.battle, our_alliance, log)
         abilities = None
         lua_log = None
         if args.decider == "commander":
-            abilities = square_book
+            abilities = _load_ability_book(battle, args.battle, our_alliance, log)
             lua_log = LogTail(game_dir / "twllm_bridge_log.txt")
             lua_log.skip_existing()
         decider = _make_decider(args, run_dir, log, abilities, our_alliance)
@@ -237,7 +235,6 @@ def main(argv: list[str] | None = None) -> None:
             display=args.display,
             abilities=abilities,
             lua_log=lua_log,
-            square_book=square_book,
         )
         log.info(
             "bridge started: decider=%s scenario=%s display=%s battle=%s game_dir=%s",
