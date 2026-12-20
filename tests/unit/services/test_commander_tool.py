@@ -335,7 +335,6 @@ def test_playbook_is_one_page_of_tactics() -> None:
         "30%",
         "flank",
         "Hold your ground",
-        "reserve",
         "artillery",
         "Commanding wings",
     ):

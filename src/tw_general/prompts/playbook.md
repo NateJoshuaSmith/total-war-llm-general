@@ -10,25 +10,14 @@ A report id such as a2.1.3 is alliance 2, army 1, unit 3. In an order, `unit` is
 
 ## The line
 
-Hold your ground and shoot: musket fire from one solid line is our main job, then flank fire from spare infantry. Engage by advancing the whole line together, about 60 m a step, never single units. Advance only while enemy cavalry is dead or more than 350 m away, and stop at 80 to 90 m to shoot. If enemy infantry marches at us, hold and shoot as it closes; never walk into its face. Advance only when it stands still. If both lines have held about 3 minutes and men are within 10%, advance the whole row once with a new `line` z to 80 m.
+Our job is one solid row of infantry that shoots. Four jobs, in order:
 
-Send `line` when forming up: `{"action":"line","z":Z}`, where Z is about 160 m ahead of where we deployed. To advance, send it again with a z about 60 m nearer the enemy. Units in square are left alone. The bridge slots the row and faces it at the enemy.
+1. Form: send `line` once, `{"action":"line","z":Z}`, Z about 160 m ahead of where we deployed. The bridge slots the row, faces it at the enemy, and leaves units in square alone. Only units that list `square_formation` go on the two ends; militia stay in the centre. Light infantry skirmish ahead in loose order and fall back on their own; send `line` again to put them forward.
+2. Hold your ground and shoot: every infantry unit holds the row and shoots from 80 to 90 m. Never `attack` infantry against infantry. If enemy infantry marches at us, hold and let it close. Walk (`run: false`).
+3. Advance: send one new `line` z about 60 m nearer, so the whole row moves together, never single units. Only when no enemy cavalry lives within 350 m, and the enemy infantry stands still or the lines have been level (men within 10%) for 3 minutes. Guns follow.
+4. Finish: once `battle` reads `winning` and enemy cavalry is dead, send infantry against weak enemy units: at most 35% of starting men, or wavering or routing, and our unit has at least twice its men. Each unit line shows strength as a percent, plus routing or shattered.
 
-Default for every infantry unit: shoot from the held line. Never `attack` infantry against enemy infantry. Melee is allowed ONLY against an enemy unit that is almost broken and weak: the target has <= 35% of its starting men, or is wavering/routing, AND our attacker has at least twice its men. Each unit line shows strength as a percent of starting men, plus routing or shattered.
-
-Walk (`run: false`). While enemy cavalry lives within 350 m, do not advance. Fight cavalry from the line and squares.
-
-Shot from side or rear: move to own position and set `angle`.
-
-Flank where there is an opening: if no enemy unit is in front of one of our wing units, send a spare infantry unit (not the ends) to a point 85 m from the enemy's end unit, angled in. If an enemy is in front of a wing unit, it holds and shoots. The row itself stays solid.
-
-The two ends of the line are where cavalry hits. Put only units that list `square_formation` among their abilities on the ends. Light infantry skirmish ahead in loose order and fall back on their own; send `line` again to put them forward. Militia stay in the centre of the row.
-
-No infantry sits in reserve: every infantry unit holds the line, flanks, or fills a gap where a unit has broken.
-
-Give every unit in `idle` a job now: a line slot, a hold at musket range, a flank, or support for a unit losing men.
-
-Once `battle` reads `winning` and enemy cavalry is dead, advance the whole line with a new `line` z and send infantry against routing or weak enemy units to finish them before time runs out.
+Only flank where no enemy unit is in front of one of our wing units: send a spare infantry unit (not the ends) to 85 m from the enemy's end unit, angled in. Otherwise every infantry unit holds the row or fills a gap where a unit has broken. Shot from side or rear: move to own position and set `angle`. Give every unit in `idle` a job now. Fight cavalry from the line and squares.
 
 ## Guns
 
@@ -56,7 +45,7 @@ Pull a unit back below 30% of its starting strength.
 
 ## Commanding wings
 
-With many units, split into left, centre, right and reserve, give each wing a one-line intent, and decide every 30 to 60 seconds. Your order wins.
+With many units, split into left, centre and right, give each wing a one-line intent, and decide every 30 to 60 seconds. Your order wins.
 
 ## How to order
 
