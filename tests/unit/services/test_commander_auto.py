@@ -16,6 +16,7 @@ from tw_general.services.commander_auto import (
     CommanderAuto,
     clip_plan,
     extract_decision,
+    keep_send_keys,
 )
 from tw_general.services.commander_tool import EXIT_BATTLE_OVER, EXIT_TIMEOUT, CommanderTool
 from tw_general.services.report import build_report
@@ -136,6 +137,15 @@ def test_clip_plan_cuts_to_120_characters() -> None:
     same, cut = clip_plan(json.dumps({"plan": "hold", "orders": []}))
     assert cut is False
     assert json.loads(same)["plan"] == "hold"
+
+
+def test_keep_send_keys_drops_extra_fields() -> None:
+    kept, dropped = keep_send_keys(json.dumps({"plan": "hold", "orders": [], "reasoning": "quiet"}))
+    assert dropped == ["reasoning"]
+    assert json.loads(kept) == {"plan": "hold", "orders": []}
+    same, dropped = keep_send_keys(json.dumps({"plan": "hold", "orders": []}))
+    assert dropped == []
+    assert json.loads(same) == {"plan": "hold", "orders": []}
 
 
 def test_prompt_contains_playbook_menu_memory_and_report(tmp_path: Path) -> None:
@@ -417,6 +427,41 @@ def test_a_request_resets_the_timeout_count(tmp_path: Path) -> None:
     assert client.prompts
     saved = json.loads((folder / "decision.json").read_text(encoding="utf-8"))
     assert saved["plan"] == "hold"
+
+
+def test_a_reply_with_reasoning_still_sends_its_orders(tmp_path: Path) -> None:
+    clock = _Clock()
+    client = _FakeClient(
+        [
+            _ok(
+                json.dumps(
+                    {
+                        "plan": "hold",
+                        "orders": [{"action": "halt", "unit": 1}],
+                        "reasoning": "the ridge is quiet",
+                    }
+                )
+            )
+        ]
+    )
+    auto, folder = _loop(tmp_path, client, clock, every_s=0.0)
+    logs: list[str] = []
+    auto._log = logs.append
+
+    def on_ask(count: int) -> None:
+        _write_request(folder, 2, battle_over=True)
+
+    client.on_ask = on_ask
+    _write_request(folder, 1)
+    assert auto.run() == EXIT_BATTLE_OVER
+    saved = json.loads((folder / "decision.json").read_text(encoding="utf-8"))
+    assert saved["plan"] == "hold"
+    assert saved["orders"] == [{"action": "halt", "unit": 1}]
+    assert "reasoning" not in saved
+    line = _log_lines(folder)[0]
+    assert line["sent"] is True
+    assert line["dropped_keys"] == ["reasoning"]
+    assert any("dropped keys: reasoning" in item for item in logs)
 
 
 def test_a_long_plan_is_cut_and_sent(tmp_path: Path) -> None:
