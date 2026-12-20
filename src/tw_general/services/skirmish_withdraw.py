@@ -63,7 +63,7 @@ def withdraw_orders(
             continue
         if unit.index in front.withdrawn and _behind(unit, front.z, sign):
             continue
-        if not _threatened(unit, foes):
+        if not threatened(unit, foes):
             continue
         if distance(unit.x, unit.z, unit.x, dest_z) <= WITHDRAW_SLOT_M and _behind(
             unit, front.z, sign
@@ -83,7 +83,8 @@ def withdraw_orders(
     return orders
 
 
-def _threatened(unit: Unit, foes: list[Unit]) -> bool:
+def threatened(unit: Unit, foes: list[Unit]) -> bool:
+    """True when living enemy infantry is within 120 m or cavalry within 250 m."""
     for foe in foes:
         gap = distance(unit.x, unit.z, foe.x, foe.z)
         if foe.type is UnitType.inf and gap <= WITHDRAW_INF_M:
