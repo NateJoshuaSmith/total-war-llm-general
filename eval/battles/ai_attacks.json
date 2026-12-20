@@ -1,5 +1,7 @@
 {
   "name": "ai_attacks",
+  "opponent": "ai",
+  "our_side": 0,
   "timeout_winner": 0,
   "map": "BattleTerrain/presets/nap_mp_grassy_flatlands/",
   "climate": "lc_eu_central_humid",
