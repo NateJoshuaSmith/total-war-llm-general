@@ -151,6 +151,7 @@ def test_summary_lines_always_appear() -> None:
         "cav300",
         "flanked",
         "reserve",
+        "cavalry",
         "below50",
         "idle",
         "guns_threat",

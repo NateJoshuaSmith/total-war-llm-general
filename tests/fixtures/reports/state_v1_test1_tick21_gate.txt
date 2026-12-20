@@ -18,6 +18,7 @@ within150: none
 cav300: none
 flanked: none
 reserve: none
+cavalry: none
 below50: none
 idle: none
 guns_threat: none
