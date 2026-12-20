@@ -32,6 +32,7 @@ def test_summary_has_the_full_battle_lines() -> None:
     assert "decisions handled: 30, request to decision: p50 11.0 s, max 28.0 s" in text
     assert "report chars: p50 400, max 900" in text
     assert "orders rejected: 3 (dead 2, off_map 1), bridge tick errors: 0" in text
+    assert "tick errors: 0" in text
     assert text.splitlines()[-1].startswith("logs:")
 
 
@@ -45,6 +46,21 @@ def test_summary_time_limit_names_the_2x_rule() -> None:
 
 def test_smoke_summary_has_no_full_battle_lines() -> None:
     assert "winner:" not in _summary(RunResult(passed=True, step="unit_moved"))
+    assert "tick errors: 0" in _summary(RunResult(passed=True, step="unit_moved"))
+
+
+def test_summary_shows_the_tick_error_count_and_the_first_line() -> None:
+    text = _summary(
+        RunResult(
+            passed=True,
+            step="battle_over",
+            full_battle=True,
+            tick_errors=2,
+            tick_error_first="tick ERR: 'for' limit must be a number",
+        )
+    )
+    assert "tick errors: 2" in text
+    assert "first tick error: tick ERR: 'for' limit must be a number" in text
 
 
 def test_crash_summary_names_the_last_lua_line_deployed_gap_and_click() -> None:

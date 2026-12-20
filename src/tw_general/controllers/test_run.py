@@ -81,6 +81,7 @@ def _summary(result: RunResult) -> str:
         f"{verdict} at step '{result.step}' after {result.seconds:.0f} s"
         + (f" (scenario {result.scenario})" if result.scenario else ""),
         f"error: {result.error or '-'}",
+        *_tick_error_lines(result),
         *([_crash_line(result)] if _crashed(result) else []),
         f"decisions: {result.decisions}, p50 {result.decision_ms_p50} ms, "
         f"p95 {result.decision_ms_p95} ms, max {result.decision_ms_max} ms",
@@ -91,6 +92,13 @@ def _summary(result: RunResult) -> str:
     if result.full_battle:
         lines[-1:-1] = _full_battle_lines(result)
     return "\n".join(lines)
+
+
+def _tick_error_lines(result: RunResult) -> list[str]:
+    lines = [f"tick errors: {result.tick_errors}"]
+    if result.tick_errors > 0 and result.tick_error_first:
+        lines.append(f"first tick error: {result.tick_error_first}")
+    return lines
 
 
 def _crashed(result: RunResult) -> bool:
