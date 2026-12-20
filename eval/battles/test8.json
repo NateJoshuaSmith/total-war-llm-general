@@ -1,0 +1,141 @@
+{
+  "name": "test8",
+  "opponent": "ai",
+  "our_side": 0,
+  "timeout_winner": 1,
+  "map": "BattleTerrain/presets/nap_mp_grassy_flatlands/",
+  "climate": "lc_eu_central_humid",
+  "sides": [
+    {
+      "faction": "ita_austrian_alliance",
+      "zone": {
+        "x": 0,
+        "z": 400,
+        "width": 800,
+        "height": 200
+      },
+      "facing": 3.14,
+      "units": [
+        {
+          "type": "Gen_Johann_Beaulieu",
+          "x": 0,
+          "z": 450,
+          "experience": 1,
+          "general": {
+            "name": "Johann Beaulieu",
+            "experience": 5,
+            "portrait": "data\\UI\\Portraits\\custom\\cards\\beaulieu.tga"
+          }
+        },
+        {
+          "type": "Inf_Line_Austrian_German_Fusiliers",
+          "x": -160,
+          "z": 360,
+          "experience": 0
+        },
+        {
+          "type": "Inf_Line_Austrian_German_Fusiliers",
+          "x": -80,
+          "z": 360,
+          "experience": 0
+        },
+        {
+          "type": "Inf_Gren_Austrian_German_Grenadiers",
+          "x": 0,
+          "z": 360,
+          "experience": 1
+        },
+        {
+          "type": "Inf_Line_Austrian_German_Fusiliers",
+          "x": 80,
+          "z": 360,
+          "experience": 0
+        },
+        {
+          "type": "Inf_Line_Austrian_German_Fusiliers",
+          "x": 160,
+          "z": 360,
+          "experience": 0
+        },
+        {
+          "type": "Art_Foot_Austrian_12_lber",
+          "x": 0,
+          "z": 440,
+          "experience": 0
+        },
+        {
+          "type": "Cav_Heavy_Austrian_Dragoons",
+          "x": 200,
+          "z": 420,
+          "experience": 1
+        }
+      ]
+    },
+    {
+      "faction": "ita_french_republic",
+      "zone": {
+        "x": 0,
+        "z": -400,
+        "width": 800,
+        "height": 200
+      },
+      "facing": 0,
+      "units": [
+        {
+          "type": "Gen_Early_Napoleon",
+          "x": 0,
+          "z": -450,
+          "experience": 1,
+          "general": {
+            "name": "Napoleon Bonaparte",
+            "experience": 5,
+            "portrait": "data\\UI\\Portraits\\custom\\cards\\napoleon_y.tga",
+            "category": "napoleon"
+          }
+        },
+        {
+          "type": "Inf_Line_French_Fusiliers",
+          "x": -160,
+          "z": -360,
+          "experience": 0
+        },
+        {
+          "type": "Inf_Line_French_Fusiliers",
+          "x": -80,
+          "z": -360,
+          "experience": 0
+        },
+        {
+          "type": "Inf_Gren_French_Grenadiers",
+          "x": 0,
+          "z": -360,
+          "experience": 1
+        },
+        {
+          "type": "Inf_Line_French_Fusiliers",
+          "x": 80,
+          "z": -360,
+          "experience": 0
+        },
+        {
+          "type": "Inf_Line_French_Fusiliers",
+          "x": 160,
+          "z": -360,
+          "experience": 0
+        },
+        {
+          "type": "Art_Foot_French_12_lber",
+          "x": 0,
+          "z": -440,
+          "experience": 0
+        },
+        {
+          "type": "Cav_Heavy_French_Dragoons",
+          "x": -200,
+          "z": -420,
+          "experience": 1
+        }
+      ]
+    }
+  ]
+}

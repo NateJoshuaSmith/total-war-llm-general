@@ -16,6 +16,14 @@
       {"tag": "special_ability", "text": "wedge_formation"}
     ]
   },
+  "Cav_Heavy_Austrian_Dragoons": {
+    "unit_category": "cavalry",
+    "num_soldiers": 60,
+    "width": 18.00,
+    "capabilities": [
+      {"tag": "special_ability", "text": "wedge_formation"}
+    ]
+  },
   "Inf_Gren_French_Grenadiers": {
     "unit_category": "infantry",
     "num_soldiers": 160,
@@ -66,6 +74,18 @@
     ]
   },
   "Art_Foot_Austrian_12_lber": {
+    "unit_category": "artillery",
+    "num_soldiers": 32,
+    "width": 19.00,
+    "capabilities": [
+      {"tag": "special_ability", "text": "unlimber"},
+      {"tag": "shot_type", "text": "round_shot"},
+      {"tag": "shot_type", "text": "canister"},
+      {"tag": "special_ability", "text": "artillery_accuracy_boost"},
+      {"tag": "special_ability", "text": "artillery_rof_boost"}
+    ]
+  },
+  "Art_Foot_French_12_lber": {
     "unit_category": "artillery",
     "num_soldiers": 32,
     "width": 19.00,
