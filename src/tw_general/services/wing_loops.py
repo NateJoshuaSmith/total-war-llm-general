@@ -14,6 +14,7 @@ from tw_general.models.decision import (
     ReleaseIntent,
 )
 from tw_general.services.commander_decider import CommanderDecider
+from tw_general.services.line_order import LineFront
 from tw_general.services.order_validator import MAX_ORDERS, OrderValidator
 from tw_general.services.report import FULL_REPORT_EVERY
 from tw_general.services.unit_abilities import AbilityBook
@@ -57,6 +58,7 @@ class WingLoops:
         self._full_every = full_report_every
         self._notes = HandoverNotes()
         self._store = WingRosterService(self._dir / "roster.json", logger=self._logger)
+        self._line_front = LineFront()
         self._general = self._make(None)
         self._wings: dict[str, CommanderDecider] = {}
         self._seen_wings: list[str] | None = None
@@ -122,6 +124,7 @@ class WingLoops:
             hand_back_s=self._hand_back_s,
             abilities=self._abilities,
             full_report_every=self._full_every,
+            line_front=self._line_front,
         )
 
 

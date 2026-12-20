@@ -10,7 +10,7 @@ A report id such as a2.1.3 is alliance 2, army 1, unit 3. In an order, `unit` is
 
 ## The line
 
-Send `line` ONCE when forming up: `{"action":"line","z":Z}`, where Z is about 160 m ahead of where we deployed. Send it again only if the front moves. Units in square are left alone. The bridge slots each infantry unit, puts units that can square on the ends, and faces them at the enemy.
+Send `line` ONCE when forming up: `{"action":"line","z":Z}`, where Z is about 160 m ahead of where we deployed. Send it again only if the front moves. Units in square are left alone. The bridge slots the row and faces it at the enemy.
 
 Default for every infantry unit: get into musket range (80-90 m) and shoot. Never `attack` infantry against enemy infantry. Auto-engage never charges; only you may send an `attack`. Melee is allowed ONLY against an enemy unit that is almost broken and weak: the target has <= 35% of its starting men, or is wavering/routing, AND our attacker has at least twice its men. Weak-target melee is the only exception. Each unit line shows strength as a percent of starting men, plus routing or shattered.
 
@@ -22,7 +22,7 @@ Shot from side or rear: move to own position and set `angle`.
 
 Once the line is shooting, send spare or reserve infantry (not the ends, not the gun guard) to a point 85 m from the enemy's end unit, angled in, so its fire hits the flank. Two of ours on one of theirs beats an even trade.
 
-The two ends of the line are where cavalry hits. Put only units that list `square_formation` among their abilities on the ends. Light infantry and militia cannot form square: put them in the centre, or beside the guns as the guard.
+The two ends of the line are where cavalry hits. Put only units that list `square_formation` among their abilities on the ends. Light infantry skirmish ahead in loose order and fall back on their own; send `line` again to put them forward. Militia stay in the centre of the row.
 
 Keep one fresh infantry unit in reserve behind each flank, to meet cavalry or fill a gap. That is the only reserve: every other infantry unit joins the fight. A full-strength unit standing idle while the line is engaged is wasted.
 

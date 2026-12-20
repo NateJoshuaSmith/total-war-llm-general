@@ -122,6 +122,10 @@ class AbilityBook:
         self._denied: dict[int, set[str]] = {}
         self._previous = ""
 
+    def type_name(self, index: int) -> str | None:
+        """Catalogue type from the battle file, such as Inf_Light_Austrian_Grenzers."""
+        return self._types.get(index)
+
     def offered(self, index: int) -> tuple[str, ...] | None:
         """Abilities to list. None means the table has no entry for this unit."""
         known = self._known(index)

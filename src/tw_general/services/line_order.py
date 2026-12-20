@@ -4,13 +4,36 @@ import math
 from collections.abc import Callable, Collection
 
 from tw_general.models.battle_state import BattleState, Unit, UnitType
-from tw_general.models.decision import LineIntent, MoveIntent
+from tw_general.models.decision import LineIntent, MoveIntent, ToggleIntent
 from tw_general.services.unit_abilities import AbilityBook
 
 LINE_MARK = "line"
 LINE_WIDTH_M = 90.0
 LINE_SLOT_M = 15.0
 SQUARE_ABILITY = "square_formation"
+LIGHT_PREFIX = "Inf_Light_"
+SKIRMISH_AHEAD_M = 100.0
+SKIRMISH_SPACING_M = 80.0
+SKIRMISH_WIDTH_M = 80.0
+
+
+class LineFront:
+    """Last line the general formed, and which skirmishers have fallen back."""
+
+    def __init__(self) -> None:
+        self.z: float | None = None
+        self.x_center: float = 0.0
+        self.withdrawn: set[int] = set()
+
+    def clear(self) -> None:
+        self.z = None
+        self.x_center = 0.0
+        self.withdrawn = set()
+
+    def form(self, z: float, x_center: float) -> None:
+        self.z = z
+        self.x_center = x_center
+        self.withdrawn = set()
 
 
 def line_moves(
@@ -23,36 +46,55 @@ def line_moves(
     """Walk each living infantry unit to its slot on the row.
 
     Cavalry and guns stay out. Routing, shattered, dead and gone units are
-    skipped. Units that can form square take the two ends, strongest
-    outermost. Units that cannot form square take the middle, then the rest
-    fill in by men. Ties keep the lower unit index first. A unit already in
-    square, or already within 15 m of its slot, is left where it is.
+    skipped. Light infantry leave the row and skirmish ahead of it. Units
+    that can form square take the two ends, strongest outermost. Units that
+    cannot form square take the middle, then the rest fill in by men. Ties
+    keep the lower unit index first. A unit already in square, or already
+    within 15 m of its slot, is left where it is.
     """
     units = _line_units(state, our_alliance)
     if not units:
         return []
-    ordered = slot_units(units, lambda unit: _can_square(unit, abilities))
+    lights = [unit for unit in units if is_light_infantry(unit, abilities)]
+    light_ids = {unit.index for unit in lights}
+    row = [unit for unit in units if unit.index not in light_ids]
     enemy = _enemy_centroid(state, our_alliance)
     square = set() if squared is None else set(squared)
-    moves: list[MoveIntent] = []
-    count = len(ordered)
-    for index, unit in enumerate(ordered):
-        x = line.x_center + (index - (count - 1) / 2) * line.spacing
-        if unit.index in square:
-            continue
-        if math.hypot(unit.x - x, unit.z - line.z) <= LINE_SLOT_M:
-            continue
-        moves.append(
-            MoveIntent(
-                unit=unit.index,
-                x=x,
-                z=line.z,
-                run=False,
-                angle=_facing(x, line.z, enemy),
-                width=LINE_WIDTH_M,
-            )
-        )
+    moves = _row_moves(row, line, enemy, square, abilities)
+    moves.extend(_skirmish_moves(lights, line, enemy, square))
     return moves
+
+
+def skirmish_on_orders(
+    state: BattleState,
+    our_alliance: int,
+    abilities: AbilityBook | None = None,
+    skip: Collection[int] | None = None,
+) -> list[ToggleIntent]:
+    """Turn skirmish on for each light infantry unit the line is placing."""
+    named = set() if skip is None else set(skip)
+    return [
+        ToggleIntent(action="skirmish", unit=unit.index, on=True)
+        for unit in skirmishers(state, our_alliance, abilities)
+        if unit.index not in named
+    ]
+
+
+def skirmishers(
+    state: BattleState,
+    our_alliance: int,
+    abilities: AbilityBook | None = None,
+) -> list[Unit]:
+    """Living light infantry that the line keeps out of the row."""
+    return [unit for unit in _line_units(state, our_alliance) if is_light_infantry(unit, abilities)]
+
+
+def is_light_infantry(unit: Unit, abilities: AbilityBook | None) -> bool:
+    """True when the battle file names this unit as light infantry."""
+    if abilities is None or unit.type is not UnitType.inf:
+        return False
+    name = abilities.type_name(unit.index)
+    return name is not None and name.startswith(LIGHT_PREFIX)
 
 
 def slot_units(units: list[Unit], can_square: Callable[[Unit], bool]) -> list[Unit]:
@@ -90,6 +132,86 @@ def line_problem(line: LineIntent, max_coord: float) -> str | None:
             f"x_center {_num(line.x_center)} is more than {_num(max_coord)} m from the map centre"
         )
     return None
+
+
+def ahead_sign(line_z: float, enemy: tuple[float, float] | None) -> float:
+    """+1 when the enemy is on the +z side of the line, else -1."""
+    if enemy is None or enemy[1] >= line_z:
+        return 1.0
+    return -1.0
+
+
+def enemy_centroid(state: BattleState, our_alliance: int) -> tuple[float, float] | None:
+    return _enemy_centroid(state, our_alliance)
+
+
+def facing_enemy(x: float, z: float, enemy: tuple[float, float] | None) -> float:
+    return _facing(x, z, enemy)
+
+
+def _row_moves(
+    units: list[Unit],
+    line: LineIntent,
+    enemy: tuple[float, float] | None,
+    square: set[int],
+    abilities: AbilityBook | None,
+) -> list[MoveIntent]:
+    if not units:
+        return []
+    ordered = slot_units(units, lambda unit: _can_square(unit, abilities))
+    moves: list[MoveIntent] = []
+    count = len(ordered)
+    for index, unit in enumerate(ordered):
+        x = line.x_center + (index - (count - 1) / 2) * line.spacing
+        if unit.index in square:
+            continue
+        if math.hypot(unit.x - x, unit.z - line.z) <= LINE_SLOT_M:
+            continue
+        moves.append(
+            MoveIntent(
+                unit=unit.index,
+                x=x,
+                z=line.z,
+                run=False,
+                angle=_facing(x, line.z, enemy),
+                width=LINE_WIDTH_M,
+            )
+        )
+    return moves
+
+
+def _skirmish_moves(
+    units: list[Unit],
+    line: LineIntent,
+    enemy: tuple[float, float] | None,
+    square: set[int],
+) -> list[MoveIntent]:
+    if not units:
+        return []
+    ordered = sorted(units, key=lambda unit: (unit.x, unit.index))
+    z = line.z + SKIRMISH_AHEAD_M * ahead_sign(line.z, enemy)
+    count = len(ordered)
+    moves: list[MoveIntent] = []
+    for index, unit in enumerate(ordered):
+        if unit.index in square:
+            continue
+        if count == 1:
+            x = line.x_center
+        else:
+            x = line.x_center + (index - (count - 1) / 2) * SKIRMISH_SPACING_M
+        if math.hypot(unit.x - x, unit.z - z) <= LINE_SLOT_M:
+            continue
+        moves.append(
+            MoveIntent(
+                unit=unit.index,
+                x=x,
+                z=z,
+                run=False,
+                angle=_facing(x, z, enemy),
+                width=SKIRMISH_WIDTH_M,
+            )
+        )
+    return moves
 
 
 def _line_units(state: BattleState, our_alliance: int) -> list[Unit]:
