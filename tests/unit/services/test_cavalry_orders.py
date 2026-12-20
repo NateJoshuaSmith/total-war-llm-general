@@ -125,7 +125,7 @@ def test_pull_back_after_20_s_in_melee_and_recharge_after_15_s() -> None:
     )
     assert len(first) == 1
     assert isinstance(first[0], AttackIntent)
-    close = _unit(2, 8, 10, 0, kind=UnitType.cav)
+    close = _unit(2, 8, 25, 0, kind=UnitType.cav)
     started = cavalry_orders(
         _state(close, infantry, enemy),
         2,
@@ -133,7 +133,7 @@ def test_pull_back_after_20_s_in_melee_and_recharge_after_15_s() -> None:
         memory=memory,
         now_s=3.0,
     )
-    assert isinstance(started[0], AttackIntent)
+    assert started == []
     still = cavalry_orders(
         _state(close, infantry, enemy),
         2,
@@ -141,7 +141,7 @@ def test_pull_back_after_20_s_in_melee_and_recharge_after_15_s() -> None:
         memory=memory,
         now_s=21.0,
     )
-    assert isinstance(still[0], AttackIntent)
+    assert still == []
     pulled = cavalry_orders(
         _state(close, infantry, enemy),
         2,
@@ -368,3 +368,82 @@ def test_commander_marks_cavalry_orders_and_the_general_order_wins(
         isinstance(order, AttackIntent) and order.unit == 8 for order in overridden.orders
     )
     assert any(order.unit == 8 and order.action == "halt" for order in overridden.orders)
+
+
+def test_same_target_two_decisions_in_a_row_gives_one_order() -> None:
+    infantry = _unit(2, 3, 0, 0)
+    cav = _unit(2, 8, 40, 0, kind=UnitType.cav)
+    enemy_cav = _unit(1, 8, 0, 200, kind=UnitType.cav)
+    memory: dict[int, CavalryTrack] = {}
+    first = cavalry_orders(
+        _state(infantry, cav, enemy_cav),
+        2,
+        LineFront(),
+        memory=memory,
+        now_s=0.0,
+    )
+    assert len(first) == 1
+    assert isinstance(first[0], AttackIntent)
+    second = cavalry_orders(
+        _state(infantry, cav, enemy_cav),
+        2,
+        LineFront(),
+        memory=memory,
+        now_s=6.0,
+    )
+    assert second == []
+    assert cavalry_report(_state(infantry, cav, enemy_cav), 2, memory) == (
+        "a2.1.8 countering a1.1.8"
+    )
+
+
+def test_a_new_target_sends_a_new_order() -> None:
+    infantry = _unit(2, 3, 0, 0)
+    cav = _unit(2, 8, 40, 0, kind=UnitType.cav)
+    first_foe = _unit(1, 8, 0, 200, kind=UnitType.cav)
+    memory: dict[int, CavalryTrack] = {}
+    first = cavalry_orders(
+        _state(infantry, cav, first_foe),
+        2,
+        LineFront(),
+        memory=memory,
+        now_s=0.0,
+    )
+    assert isinstance(first[0], AttackIntent)
+    assert first[0].target == 8
+    next_foe = _unit(1, 9, 0, 180, kind=UnitType.cav)
+    second = cavalry_orders(
+        _state(infantry, cav, next_foe),
+        2,
+        LineFront(),
+        memory=memory,
+        now_s=6.0,
+    )
+    assert len(second) == 1
+    assert isinstance(second[0], AttackIntent)
+    assert second[0].target == 9
+
+
+def test_the_same_order_is_resent_after_31_s() -> None:
+    infantry = _unit(2, 3, 0, 0)
+    cav = _unit(2, 8, 40, 0, kind=UnitType.cav)
+    enemy_cav = _unit(1, 8, 0, 200, kind=UnitType.cav)
+    memory: dict[int, CavalryTrack] = {}
+    first = cavalry_orders(
+        _state(infantry, cav, enemy_cav),
+        2,
+        LineFront(),
+        memory=memory,
+        now_s=0.0,
+    )
+    assert len(first) == 1
+    later = cavalry_orders(
+        _state(infantry, cav, enemy_cav),
+        2,
+        LineFront(),
+        memory=memory,
+        now_s=31.0,
+    )
+    assert len(later) == 1
+    assert isinstance(later[0], AttackIntent)
+    assert later[0].target == 8

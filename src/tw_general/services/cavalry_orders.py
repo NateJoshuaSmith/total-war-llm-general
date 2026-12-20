@@ -15,7 +15,7 @@ from tw_general.services.report import distance, facing_side
 
 CAVALRY_MARK = "cavalry"
 RECOVER_FRACTION = 0.40
-MELEE_M = 15.0
+MELEE_M = 35.0
 MELEE_S = 20.0
 PULL_BACK_M = 100.0
 RECHARGE_S = 15.0
@@ -28,6 +28,7 @@ WAIT_COOLDOWN_S = 60.0
 WAIT_DRIFT_M = 30.0
 WAIT_BEHIND_M = 80.0
 CAVALRY_WIDTH_M = 40.0
+RESEND_S = 30.0
 _CHARGE_RULES = frozenset({"counter", "flank", "cleanup"})
 
 
@@ -42,6 +43,9 @@ class CavalryTrack:
         self.wait_until_s = 0.0
         self.deploy: tuple[float, float] | None = None
         self.note = "waiting"
+        self.last_rule: str | None = None
+        self.last_target: int | None = None
+        self.last_order_s: float | None = None
 
 
 def cavalry_orders(
@@ -66,7 +70,8 @@ def cavalry_orders(
         if not _available(unit, busy, allowed):
             continue
         order = _decide(unit, state, our_alliance, front, track, now_s)
-        if order is not None:
+        if order is not None and _should_send(track, now_s):
+            _remember_sent(track, now_s)
             orders.append(order)
     return orders
 
@@ -473,6 +478,20 @@ def _enemy_by_index(state: BattleState, our_alliance: int, index: int) -> Unit |
 
 def _guarded(gun: Unit, infantry: list[Unit]) -> bool:
     return any(distance(gun.x, gun.z, foe.x, foe.z) <= GUN_CLEAR_M for foe in infantry)
+
+
+def _should_send(track: CavalryTrack, now_s: float) -> bool:
+    if track.last_order_s is None:
+        return True
+    if track.rule != track.last_rule or track.target != track.last_target:
+        return True
+    return now_s - track.last_order_s > RESEND_S
+
+
+def _remember_sent(track: CavalryTrack, now_s: float) -> None:
+    track.last_rule = track.rule
+    track.last_target = track.target
+    track.last_order_s = now_s
 
 
 def _note_rule(track: CavalryTrack, rule: str, target: int | None) -> None:
