@@ -8,7 +8,7 @@ from tw_general.services.report import distance
 
 AUTO_ENGAGE_ENV = "TWLLM_AUTO_ENGAGE"
 AUTO_ENGAGE_MARK = "auto-engage"
-AUTO_ENGAGE_M = 400.0
+AUTO_ENGAGE_M = 150.0
 AUTO_ENGAGE_CAP = 3
 AUTO_ENGAGE_PER_TARGET = 2
 GUN_GUARD_M = 60.0
@@ -33,12 +33,12 @@ def auto_engage_orders(
 ) -> list[MoveIntent]:
     """Walk idle infantry to musket range of the nearest enemy.
 
-    Each unit gets the nearest living enemy infantry or cavalry within 400 m.
+    Each unit gets the nearest living enemy infantry or cavalry within 150 m.
     The walk stops 85 m from that target, facing it, width 90. A unit already
-    within 95 m stands and fires, so it gets no order. Guns, cavalry, squared
-    units, gun guards, and units already given a movement order this decision
-    are left alone. At most two auto-engaged units share a target, and at most
-    three orders are returned.
+    within 95 m stands and fires, so it gets no order. Units farther from every
+    enemy stay where they are. Guns, cavalry, squared units, gun guards, and
+    units already given a movement order this decision are left alone. At most
+    two auto-engaged units share a target, and at most three orders are returned.
     """
     if not idle:
         return []
