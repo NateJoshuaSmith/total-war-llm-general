@@ -359,6 +359,8 @@ def _placed(
     kind: UnitType,
     *,
     men: int = 100,
+    routing: bool = False,
+    shattered: bool = False,
 ) -> Unit:
     return Unit(
         alliance=alliance,
@@ -368,6 +370,8 @@ def _placed(
         z=z,
         men=men,
         type=kind,
+        routing=routing,
+        shattered=shattered,
     )
 
 
@@ -489,12 +493,29 @@ def test_a_retreating_general_move_is_accepted_when_already_at_the_front() -> No
     assert result.rejected == ()
 
 
-def _square_hold(cavalry_x: float | None, *, men: int = 100) -> BattleState:
+def _square_hold(
+    cavalry_x: float | None,
+    *,
+    men: int = 100,
+    routing: bool = False,
+    shattered: bool = False,
+) -> BattleState:
     units = [_placed(2, 5, 0, 0, UnitType.inf)]
     if cavalry_x is None:
         units.append(_placed(1, 1, 0, 400, UnitType.inf))
     else:
-        units.append(_placed(1, 2, cavalry_x, 0, UnitType.cav, men=men))
+        units.append(
+            _placed(
+                1,
+                2,
+                cavalry_x,
+                0,
+                UnitType.cav,
+                men=men,
+                routing=routing,
+                shattered=shattered,
+            )
+        )
         units.append(_placed(1, 1, 0, 400, UnitType.inf))
     return _state(*units)
 
@@ -538,6 +559,24 @@ def test_halt_on_a_squared_unit_is_allowed_when_cavalry_is_close() -> None:
 def test_cavalry_under_25_men_does_not_hold_a_square() -> None:
     move = MoveIntent(unit=5, x=10, z=20)
     result = OrderValidator().validate(_square_hold(300, men=24), 2, [move], squared={5})
+    assert result.accepted == (move,)
+    assert result.rejected == ()
+
+
+def test_routing_cavalry_does_not_hold_a_square() -> None:
+    move = MoveIntent(unit=5, x=10, z=20)
+    result = OrderValidator().validate(
+        _square_hold(300, men=40, routing=True), 2, [move], squared={5}
+    )
+    assert result.accepted == (move,)
+    assert result.rejected == ()
+
+
+def test_shattered_cavalry_does_not_hold_a_square() -> None:
+    move = MoveIntent(unit=5, x=10, z=20)
+    result = OrderValidator().validate(
+        _square_hold(300, men=40, shattered=True), 2, [move], squared={5}
+    )
     assert result.accepted == (move,)
     assert result.rejected == ()
 

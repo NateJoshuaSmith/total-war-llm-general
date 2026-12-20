@@ -398,6 +398,7 @@ def _alive_cavalry(unit: Unit) -> bool:
         and unit.men >= SQUARE_MIN_CAV_MEN
         and not unit.gone
         and not unit.routing
+        and not unit.shattered
     )
 
 

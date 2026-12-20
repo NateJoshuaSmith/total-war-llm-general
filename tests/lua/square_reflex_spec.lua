@@ -308,6 +308,93 @@ describe("cavalry square reflex", function()
     if not ok then error(err, 0) end
   end)
 
+  it("a 10-man cavalry remnant at 200 m does not keep the square", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      cavalry.state.men = 10
+      cavalry.state.x = 200
+      tick()
+      tick()
+      tick()
+      assert.are.equal(0, count_text("leaves square"))
+      tick()
+      assert.are.equal(1, count_text("reflex: unit 1 leaves square"))
+      assert.are.equal(2, ability_calls())
+      assert.is_truthy(state_text:find("reflex=1,unsquare", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("a 30-man cavalry unit at 300 m keeps the square", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      cavalry.state.men = 30
+      cavalry.state.x = 300
+      tick()
+      tick()
+      tick()
+      tick()
+      assert.are.equal(0, count_text("leaves square"))
+      assert.are.equal(1, ability_calls())
+      assert.is_nil(state_text:find("reflex=1,unsquare", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("a routing 40-man cavalry unit does not keep the square", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      cavalry.state.men = 40
+      cavalry.state.routing = true
+      cavalry.state.x = 200
+      tick()
+      tick()
+      tick()
+      assert.are.equal(0, count_text("leaves square"))
+      tick()
+      assert.are.equal(1, count_text("reflex: unit 1 leaves square"))
+      assert.are.equal(2, ability_calls())
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("a shattered 40-man cavalry unit does not keep the square", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      cavalry.state.men = 40
+      cavalry.state.shattered = true
+      cavalry.state.x = 200
+      tick()
+      tick()
+      tick()
+      assert.are.equal(0, count_text("leaves square"))
+      tick()
+      assert.are.equal(1, count_text("reflex: unit 1 leaves square"))
+      assert.are.equal(2, ability_calls())
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
   it("leaves square after cavalry stays at 400 m for 4 ticks", function()
     install()
     local ok, err = pcall(function()
