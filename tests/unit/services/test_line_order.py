@@ -6,13 +6,14 @@ import pytest
 from pydantic import ValidationError
 
 from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit, UnitType
-from tw_general.models.decision import LineIntent, MoveIntent
+from tw_general.models.decision import LineIntent, MoveIntent, ToggleIntent
 from tw_general.repositories.commander_files import CommanderFiles
 from tw_general.repositories.playbook import PlaybookRepository
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.commander_menu import menu_text
 from tw_general.services.commander_tool import EXIT_BAD_DECISION, EXIT_OK, CommanderTool
-from tw_general.services.line_order import line_moves, slot_units
+from tw_general.services.line_order import LineFront, line_moves, skirmish_on_orders, slot_units
+from tw_general.services.skirmish_withdraw import withdraw_orders
 from tw_general.services.unit_abilities import AbilityBook
 
 
@@ -53,10 +54,13 @@ def _book(types: dict[int, str], table: dict[str, list[str]]) -> AbilityBook:
     return AbilityBook(table, types)
 
 
+_LINE = "Inf_Line_Austrian_German_Fusiliers"
+_LIGHT = "Inf_Light_Austrian_Grenzers"
+_MILITIA = "Inf_Militia_Austrian_Landwehr"
 _TABLE = {
-    "Line": ["square_formation"],
-    "Light": [],
-    "Militia": [],
+    _LINE: ["square_formation"],
+    _LIGHT: [],
+    _MILITIA: [],
 }
 
 
@@ -69,20 +73,20 @@ def _five() -> tuple[BattleState, AbilityBook]:
         _unit(2, 7, 40, 0, men=70),
     ]
     enemy = _unit(1, 1, 0, 400)
-    types = {3: "Line", 4: "Light", 5: "Line", 6: "Line", 7: "Militia"}
+    types = {3: _LINE, 4: _LIGHT, 5: _LINE, 6: _LINE, 7: _MILITIA}
     return _state(*ours, enemy), _book(types, _TABLE)
 
 
 def test_five_units_take_even_slots_on_the_row() -> None:
     state, book = _five()
     moves = line_moves(state, 2, LineIntent(z=200), book)
-    assert [move.unit for move in moves] == [3, 4, 7, 6, 5]
-    assert [move.x for move in moves] == [-220.0, -110.0, 0.0, 110.0, 220.0]
-    assert all(move.z == 200 for move in moves)
+    row = [move for move in moves if move.unit != 4]
+    assert [move.unit for move in row] == [3, 7, 6, 5]
+    assert [move.x for move in row] == [-165.0, -55.0, 55.0, 165.0]
+    assert all(move.z == 200 for move in row)
     assert all(move.run is False for move in moves)
-    assert all(move.width == 90 for move in moves)
-    assert moves[2].angle == 0
-    for move in moves:
+    assert all(move.width == 90 for move in row)
+    for move in row:
         wanted = math.degrees(math.atan2(0 - move.x, 400 - move.z))
         if wanted < 0:
             wanted += 360
@@ -92,11 +96,12 @@ def test_five_units_take_even_slots_on_the_row() -> None:
 def test_units_without_square_stand_in_the_middle() -> None:
     state, book = _five()
     ordered = slot_units(
-        [unit for unit in state.units if unit.alliance == 2],
+        [unit for unit in state.units if unit.alliance == 2 and unit.index != 4],
         lambda unit: book.allows(unit.index, "square_formation"),
     )
     middle = {unit.index for unit in ordered[1:-1]}
-    assert {4, 7} <= middle
+    assert 7 in middle
+    assert 4 not in {unit.index for unit in ordered}
     assert ordered[0].index == 3
     assert ordered[-1].index == 5
 
@@ -114,7 +119,7 @@ def test_ties_keep_the_lower_unit_index() -> None:
 def test_line_skips_a_squared_unit() -> None:
     state, book = _five()
     moves = line_moves(state, 2, LineIntent(z=200), book, squared={3})
-    assert [move.unit for move in moves] == [4, 7, 6, 5]
+    assert [move.unit for move in moves] == [7, 6, 5, 4]
 
 
 def test_line_skips_a_unit_already_in_its_slot() -> None:
@@ -122,7 +127,7 @@ def test_line_skips_a_unit_already_in_its_slot() -> None:
     placed = []
     for unit in state.units:
         if unit.alliance == 2 and unit.index == 3:
-            placed.append(unit.model_copy(update={"x": -220.0, "z": 200.0}))
+            placed.append(unit.model_copy(update={"x": -165.0, "z": 200.0}))
         else:
             placed.append(unit)
     moves = line_moves(_state(*placed), 2, LineIntent(z=200), book)
@@ -135,7 +140,7 @@ def test_line_still_moves_a_unit_just_outside_its_slot() -> None:
     placed = []
     for unit in state.units:
         if unit.alliance == 2 and unit.index == 3:
-            placed.append(unit.model_copy(update={"x": -220.0, "z": 184.0}))
+            placed.append(unit.model_copy(update={"x": -165.0, "z": 184.0}))
         else:
             placed.append(unit)
     moves = line_moves(_state(*placed), 2, LineIntent(z=200), book)
@@ -316,3 +321,195 @@ def test_send_rejects_a_bad_spacing(tmp_path: Path) -> None:
     assert code == EXIT_BAD_DECISION
     assert "spacing 50 is outside 80 to 140 m" in text
     assert not (folder / "decision.json").exists()
+
+
+def test_light_infantry_skirmish_ahead_of_the_line() -> None:
+    state, book = _five()
+    moves = line_moves(state, 2, LineIntent(z=200), book)
+    light = next(move for move in moves if move.unit == 4)
+    assert light.x == 0.0
+    assert light.z == 300.0
+    assert light.run is False
+    assert light.width == 80
+    assert light.angle == 0
+    assert 4 not in {move.unit for move in moves if move.z == 200}
+
+
+def test_two_skirmishers_stand_eighty_metres_apart() -> None:
+    ours = [
+        _unit(2, 3, -40, 0, men=120),
+        _unit(2, 4, -20, 10, men=80),
+        _unit(2, 5, 0, 0, men=100),
+        _unit(2, 8, 40, 0, men=70),
+    ]
+    state = _state(*ours, _unit(1, 1, 0, 400))
+    book = _book({3: _LINE, 4: _LIGHT, 5: _LINE, 8: _LIGHT}, _TABLE)
+    moves = [move for move in line_moves(state, 2, LineIntent(z=200), book) if move.unit in {4, 8}]
+    assert [move.unit for move in moves] == [4, 8]
+    assert [move.x for move in moves] == [-40.0, 40.0]
+    assert all(move.z == 300 for move in moves)
+    assert all(move.width == 80 for move in moves)
+
+
+def test_skirmishers_stand_ahead_when_the_enemy_is_south() -> None:
+    state, book = _five()
+    flipped = _state(
+        *[unit for unit in state.units if unit.alliance == 2],
+        _unit(1, 1, 0, -400),
+    )
+    light = next(
+        move for move in line_moves(flipped, 2, LineIntent(z=-200), book) if move.unit == 4
+    )
+    assert light.z == -300.0
+
+
+def test_no_light_infantry_keeps_the_old_row() -> None:
+    ours = [
+        _unit(2, 3, -40, 0, men=120),
+        _unit(2, 5, 0, 0, men=100),
+        _unit(2, 6, 20, 5, men=90),
+        _unit(2, 7, 40, 0, men=70),
+    ]
+    state = _state(*ours, _unit(1, 1, 0, 400))
+    book = _book({3: _LINE, 5: _LINE, 6: _LINE, 7: _MILITIA}, _TABLE)
+    moves = line_moves(state, 2, LineIntent(z=200), book)
+    assert [move.unit for move in moves] == [3, 7, 6, 5]
+    assert [move.x for move in moves] == [-165.0, -55.0, 55.0, 165.0]
+    assert all(move.z == 200 for move in moves)
+    assert skirmish_on_orders(state, 2, book) == []
+
+
+def test_militia_stays_in_the_middle_of_the_row() -> None:
+    state, book = _five()
+    moves = line_moves(state, 2, LineIntent(z=200), book)
+    row = [move.unit for move in moves if move.z == 200]
+    assert row == [3, 7, 6, 5]
+    assert 4 not in row
+
+
+def test_a_line_turns_skirmish_on_for_light_infantry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _five()
+    decider = CommanderDecider(tmp_path / "commander", tmp_path / "run", abilities=book)
+    decider.decide(state, "ignored")
+    _drop(tmp_path, [{"action": "line", "z": 200}])
+    sent = decider.decide(state, "ignored")
+    skirmish = [
+        order
+        for order in sent.orders
+        if isinstance(order, ToggleIntent) and order.action == "skirmish"
+    ]
+    assert [(order.unit, order.on) for order in skirmish] == [(4, True)]
+    accepted = _result(tmp_path)["accepted"]
+    assert isinstance(accepted, list)
+    marked = [item for item in accepted if isinstance(item, dict) and item.get("mark") == "line"]
+    assert any(item.get("action") == "skirmish" and item.get("unit") == 4 for item in marked)
+
+
+def _ahead(state: BattleState) -> BattleState:
+    placed = []
+    for unit in state.units:
+        if unit.alliance == 2 and unit.index == 4:
+            placed.append(unit.model_copy(update={"x": 0.0, "z": 300.0}))
+        else:
+            placed.append(unit)
+    return _state(*placed)
+
+
+def test_a_close_enemy_makes_the_skirmisher_withdraw() -> None:
+    state, book = _five()
+    front = LineFront()
+    front.form(200, 0)
+    orders = withdraw_orders(_ahead(state), 2, front, moved=set(), abilities=book)
+    assert len(orders) == 1
+    assert orders[0].unit == 4
+    assert orders[0].z == 140.0
+    assert orders[0].run is True
+    assert orders[0].width == 80
+
+
+def test_cavalry_within_250_m_makes_the_skirmisher_withdraw() -> None:
+    state, book = _five()
+    front = LineFront()
+    front.form(200, 0)
+    close = _state(
+        *[unit for unit in _ahead(state).units if unit.alliance == 2],
+        _unit(1, 2, 0, 50, kind=UnitType.cav),
+    )
+    orders = withdraw_orders(close, 2, front, moved=set(), abilities=book)
+    assert [order.unit for order in orders] == [4]
+
+
+def test_a_far_enemy_does_not_withdraw_the_skirmisher() -> None:
+    state, book = _five()
+    front = LineFront()
+    front.form(200, 0)
+    orders = withdraw_orders(state, 2, front, moved=set(), abilities=book)
+    assert orders == []
+
+
+def test_withdraw_is_logged_and_the_next_line_sends_them_forward(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _five()
+    decider = CommanderDecider(tmp_path / "commander", tmp_path / "run", abilities=book)
+    decider.decide(state, "ignored")
+    _drop(tmp_path, [{"action": "line", "z": 200}])
+    decider.decide(state, "ignored")
+    threatened = _state(
+        *[unit for unit in _ahead(state).units if unit.alliance == 2],
+        _unit(1, 1, 0, 400),
+    )
+    _drop(tmp_path, [])
+    sent = decider.decide(threatened, "ignored")
+    pulled = [order for order in sent.orders if isinstance(order, MoveIntent) and order.unit == 4]
+    assert len(pulled) == 1
+    assert pulled[0].z == 140.0
+    assert pulled[0].run is True
+    accepted = _result(tmp_path)["accepted"]
+    assert isinstance(accepted, list)
+    assert any(
+        isinstance(item, dict) and item.get("mark") == "withdraw" and item.get("unit") == 4
+        for item in accepted
+    )
+    behind = _state(
+        *[
+            unit.model_copy(update={"x": 0.0, "z": 140.0})
+            if unit.alliance == 2 and unit.index == 4
+            else unit
+            for unit in threatened.units
+        ]
+    )
+    _drop(tmp_path, [])
+    held = decider.decide(behind, "ignored")
+    assert all(not (isinstance(order, MoveIntent) and order.unit == 4) for order in held.orders)
+    _drop(tmp_path, [{"action": "line", "z": 200}])
+    again = decider.decide(behind, "ignored")
+    forward = [order for order in again.orders if isinstance(order, MoveIntent) and order.unit == 4]
+    assert len(forward) == 1
+    assert forward[0].z == 300.0
+
+
+def test_a_model_move_skips_withdraw(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _five()
+    decider = CommanderDecider(tmp_path / "commander", tmp_path / "run", abilities=book)
+    decider.decide(state, "ignored")
+    _drop(tmp_path, [{"action": "line", "z": 200}])
+    decider.decide(state, "ignored")
+    threatened = _state(
+        *[unit for unit in _ahead(state).units if unit.alliance == 2],
+        _unit(1, 1, 0, 400),
+    )
+    _drop(tmp_path, [{"action": "move", "unit": 4, "x": 10, "z": 20, "run": False}])
+    sent = decider.decide(threatened, "ignored")
+    moved = [order for order in sent.orders if isinstance(order, MoveIntent) and order.unit == 4]
+    assert len(moved) == 1
+    assert moved[0].x == 10
+    assert moved[0].z == 20
+    accepted = _result(tmp_path)["accepted"]
+    assert isinstance(accepted, list)
+    assert all(not (isinstance(item, dict) and item.get("mark") == "withdraw") for item in accepted)

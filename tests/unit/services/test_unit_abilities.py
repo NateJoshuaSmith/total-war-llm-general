@@ -189,6 +189,12 @@ def test_an_unlimber_refusal_is_not_remembered() -> None:
     assert book.unavailable(2) == ("rally",)
 
 
+def test_type_name_comes_from_the_battle_file() -> None:
+    book = _book({_FUSILIERS: ["square_formation"]}, types={3: _FUSILIERS})
+    assert book.type_name(3) == _FUSILIERS
+    assert book.type_name(9) is None
+
+
 def test_a_note_key_is_not_a_unit_type(tmp_path: Path) -> None:
     path = tmp_path / "unit_abilities.json"
     path.write_text(

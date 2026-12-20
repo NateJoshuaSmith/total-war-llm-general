@@ -32,7 +32,13 @@ from tw_general.services.auto_engage import (
     auto_engage_orders,
 )
 from tw_general.services.battle_over import battle_over
-from tw_general.services.line_order import LINE_MARK, line_moves, line_problem
+from tw_general.services.line_order import (
+    LINE_MARK,
+    LineFront,
+    line_moves,
+    line_problem,
+    skirmish_on_orders,
+)
 from tw_general.services.order_validator import DEFAULT_MAX_COORD_M, OrderValidator
 from tw_general.services.report import (
     FULL_REPORT_EVERY,
@@ -44,6 +50,7 @@ from tw_general.services.report import (
     summarize_others,
     wing_summary_line,
 )
+from tw_general.services.skirmish_withdraw import WITHDRAW_MARK, withdraw_orders
 from tw_general.services.unit_abilities import AbilityBook
 from tw_general.services.wing_roster import HandoverNotes, WingRosterService, neighbour_edges
 
@@ -74,6 +81,7 @@ class CommanderDecider:
         hand_back_s: float = 120.0,
         abilities: AbilityBook | None = None,
         full_report_every: int = FULL_REPORT_EVERY,
+        line_front: LineFront | None = None,
     ) -> None:
         if wing is not None and (wings is None or notes is None):
             raise ValueError("a wing loop needs a roster and a place to record hand-backs")
@@ -112,6 +120,7 @@ class CommanderDecider:
         self._idle_watch = IdleWatch()
         self._idle_ids: frozenset[str] = frozenset()
         self._battle_watch = BattleWatch()
+        self._line_front = line_front if line_front is not None else LineFront()
 
     def prepare(self) -> None:
         """Empty the commander folder. The bridge calls this once, at start."""
@@ -126,6 +135,7 @@ class CommanderDecider:
         self._idle_watch.clear()
         self._idle_ids = frozenset()
         self._battle_watch.clear()
+        self._line_front.clear()
 
     def set_log_wing(self, wing: str | None) -> None:
         """Tag this loop's log lines. None leaves them as they are today."""
@@ -382,6 +392,9 @@ class CommanderDecider:
         )
         accepted.extend(line_accepted)
         rejected.extend(line_rejected)
+        withdraw_accepted, withdraw_rejected = self._withdraw(state, accepted, owners)
+        accepted.extend(withdraw_accepted)
+        rejected.extend(withdraw_rejected)
         auto_accepted, auto_rejected = self._auto_engage(state, accepted, owners)
         accepted.extend(auto_accepted)
         rejected.extend(auto_rejected)
@@ -395,8 +408,10 @@ class CommanderDecider:
             self._idle_watch.note_order(order.unit, self._our_alliance)
         auto_ids = {id(order) for order in auto_accepted}
         line_ids = {id(order) for order in line_accepted}
+        withdraw_ids = {id(order) for order in withdraw_accepted}
         logged = [_order_json(order) for order in applied] + [
-            _order_json(order, mark=_mark(order, auto_ids, line_ids)) for order in accepted
+            _order_json(order, mark=_mark(order, auto_ids, line_ids, withdraw_ids))
+            for order in accepted
         ]
         self._record(parsed.request_id, parsed.plan, logged, rejected, seconds)
         return Decision(
@@ -419,6 +434,7 @@ class CommanderDecider:
             for order in accepted
             if isinstance(order, (MoveIntent, HaltIntent, AttackIntent, ReleaseIntent))
         }
+        moved.update(self._line_front.withdrawn)
         proposed = auto_engage_orders(
             state,
             self._our_alliance,
@@ -460,7 +476,7 @@ class CommanderDecider:
         model_orders: list[OrderIntent],
         line_orders: list[LineIntent],
         owners: dict[int, str] | None,
-    ) -> tuple[list[MoveIntent], list[dict[str, object]]]:
+    ) -> tuple[list[OrderIntent], list[dict[str, object]]]:
         """Turn the general's line order into marked walk moves."""
         if not line_orders:
             return [], []
@@ -483,8 +499,9 @@ class CommanderDecider:
         if problem is not None:
             rejected.append({"order": _order_json(line), "reason": problem})
             return [], rejected
+        self._line_front.form(line.z, line.x_center)
         named = {order.unit for order in model_orders if not isinstance(order, LineIntent)}
-        proposed = [
+        proposed: list[OrderIntent] = [
             move
             for move in line_moves(
                 state,
@@ -495,6 +512,7 @@ class CommanderDecider:
             )
             if move.unit not in named
         ]
+        proposed.extend(skirmish_on_orders(state, self._our_alliance, self._abilities, skip=named))
         if not proposed:
             return [], rejected
         extra = self._validator.validate(
@@ -505,21 +523,61 @@ class CommanderDecider:
             owners=owners,
             squared=self._squared,
         )
-        proposed_units = {order.unit for order in proposed}
-        line_accepted = [
-            order
-            for order in extra.accepted
-            if isinstance(order, MoveIntent) and order.unit in proposed_units
-        ]
+        line_accepted = [order for order in extra.accepted if order in proposed]
         rejected.extend(
             {
                 "order": _order_json(item.intent, mark=LINE_MARK),
                 "reason": f"{LINE_MARK}: {item.reason}",
             }
             for item in extra.rejected
-            if isinstance(item.intent, MoveIntent) and item.intent in proposed
+            if item.intent in proposed
         )
         return line_accepted, rejected
+
+    def _withdraw(
+        self,
+        state: BattleState,
+        accepted: list[OrderIntent],
+        owners: dict[int, str] | None,
+    ) -> tuple[list[MoveIntent], list[dict[str, object]]]:
+        """Run threatened skirmishers behind the last line."""
+        moved = {
+            order.unit
+            for order in accepted
+            if isinstance(order, (MoveIntent, HaltIntent, AttackIntent, ReleaseIntent))
+        }
+        proposed = withdraw_orders(
+            state,
+            self._our_alliance,
+            self._line_front,
+            moved,
+            self._abilities,
+            owned=self._auto_engage_owned(state),
+        )
+        if not proposed:
+            return [], []
+        extra = self._validator.validate(
+            state,
+            self._our_alliance,
+            [*accepted, *proposed],
+            owner=self._wing,
+            owners=owners,
+            squared=self._squared,
+        )
+        withdraw_accepted = [
+            order for order in extra.accepted if isinstance(order, MoveIntent) and order in proposed
+        ]
+        for order in withdraw_accepted:
+            self._line_front.withdrawn.add(order.unit)
+        withdraw_rejected = [
+            {
+                "order": _order_json(item.intent, mark=WITHDRAW_MARK),
+                "reason": f"{WITHDRAW_MARK}: {item.reason}",
+            }
+            for item in extra.rejected
+            if isinstance(item.intent, MoveIntent) and item.intent in proposed
+        ]
+        return withdraw_accepted, withdraw_rejected
 
     def _auto_engage_owned(self, state: BattleState) -> frozenset[int] | None:
         if self._wing is not None:
@@ -804,9 +862,16 @@ def _split_line(
     return model, lines
 
 
-def _mark(order: OrderIntent, auto_ids: set[int], line_ids: set[int]) -> str | None:
+def _mark(
+    order: OrderIntent,
+    auto_ids: set[int],
+    line_ids: set[int],
+    withdraw_ids: set[int],
+) -> str | None:
     if id(order) in auto_ids:
         return AUTO_ENGAGE_MARK
+    if id(order) in withdraw_ids:
+        return WITHDRAW_MARK
     if id(order) in line_ids:
         return LINE_MARK
     return None
