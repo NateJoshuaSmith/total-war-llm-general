@@ -87,8 +87,8 @@ def test_five_units_take_even_slots_on_the_row() -> None:
     state, book = _five()
     moves = line_moves(state, 2, LineIntent(z=200), book)
     row = [move for move in moves if move.unit != 4]
-    assert [move.unit for move in row] == [3, 7, 6, 5]
-    assert [move.x for move in row] == [-105.0, -35.0, 35.0, 105.0]
+    assert [move.unit for move in row] == [3, 7, 5]
+    assert [move.x for move in row] == [-70.0, 0.0, 70.0]
     assert all(move.z == 200 for move in row)
     assert all(move.run is False for move in moves)
     assert all(move.width == 70 for move in row)
@@ -125,7 +125,7 @@ def test_ties_keep_the_lower_unit_index() -> None:
 def test_line_skips_a_squared_unit() -> None:
     state, book = _five()
     moves = line_moves(state, 2, LineIntent(z=200), book, squared={3})
-    assert [move.unit for move in moves] == [7, 6, 5, 4]
+    assert [move.unit for move in moves] == [7, 5, 4]
 
 
 def test_line_skips_a_unit_already_in_its_slot() -> None:
@@ -133,12 +133,13 @@ def test_line_skips_a_unit_already_in_its_slot() -> None:
     placed = []
     for unit in state.units:
         if unit.alliance == 2 and unit.index == 3:
-            placed.append(unit.model_copy(update={"x": -105.0, "z": 200.0}))
+            placed.append(unit.model_copy(update={"x": -70.0, "z": 200.0}))
         else:
             placed.append(unit)
     moves = line_moves(_state(*placed), 2, LineIntent(z=200), book)
     assert 3 not in [move.unit for move in moves]
-    assert {4, 5, 6, 7} <= {move.unit for move in moves}
+    assert {4, 5, 7} <= {move.unit for move in moves}
+    assert 6 not in {move.unit for move in moves}
 
 
 def test_line_still_moves_a_unit_just_outside_its_slot() -> None:
@@ -146,7 +147,7 @@ def test_line_still_moves_a_unit_just_outside_its_slot() -> None:
     placed = []
     for unit in state.units:
         if unit.alliance == 2 and unit.index == 3:
-            placed.append(unit.model_copy(update={"x": -105.0, "z": 184.0}))
+            placed.append(unit.model_copy(update={"x": -70.0, "z": 184.0}))
         else:
             placed.append(unit)
     moves = line_moves(_state(*placed), 2, LineIntent(z=200), book)
@@ -240,7 +241,7 @@ def test_the_model_order_for_a_unit_overrides_its_line_slot(
     accepted = _result(tmp_path)["accepted"]
     assert isinstance(accepted, list)
     marked = [item for item in accepted if isinstance(item, dict) and item.get("mark") == "line"]
-    assert {item["unit"] for item in marked} == {3, 5, 6, 7}
+    assert {item["unit"] for item in marked} == {3, 5, 7}
 
 
 def _square_battle(cavalry_x: float | None) -> BattleState:
@@ -398,8 +399,8 @@ def test_no_light_infantry_keeps_the_old_row() -> None:
     state = _state(*ours, _unit(1, 1, 0, 400))
     book = _book({3: _LINE, 5: _LINE, 6: _LINE, 7: _MILITIA}, _TABLE)
     moves = line_moves(state, 2, LineIntent(z=200), book)
-    assert [move.unit for move in moves] == [3, 7, 6, 5]
-    assert [move.x for move in moves] == [-105.0, -35.0, 35.0, 105.0]
+    assert [move.unit for move in moves] == [3, 7, 5]
+    assert [move.x for move in moves] == [-70.0, 0.0, 70.0]
     assert all(move.z == 200 for move in moves)
     assert skirmish_on_orders(state, 2, book) == []
     assert light_mode_orders(state, 2, book) == []
@@ -409,8 +410,9 @@ def test_militia_stays_in_the_middle_of_the_row() -> None:
     state, book = _five()
     moves = line_moves(state, 2, LineIntent(z=200), book)
     row = [move.unit for move in moves if move.z == 200]
-    assert row == [3, 7, 6, 5]
+    assert row == [3, 7, 5]
     assert 4 not in row
+    assert 6 not in row
 
 
 def test_the_first_decision_turns_skirmish_on_for_light_infantry(

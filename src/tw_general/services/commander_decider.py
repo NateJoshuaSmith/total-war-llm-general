@@ -33,6 +33,12 @@ from tw_general.services.auto_engage import (
     auto_engage_orders,
 )
 from tw_general.services.battle_over import battle_over
+from tw_general.services.flank_reserve import (
+    RESERVE_COOLDOWN_S,
+    RESERVE_MARK,
+    reserve_orders,
+    reserve_report,
+)
 from tw_general.services.line_order import (
     LIGHT_MODE,
     LINE_MARK,
@@ -134,6 +140,7 @@ class CommanderDecider:
         self._light_started = False
         self._regroup_until: dict[int, float] = {}
         self._skirmish_spot_until: dict[int, float] = {}
+        self._reserve_until: dict[int, float] = {}
         self._men_history: list[dict[int, int]] = []
 
     def prepare(self) -> None:
@@ -154,6 +161,7 @@ class CommanderDecider:
         self._light_started = False
         self._regroup_until = {}
         self._skirmish_spot_until = {}
+        self._reserve_until = {}
         self._men_history = []
 
     def set_log_wing(self, wing: str | None) -> None:
@@ -252,6 +260,7 @@ class CommanderDecider:
                 include_enemies=include_enemies,
                 idle=idle,
                 battle=battle,
+                reserve=reserve_report(self._line_front, state, self._our_alliance),
             )
             kind = "report: full"
         else:
@@ -266,6 +275,7 @@ class CommanderDecider:
                 previous_squared=self._last_squared,
                 idle=idle,
                 battle=battle,
+                reserve=reserve_report(self._line_front, state, self._our_alliance),
             )
             kind = f"report: changes since request {self._last_request_id}"
         self._request_count += 1
@@ -411,6 +421,9 @@ class CommanderDecider:
         )
         accepted.extend(line_accepted)
         rejected.extend(line_rejected)
+        reserve_accepted, reserve_rejected = self._reserve(state, accepted, owners)
+        accepted.extend(reserve_accepted)
+        rejected.extend(reserve_rejected)
         withdraw_accepted, withdraw_rejected = self._withdraw(state, accepted, owners)
         accepted.extend(withdraw_accepted)
         rejected.extend(withdraw_rejected)
@@ -432,6 +445,7 @@ class CommanderDecider:
         accepted, swapped = _apply_run_near_enemy(state, self._our_alliance, accepted)
         auto_accepted = _remap(auto_accepted, swapped)
         line_accepted = _remap(line_accepted, swapped)
+        reserve_accepted = _remap(reserve_accepted, swapped)
         withdraw_accepted = _remap(withdraw_accepted, swapped)
         spot_accepted = _remap(spot_accepted, swapped)
         regroup_accepted = _remap(regroup_accepted, swapped)
@@ -447,6 +461,7 @@ class CommanderDecider:
             self._idle_watch.note_order(order.unit, self._our_alliance)
         auto_ids = {id(order) for order in auto_accepted}
         line_ids = {id(order) for order in line_accepted}
+        reserve_ids = {id(order) for order in reserve_accepted}
         withdraw_ids = {id(order) for order in withdraw_accepted}
         spot_ids = {id(order) for order in spot_accepted}
         regroup_ids = {id(order) for order in regroup_accepted}
@@ -459,6 +474,7 @@ class CommanderDecider:
                     order,
                     auto_ids,
                     line_ids,
+                    reserve_ids,
                     withdraw_ids,
                     spot_ids,
                     regroup_ids,
@@ -491,6 +507,8 @@ class CommanderDecider:
             if isinstance(order, (MoveIntent, HaltIntent, AttackIntent, ReleaseIntent))
         }
         moved.update(self._line_front.withdrawn)
+        if self._line_front.reserve is not None:
+            moved.add(self._line_front.reserve)
         proposed = auto_engage_orders(
             state,
             self._our_alliance,
@@ -535,6 +553,8 @@ class CommanderDecider:
         if self._wing is not None:
             return [], []
         ordered = {order.unit for order in accepted}
+        if self._line_front.reserve is not None:
+            ordered.add(self._line_front.reserve)
         now_s = state.tick * SCRIPT_TICK_S
         proposed = regroup_orders(
             state,
@@ -666,6 +686,58 @@ class CommanderDecider:
             if item.intent in proposed
         )
         return line_accepted, rejected
+
+    def _reserve(
+        self,
+        state: BattleState,
+        accepted: list[OrderIntent],
+        owners: dict[int, str] | None,
+    ) -> tuple[list[MoveIntent], list[dict[str, object]]]:
+        """Wait behind the line, plug a threatened flank, or walk back."""
+        if self._wing is not None:
+            return [], []
+        ordered = {
+            order.unit
+            for order in accepted
+            if isinstance(order, (MoveIntent, HaltIntent, AttackIntent, ReleaseIntent))
+        }
+        now_s = state.tick * SCRIPT_TICK_S
+        proposed = reserve_orders(
+            state,
+            self._our_alliance,
+            self._line_front,
+            squared=self._squared,
+            ordered=ordered,
+            owned=self._auto_engage_owned(state),
+            cooldown_until=self._reserve_until,
+            now_s=now_s,
+        )
+        if not proposed:
+            return [], []
+        extra = self._validator.validate(
+            state,
+            self._our_alliance,
+            [*accepted, *proposed],
+            owner=self._wing,
+            owners=owners,
+            squared=self._squared,
+        )
+        reserve_accepted = [
+            order for order in extra.accepted if isinstance(order, MoveIntent) and order in proposed
+        ]
+        until = now_s + RESERVE_COOLDOWN_S
+        for order in reserve_accepted:
+            if not order.run:
+                self._reserve_until[order.unit] = until
+        reserve_rejected = [
+            {
+                "order": _order_json(item.intent, mark=RESERVE_MARK),
+                "reason": f"{RESERVE_MARK}: {item.reason}",
+            }
+            for item in extra.rejected
+            if isinstance(item.intent, MoveIntent) and item.intent in proposed
+        ]
+        return reserve_accepted, reserve_rejected
 
     def _withdraw(
         self,
@@ -1169,6 +1241,7 @@ def _mark(
     order: OrderIntent,
     auto_ids: set[int],
     line_ids: set[int],
+    reserve_ids: set[int],
     withdraw_ids: set[int],
     spot_ids: set[int],
     regroup_ids: set[int],
@@ -1177,6 +1250,8 @@ def _mark(
 ) -> str | None:
     if id(order) in auto_ids:
         return AUTO_ENGAGE_MARK
+    if id(order) in reserve_ids:
+        return RESERVE_MARK
     if id(order) in withdraw_ids:
         return WITHDRAW_MARK
     if id(order) in spot_ids:

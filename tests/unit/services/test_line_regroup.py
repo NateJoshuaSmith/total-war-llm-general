@@ -367,14 +367,14 @@ def test_a_dead_unit_leaves_a_gap_for_two_decisions_then_survivors_respace() -> 
         unit.model_copy(update={"men": 0, "gone": True}) if unit.index == 7 else unit
         for unit in state.units
     ]
-    drifted = [unit.model_copy(update={"x": 20.0}) if unit.index == 5 else unit for unit in dead]
+    drifted = [unit.model_copy(update={"x": 0.0}) if unit.index == 5 else unit for unit in dead]
     first = regroup_orders(_state(*drifted, tick=5), 2, abilities=book, front=front)
     second = regroup_orders(_state(*drifted, tick=6), 2, abilities=book, front=front)
     third = regroup_orders(_state(*drifted, tick=7), 2, abilities=book, front=front)
-    assert next(order.x for order in first if order.unit == 5) == 105.0
-    assert next(order.x for order in second if order.unit == 5) == 105.0
-    assert next(order.x for order in third if order.unit == 5) == 70.0
-    assert front.slots == [3, 6, 5]
+    assert next(order.x for order in first if order.unit == 5) == 70.0
+    assert next(order.x for order in second if order.unit == 5) == 70.0
+    assert next(order.x for order in third if order.unit == 5) == 35.0
+    assert front.slots == [3, 5]
 
 
 def test_replay_tick_188_spreads_the_piled_units_to_template_slots() -> None:
@@ -423,7 +423,7 @@ def test_replay_tick_188_spreads_the_piled_units_to_template_slots() -> None:
     assert 3 in by_unit
     assert by_unit[3].x == -26.1
     assert by_unit[3].z == 264.7
-    close = [order for order in orders if order.unit in {5, 6, 7} and order.z == 288.0]
+    close = [order for order in orders if order.unit in {5, 7} and order.z == 288.0]
     assert close
     slots = [front.slot_of(order.unit) for order in close]
     assert all(slot is not None for slot in slots)

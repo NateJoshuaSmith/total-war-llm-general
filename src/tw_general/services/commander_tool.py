@@ -372,6 +372,8 @@ def _last_result_lines(result: object) -> list[str]:
                 lines.append(f"accepted: {_order_label(item)}: auto-engage")
             elif item.get("mark") == "line":
                 lines.append(f"accepted: {_order_label(item)}: line")
+            elif item.get("mark") == "reserve":
+                lines.append(f"accepted: {_order_label(item)}: reserve")
     rejected = result.get("rejected")
     if not isinstance(rejected, list) or not rejected:
         lines.append("rejected: none")
