@@ -4,7 +4,13 @@ import math
 from collections.abc import Callable, Collection
 
 from tw_general.models.battle_state import BattleState, Unit, UnitType
-from tw_general.models.decision import AbilityIntent, LineIntent, MoveIntent, ToggleIntent
+from tw_general.models.decision import (
+    LINE_SPACING_DEFAULT,
+    AbilityIntent,
+    LineIntent,
+    MoveIntent,
+    ToggleIntent,
+)
 from tw_general.models.order import AbilityName
 from tw_general.services.unit_abilities import AbilityBook
 
@@ -17,25 +23,107 @@ SKIRMISH_AHEAD_M = 8.0
 SKIRMISH_SPACING_M = 80.0
 SKIRMISH_WIDTH_M = 80.0
 LIGHT_MODE: AbilityName = "light_infantry_behaviour"
+GAP_HOLD_DECISIONS = 2
+
+
+def line_width(spacing: float) -> float:
+    """Formation width for a row move: the spacing, never above 90 m."""
+    return min(spacing, LINE_WIDTH_M)
 
 
 class LineFront:
-    """Last line the general formed, and which skirmishers have fallen back."""
+    """Last line the general formed, its fixed row template, and fallen-back skirmishers."""
 
     def __init__(self) -> None:
         self.z: float | None = None
         self.x_center: float = 0.0
+        self.spacing: float = LINE_SPACING_DEFAULT
+        self.slots: list[int] = []
         self.withdrawn: set[int] = set()
+        self._gaps: dict[int, int] = {}
 
     def clear(self) -> None:
         self.z = None
         self.x_center = 0.0
+        self.spacing = LINE_SPACING_DEFAULT
+        self.slots = []
         self.withdrawn = set()
+        self._gaps = {}
 
-    def form(self, z: float, x_center: float) -> None:
+    def form(
+        self,
+        z: float,
+        x_center: float,
+        spacing: float = LINE_SPACING_DEFAULT,
+        slots: list[int] | None = None,
+    ) -> None:
         self.z = z
         self.x_center = x_center
+        self.spacing = spacing
+        self.slots = [] if slots is None else list(slots)
         self.withdrawn = set()
+        self._gaps = {}
+
+    def remember_line(
+        self,
+        state: BattleState,
+        our_alliance: int,
+        line: LineIntent,
+        abilities: AbilityBook | None = None,
+    ) -> None:
+        """Store the row from this accepted line order. A later line replaces it."""
+        row = [
+            unit
+            for unit in _line_units(state, our_alliance)
+            if not is_light_infantry(unit, abilities)
+        ]
+        ordered = slot_units(row, lambda unit: _can_square(unit, abilities))
+        self.form(line.z, line.x_center, line.spacing, [unit.index for unit in ordered])
+
+    def has_template(self) -> bool:
+        return self.z is not None and bool(self.slots)
+
+    def slot_of(self, unit: int) -> tuple[float, float] | None:
+        """Fixed slot for this unit, or None when it is not on the template."""
+        if self.z is None or unit not in self.slots:
+            return None
+        index = self.slots.index(unit)
+        count = len(self.slots)
+        x = self.x_center + (index - (count - 1) / 2) * self.spacing
+        return (x, self.z)
+
+    def upkeep(
+        self,
+        state: BattleState,
+        our_alliance: int,
+        squared: Collection[int] = (),
+    ) -> None:
+        """Keep a gap for 2 decisions, then re-space the units still in the row."""
+        if not self.slots or self.z is None:
+            return
+        square = set(squared)
+        present = {
+            unit.index: unit
+            for unit in state.units
+            if unit.alliance == our_alliance and unit.army == 1
+        }
+        drop: list[int] = []
+        for index in self.slots:
+            unit = present.get(index)
+            gone = _left_the_row(unit)
+            absent = gone or index in square
+            if absent:
+                self._gaps[index] = self._gaps.get(index, 0) + 1
+            else:
+                self._gaps.pop(index, None)
+            if gone and self._gaps.get(index, 0) > GAP_HOLD_DECISIONS:
+                drop.append(index)
+        if not drop:
+            return
+        dropped = set(drop)
+        self.slots = [index for index in self.slots if index not in dropped]
+        for index in drop:
+            self._gaps.pop(index, None)
 
 
 def line_moves(
@@ -191,7 +279,7 @@ def _row_moves(
                 z=line.z,
                 run=False,
                 angle=_facing(x, line.z, enemy),
-                width=LINE_WIDTH_M,
+                width=line_width(line.spacing),
             )
         )
     return moves
@@ -250,6 +338,12 @@ def _controllable(unit: Unit) -> bool:
     if unit.gone or unit.men <= 0 or unit.shattered or unit.routing:
         return False
     return True
+
+
+def _left_the_row(unit: Unit | None) -> bool:
+    if unit is None:
+        return True
+    return bool(unit.gone or unit.men <= 0 or unit.shattered or unit.routing)
 
 
 def _can_square(unit: Unit, abilities: AbilityBook | None) -> bool:

@@ -42,7 +42,7 @@ def test_move_intent_rejects_non_finite_facing(bad: float) -> None:
 def test_line_intent_defaults() -> None:
     intent = LineIntent(z=200)
     assert intent.x_center == 0
-    assert intent.spacing == 110
+    assert intent.spacing == 70
     decision = Decision.model_validate({"orders": [{"action": "line", "z": 200}]})
     assert decision.orders == [LineIntent(z=200)]
 
