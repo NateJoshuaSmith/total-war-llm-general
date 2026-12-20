@@ -87,7 +87,7 @@ class CameraIntent(BaseModel):
 
 
 class AbilityIntent(BaseModel):
-    """Form square, fire and advance, wedge, unlimber artillery, or rally."""
+    """Form square, fire and advance, wedge, unlimber artillery, rally, or light infantry mode."""
 
     model_config = ConfigDict(frozen=True)
 

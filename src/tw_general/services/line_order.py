@@ -4,7 +4,8 @@ import math
 from collections.abc import Callable, Collection
 
 from tw_general.models.battle_state import BattleState, Unit, UnitType
-from tw_general.models.decision import LineIntent, MoveIntent, ToggleIntent
+from tw_general.models.decision import AbilityIntent, LineIntent, MoveIntent, ToggleIntent
+from tw_general.models.order import AbilityName
 from tw_general.services.unit_abilities import AbilityBook
 
 LINE_MARK = "line"
@@ -15,6 +16,7 @@ LIGHT_PREFIX = "Inf_Light_"
 SKIRMISH_AHEAD_M = 100.0
 SKIRMISH_SPACING_M = 80.0
 SKIRMISH_WIDTH_M = 80.0
+LIGHT_MODE: AbilityName = "light_infantry_behaviour"
 
 
 class LineFront:
@@ -75,6 +77,21 @@ def skirmish_on_orders(
     named = set() if skip is None else set(skip)
     return [
         ToggleIntent(action="skirmish", unit=unit.index, on=True)
+        for unit in skirmishers(state, our_alliance, abilities)
+        if unit.index not in named
+    ]
+
+
+def light_mode_orders(
+    state: BattleState,
+    our_alliance: int,
+    abilities: AbilityBook | None = None,
+    skip: Collection[int] | None = None,
+) -> list[AbilityIntent]:
+    """Turn Light Infantry Mode on for each living light infantry unit."""
+    named = set() if skip is None else set(skip)
+    return [
+        AbilityIntent(unit=unit.index, name=LIGHT_MODE)
         for unit in skirmishers(state, our_alliance, abilities)
         if unit.index not in named
     ]

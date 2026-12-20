@@ -19,6 +19,7 @@ from tw_general.models.decision import (
     MoveIntent,
     OrderIntent,
     ReleaseIntent,
+    ToggleIntent,
 )
 from tw_general.repositories.commander_files import (
     REQUEST_FILE,
@@ -33,11 +34,14 @@ from tw_general.services.auto_engage import (
 )
 from tw_general.services.battle_over import battle_over
 from tw_general.services.line_order import (
+    LIGHT_MODE,
     LINE_MARK,
     LineFront,
+    light_mode_orders,
     line_moves,
     line_problem,
     skirmish_on_orders,
+    skirmishers,
 )
 from tw_general.services.order_validator import DEFAULT_MAX_COORD_M, OrderValidator
 from tw_general.services.report import (
@@ -56,6 +60,8 @@ from tw_general.services.wing_roster import HandoverNotes, WingRosterService, ne
 
 # The battle script's repeating timer. Decision age is counted in these, not wall-clock time.
 SCRIPT_TICK_S = 3.0
+SKIRMISH_START_MARK = "skirmish-start"
+LIGHT_START_MARK = "light-start"
 
 
 class CommanderDecider:
@@ -121,6 +127,8 @@ class CommanderDecider:
         self._idle_ids: frozenset[str] = frozenset()
         self._battle_watch = BattleWatch()
         self._line_front = line_front if line_front is not None else LineFront()
+        self._skirmish_started = False
+        self._light_started = False
 
     def prepare(self) -> None:
         """Empty the commander folder. The bridge calls this once, at start."""
@@ -136,6 +144,8 @@ class CommanderDecider:
         self._idle_ids = frozenset()
         self._battle_watch.clear()
         self._line_front.clear()
+        self._skirmish_started = False
+        self._light_started = False
 
     def set_log_wing(self, wing: str | None) -> None:
         """Tag this loop's log lines. None leaves them as they are today."""
@@ -398,6 +408,12 @@ class CommanderDecider:
         auto_accepted, auto_rejected = self._auto_engage(state, accepted, owners)
         accepted.extend(auto_accepted)
         rejected.extend(auto_rejected)
+        start_accepted, start_rejected = self._skirmish_start(state, accepted, owners)
+        accepted.extend(start_accepted)
+        rejected.extend(start_rejected)
+        light_accepted, light_rejected = self._light_start(state, accepted, owners)
+        accepted.extend(light_accepted)
+        rejected.extend(light_rejected)
         seconds = self._seconds_since(parsed.request_id)
         self._plan = parsed.plan
         self._silence_from = self._clock()
@@ -409,8 +425,13 @@ class CommanderDecider:
         auto_ids = {id(order) for order in auto_accepted}
         line_ids = {id(order) for order in line_accepted}
         withdraw_ids = {id(order) for order in withdraw_accepted}
+        start_ids = {id(order) for order in start_accepted}
+        light_ids = {id(order) for order in light_accepted}
         logged = [_order_json(order) for order in applied] + [
-            _order_json(order, mark=_mark(order, auto_ids, line_ids, withdraw_ids))
+            _order_json(
+                order,
+                mark=_mark(order, auto_ids, line_ids, withdraw_ids, start_ids, light_ids),
+            )
             for order in accepted
         ]
         self._record(parsed.request_id, parsed.plan, logged, rejected, seconds)
@@ -578,6 +599,112 @@ class CommanderDecider:
             if isinstance(item.intent, MoveIntent) and item.intent in proposed
         ]
         return withdraw_accepted, withdraw_rejected
+
+    def _skirmish_start(
+        self,
+        state: BattleState,
+        accepted: list[OrderIntent],
+        owners: dict[int, str] | None,
+    ) -> tuple[list[ToggleIntent], list[dict[str, object]]]:
+        """Turn skirmish on for living light infantry on the first accepted decision."""
+        if self._skirmish_started:
+            return [], []
+        self._skirmish_started = True
+        skip = {
+            order.unit
+            for order in accepted
+            if isinstance(order, ToggleIntent) and order.action == "skirmish"
+        }
+        owned = self._auto_engage_owned(state)
+        if owned is not None:
+            skip.update(
+                unit.index
+                for unit in skirmishers(state, self._our_alliance, self._abilities)
+                if unit.index not in owned
+            )
+        proposed = skirmish_on_orders(
+            state,
+            self._our_alliance,
+            self._abilities,
+            skip=skip,
+        )
+        if not proposed:
+            return [], []
+        extra = self._validator.validate(
+            state,
+            self._our_alliance,
+            [*accepted, *proposed],
+            owner=self._wing,
+            owners=owners,
+            squared=self._squared,
+        )
+        start_accepted = [
+            order
+            for order in extra.accepted
+            if isinstance(order, ToggleIntent) and order in proposed
+        ]
+        start_rejected = [
+            {
+                "order": _order_json(item.intent, mark=SKIRMISH_START_MARK),
+                "reason": f"{SKIRMISH_START_MARK}: {item.reason}",
+            }
+            for item in extra.rejected
+            if isinstance(item.intent, ToggleIntent) and item.intent in proposed
+        ]
+        return start_accepted, start_rejected
+
+    def _light_start(
+        self,
+        state: BattleState,
+        accepted: list[OrderIntent],
+        owners: dict[int, str] | None,
+    ) -> tuple[list[AbilityIntent], list[dict[str, object]]]:
+        """Turn Light Infantry Mode on once, on the first accepted decision."""
+        if self._light_started:
+            return [], []
+        self._light_started = True
+        skip = {
+            order.unit
+            for order in accepted
+            if isinstance(order, AbilityIntent) and order.name == LIGHT_MODE
+        }
+        owned = self._auto_engage_owned(state)
+        if owned is not None:
+            skip.update(
+                unit.index
+                for unit in skirmishers(state, self._our_alliance, self._abilities)
+                if unit.index not in owned
+            )
+        proposed = light_mode_orders(
+            state,
+            self._our_alliance,
+            self._abilities,
+            skip=skip,
+        )
+        if not proposed:
+            return [], []
+        extra = self._validator.validate(
+            state,
+            self._our_alliance,
+            [*accepted, *proposed],
+            owner=self._wing,
+            owners=owners,
+            squared=self._squared,
+        )
+        light_accepted = [
+            order
+            for order in extra.accepted
+            if isinstance(order, AbilityIntent) and order in proposed
+        ]
+        light_rejected = [
+            {
+                "order": _order_json(item.intent, mark=LIGHT_START_MARK),
+                "reason": f"{LIGHT_START_MARK}: {item.reason}",
+            }
+            for item in extra.rejected
+            if isinstance(item.intent, AbilityIntent) and item.intent in proposed
+        ]
+        return light_accepted, light_rejected
 
     def _auto_engage_owned(self, state: BattleState) -> frozenset[int] | None:
         if self._wing is not None:
@@ -867,6 +994,8 @@ def _mark(
     auto_ids: set[int],
     line_ids: set[int],
     withdraw_ids: set[int],
+    start_ids: set[int],
+    light_ids: set[int],
 ) -> str | None:
     if id(order) in auto_ids:
         return AUTO_ENGAGE_MARK
@@ -874,6 +1003,10 @@ def _mark(
         return WITHDRAW_MARK
     if id(order) in line_ids:
         return LINE_MARK
+    if id(order) in start_ids:
+        return SKIRMISH_START_MARK
+    if id(order) in light_ids:
+        return LIGHT_START_MARK
     return None
 
 

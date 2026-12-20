@@ -30,12 +30,14 @@ _REPO = Path(__file__).resolve().parents[3]
 _FUSILIERS = "Inf_Line_Austrian_German_Fusiliers"
 _GENERAL = "Gen_Johann_Beaulieu"
 _GUN = "Art_Foot_Austrian_12_lber"
-_TOGGLES = frozenset({"square_formation", "wedge_formation", "unlimber"})
+_TOGGLES = frozenset(
+    {"square_formation", "wedge_formation", "unlimber", "light_infantry_behaviour"}
+)
 _PROBE_TABLE = {
     _GENERAL: ("rally",),
     _GUN: ("unlimber",),
     _FUSILIERS: ("square_formation", "fire_and_advance"),
-    "Inf_Light_Austrian_Grenzers": (),
+    "Inf_Light_Austrian_Grenzers": ("light_infantry_behaviour",),
     "Inf_Gren_Austrian_German_Grenadiers": ("square_formation", "fire_and_advance"),
     "Inf_Militia_Austrian_Landwehr": (),
     "Gen_Early_Napoleon": ("rally",),
@@ -241,7 +243,13 @@ def test_probe_log_builds_a_table_only_for_a_finished_type() -> None:
                 lines.append(failed)
     table = table_from_probe_log(lines, types)
     assert table == {
-        _FUSILIERS: ["square_formation", "fire_and_advance", "wedge_formation", "unlimber"]
+        _FUSILIERS: [
+            "square_formation",
+            "fire_and_advance",
+            "wedge_formation",
+            "unlimber",
+            "light_infantry_behaviour",
+        ]
     }
     assert table_from_probe_log(_game_refusal("1", 3, "rally"), types) == {}
     refused_all = [line for name in MENU_ABILITIES for line in _game_refusal("1", 3, name)]

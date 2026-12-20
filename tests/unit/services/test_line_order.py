@@ -6,13 +6,19 @@ import pytest
 from pydantic import ValidationError
 
 from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit, UnitType
-from tw_general.models.decision import LineIntent, MoveIntent, ToggleIntent
+from tw_general.models.decision import AbilityIntent, LineIntent, MoveIntent, ToggleIntent
 from tw_general.repositories.commander_files import CommanderFiles
 from tw_general.repositories.playbook import PlaybookRepository
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.commander_menu import menu_text
 from tw_general.services.commander_tool import EXIT_BAD_DECISION, EXIT_OK, CommanderTool
-from tw_general.services.line_order import LineFront, line_moves, skirmish_on_orders, slot_units
+from tw_general.services.line_order import (
+    LineFront,
+    light_mode_orders,
+    line_moves,
+    skirmish_on_orders,
+    slot_units,
+)
 from tw_general.services.skirmish_withdraw import withdraw_orders
 from tw_general.services.unit_abilities import AbilityBook
 
@@ -59,7 +65,7 @@ _LIGHT = "Inf_Light_Austrian_Grenzers"
 _MILITIA = "Inf_Militia_Austrian_Landwehr"
 _TABLE = {
     _LINE: ["square_formation"],
-    _LIGHT: [],
+    _LIGHT: ["light_infantry_behaviour"],
     _MILITIA: [],
 }
 
@@ -377,6 +383,7 @@ def test_no_light_infantry_keeps_the_old_row() -> None:
     assert [move.x for move in moves] == [-165.0, -55.0, 55.0, 165.0]
     assert all(move.z == 200 for move in moves)
     assert skirmish_on_orders(state, 2, book) == []
+    assert light_mode_orders(state, 2, book) == []
 
 
 def test_militia_stays_in_the_middle_of_the_row() -> None:
@@ -385,6 +392,73 @@ def test_militia_stays_in_the_middle_of_the_row() -> None:
     row = [move.unit for move in moves if move.z == 200]
     assert row == [3, 7, 6, 5]
     assert 4 not in row
+
+
+def test_the_first_decision_turns_skirmish_on_for_light_infantry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _five()
+    decider = CommanderDecider(tmp_path / "commander", tmp_path / "run", abilities=book)
+    decider.decide(state, "ignored")
+    _drop(tmp_path, [])
+    sent = decider.decide(state, "ignored")
+    skirmish = [
+        order
+        for order in sent.orders
+        if isinstance(order, ToggleIntent) and order.action == "skirmish"
+    ]
+    assert [(order.unit, order.on) for order in skirmish] == [(4, True)]
+    light = [
+        order
+        for order in sent.orders
+        if isinstance(order, AbilityIntent) and order.name == "light_infantry_behaviour"
+    ]
+    assert [order.unit for order in light] == [4]
+    accepted = _result(tmp_path)["accepted"]
+    assert isinstance(accepted, list)
+    marked = [
+        item for item in accepted if isinstance(item, dict) and item.get("mark") == "skirmish-start"
+    ]
+    assert [(item.get("unit"), item.get("on")) for item in marked] == [(4, True)]
+    light_marked = [
+        item for item in accepted if isinstance(item, dict) and item.get("mark") == "light-start"
+    ]
+    assert [(item.get("unit"), item.get("name")) for item in light_marked] == [
+        (4, "light_infantry_behaviour")
+    ]
+    _drop(tmp_path, [])
+    again = decider.decide(state, "ignored")
+    assert [
+        order
+        for order in again.orders
+        if isinstance(order, ToggleIntent) and order.action == "skirmish"
+    ] == []
+    assert [
+        order
+        for order in again.orders
+        if isinstance(order, AbilityIntent) and order.name == "light_infantry_behaviour"
+    ] == []
+
+
+def test_the_first_decision_adds_nothing_without_light_infantry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    ours = [
+        _unit(2, 3, -40, 0, men=120),
+        _unit(2, 5, 0, 0, men=100),
+        _unit(2, 6, 20, 5, men=90),
+        _unit(2, 7, 40, 0, men=70),
+    ]
+    state = _state(*ours, _unit(1, 1, 0, 400))
+    book = _book({3: _LINE, 5: _LINE, 6: _LINE, 7: _MILITIA}, _TABLE)
+    decider = CommanderDecider(tmp_path / "commander", tmp_path / "run", abilities=book)
+    decider.decide(state, "ignored")
+    _drop(tmp_path, [])
+    sent = decider.decide(state, "ignored")
+    assert sent.orders == []
+    assert _result(tmp_path)["accepted"] == []
 
 
 def test_a_line_turns_skirmish_on_for_light_infantry(
@@ -406,6 +480,20 @@ def test_a_line_turns_skirmish_on_for_light_infantry(
     assert isinstance(accepted, list)
     marked = [item for item in accepted if isinstance(item, dict) and item.get("mark") == "line"]
     assert any(item.get("action") == "skirmish" and item.get("unit") == 4 for item in marked)
+    assert not any(item.get("name") == "light_infantry_behaviour" for item in marked)
+    light_marked = [
+        item for item in accepted if isinstance(item, dict) and item.get("mark") == "light-start"
+    ]
+    assert [(item.get("unit"), item.get("name")) for item in light_marked] == [
+        (4, "light_infantry_behaviour")
+    ]
+    _drop(tmp_path, [{"action": "line", "z": 200}])
+    again = decider.decide(state, "ignored")
+    assert [
+        order
+        for order in again.orders
+        if isinstance(order, AbilityIntent) and order.name == "light_infantry_behaviour"
+    ] == []
 
 
 def _ahead(state: BattleState) -> BattleState:

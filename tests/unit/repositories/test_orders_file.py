@@ -80,7 +80,14 @@ def test_toggle_renders_on_as_one_or_zero(
 
 @pytest.mark.parametrize(
     "name",
-    ["square_formation", "fire_and_advance", "wedge_formation", "unlimber", "rally"],
+    [
+        "square_formation",
+        "fire_and_advance",
+        "wedge_formation",
+        "unlimber",
+        "rally",
+        "light_infantry_behaviour",
+    ],
 )
 def test_ability_renders_name(tmp_path: Path, name: AbilityName) -> None:
     destination = tmp_path / "twllm_orders.txt"
