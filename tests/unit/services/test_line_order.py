@@ -446,10 +446,10 @@ def test_the_first_decision_adds_nothing_without_light_infantry(
 ) -> None:
     monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
     ours = [
-        _unit(2, 3, -40, 0, men=120),
-        _unit(2, 5, 0, 0, men=100),
-        _unit(2, 6, 20, 5, men=90),
-        _unit(2, 7, 40, 0, men=70),
+        _unit(2, 3, -165, 0, men=120),
+        _unit(2, 5, 165, 0, men=100),
+        _unit(2, 6, 55, 0, men=90),
+        _unit(2, 7, -55, 0, men=70),
     ]
     state = _state(*ours, _unit(1, 1, 0, 400))
     book = _book({3: _LINE, 5: _LINE, 6: _LINE, 7: _MILITIA}, _TABLE)
