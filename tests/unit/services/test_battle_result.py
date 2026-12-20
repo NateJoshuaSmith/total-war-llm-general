@@ -7,6 +7,7 @@ from tw_general.services.battle_result import (
     format_wing_metrics,
     men_by_side,
     silence_fallbacks,
+    timeout_winner,
     wing_decision_stats,
     winner,
 )
@@ -48,6 +49,26 @@ def test_us_all_routing_means_they_won() -> None:
 def test_both_sides_beaten_is_no_winner() -> None:
     text = _rout_alliance(_rout_alliance(FIXTURE.read_text(encoding="utf-8"), 1), 2)
     assert winner(parse_state(text), our_alliance=2) == "none"
+
+
+def test_timeout_winner_ours_when_we_have_more_than_twice_their_men() -> None:
+    assert timeout_winner({"ours": 468, "theirs": 21}) == "ours"
+
+
+def test_timeout_winner_theirs_when_they_have_more_than_twice_our_men() -> None:
+    assert timeout_winner({"ours": 100, "theirs": 300}) == "theirs"
+
+
+def test_timeout_winner_none_when_neither_side_is_2x() -> None:
+    assert timeout_winner({"ours": 300, "theirs": 200}) == "none"
+
+
+def test_timeout_winner_exactly_2x_is_none() -> None:
+    assert timeout_winner({"ours": 200, "theirs": 100}) == "none"
+
+
+def test_timeout_winner_both_zero_is_none() -> None:
+    assert timeout_winner({"ours": 0, "theirs": 0}) == "none"
 
 
 def test_men_by_side_counts_both_sides() -> None:

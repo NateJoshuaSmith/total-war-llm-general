@@ -411,7 +411,7 @@ It fails fast when Napoleon.exe or the bridge exits, a Lua line contains `tick E
 
 - **one side is beaten**: every unit of one alliance is routing, shattered or has 0 men (the same check the commander decider uses), step `battle_over`; or
 - **the game ends the battle**: the Lua log shows `phase: VictoryCountdown` or `phase: Complete` (CA's names for the phases after the fighting, logged by our phase handler; not yet seen in Napoleon), step `battle_over`; or
-- **time runs out**: `--max-minutes` of battle after the first state, winner `none`.
+- **time runs out**: `--max-minutes` of battle after the first state. The winner is scored by the 2x men rule on the last state's men: our men more than twice theirs is `ours`, their men more than twice ours is `theirs`, otherwise `none` (exactly twice, or both at zero, is `none`). The same 2x rule is used when the game ends the battle (`Complete` or `VictoryCountdown`) and nobody is beaten. A side that is beaten is still scored by who was beaten. `end_reason` stays `time limit (N min)` when the clock runs out.
 
 All three are a pass. It still fails on the smoke test's rules (game or bridge exits, a `tick ERR` line, 60 s of Lua silence), but a single order that `FAILED` in game does not fail a full battle, and bridge tick errors are counted (`bridge_errors`), not fatal. The overall limit becomes the battle limit plus 6 minutes for loading. With `--decider commander`, it prints the commander folder so a session can start `commander auto`.
 

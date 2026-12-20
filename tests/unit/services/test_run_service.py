@@ -451,6 +451,9 @@ _FIGHTING = (
 _THEY_ROUT = (
     "tick=9\nlast_seq=\nu=1,1,1,0,300,40,100,180,inf,1,,0\nu=2,1,1,0,-300,70,80,0,inf,0,,0\nend\n"
 )
+_OURS_2X = (
+    "tick=1\nlast_seq=\nu=1,1,1,0,300,21,100,180,inf,0,,0\nu=2,1,1,0,-300,468,468,0,inf,0,,0\nend\n"
+)
 
 
 class _States:
@@ -506,7 +509,7 @@ def test_full_battle_ends_when_the_game_says_so() -> None:
     result = _full_service(lines, _States([_FIGHTING]), clock).run()
     assert result.passed
     assert result.end_reason == "game phase VictoryCountdown"
-    assert result.winner == "none"  # nobody is beaten in the state file
+    assert result.winner == "none"  # 80 vs 100 is not 2x, and nobody is beaten
 
 
 def test_full_battle_time_limit_is_a_result_with_no_winner() -> None:
@@ -517,6 +520,25 @@ def test_full_battle_time_limit_is_a_result_with_no_winner() -> None:
     assert result.winner == "none"
     assert result.end_reason == "time limit (2 min)"
     assert result.step == "state_written"
+
+
+def test_full_battle_time_limit_scores_ours_when_we_have_2x_their_men() -> None:
+    clock = _Clock()
+    lines = [*_STARTED] + [f"tick {n} state written" for n in range(2, 200)]
+    result = _full_service(lines, _States([_OURS_2X]), clock, max_battle_s=120).run()
+    assert result.passed
+    assert result.winner == "ours"
+    assert result.end_reason.startswith("time limit")
+    assert result.end_reason == "time limit (2 min)"
+
+
+def test_full_battle_game_end_with_nobody_beaten_uses_the_2x_rule() -> None:
+    clock = _Clock()
+    lines = [*_STARTED, "phase: Complete"]
+    result = _full_service(lines, _States([_OURS_2X]), clock).run()
+    assert result.passed
+    assert result.end_reason == "game phase Complete"
+    assert result.winner == "ours"
 
 
 def test_full_battle_does_not_fail_on_a_failed_order() -> None:
