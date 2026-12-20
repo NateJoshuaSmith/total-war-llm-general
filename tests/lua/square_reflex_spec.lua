@@ -1221,6 +1221,37 @@ describe("cavalry square reflex", function()
     if not ok then error(err, 0) end
   end)
 
+  it("forms square for cavalry at 50 m that is not closing, even with infantry at 100 m", function()
+    install()
+    cavalry.state.x = 50
+    foes[2] = live_unit("inf", 100, 0)
+    local ok, err = pcall(function()
+      tick()
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(1, count_text(
+        "reflex: unit 1 square (cav a1.1.1 at 50 m, closing 0 m)"))
+      assert.is_truthy(state_text:find("reflex=1,square", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("does not form square for cavalry at 100 m that is not closing with infantry at 100 m", function()
+    install()
+    cavalry.state.x = 100
+    foes[2] = live_unit("inf", 100, 0)
+    local ok, err = pcall(function()
+      tick()
+      tick()
+      assert.are.equal(0, ability_calls())
+      assert.are.equal(0, count_text("reflex: unit 1 square"))
+      assert.is_nil(state_text:find("reflex=", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
   it("skips a unit for the rest of the battle after the game refuses square", function()
     install()
     local ok, err = pcall(function()

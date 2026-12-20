@@ -164,7 +164,9 @@ describe("stable unit ids", function()
     local ok, err = pcall(function()
       local fifth = ours[5]
       local third = ours[3]
-      orders_text = "seq=1\nunit=5\naction=move\nx=40\nz=0\nrun=0\nend\n"
+      -- Nearby cavalry would square or, once ignored, let face turn other
+      -- infantry. Keep both reflexes off so this test stays about stable ids.
+      orders_text = "seq=1\nreflex_square=0\nreflex_face_m=0\nunit=5\naction=move\nx=40\nz=0\nrun=0\nend\n"
       twllm_tick()
       assert.are.equal(fifth, by_unit[fifth].unit)
       assert.are.equal(1, by_unit[fifth].moves)
@@ -173,7 +175,7 @@ describe("stable unit ids", function()
 
       drop_third()
       twllm_test_clear_lines()
-      orders_text = "seq=2\nunit=5\naction=move\nx=50\nz=0\nrun=0\nend\n"
+      orders_text = "seq=2\nreflex_square=0\nreflex_face_m=0\nunit=5\naction=move\nx=50\nz=0\nrun=0\nend\n"
       twllm_tick()
       assert.are.equal(2, by_unit[fifth].moves)
       assert.is_nil(by_unit[ours[3]])
@@ -188,7 +190,7 @@ describe("stable unit ids", function()
       assert.is_nil(lines_text():find("tick ERR", 1, true))
 
       twllm_test_clear_lines()
-      orders_text = "seq=3\nunit=3\naction=move\nx=0\nz=0\nrun=0\nend\n"
+      orders_text = "seq=3\nreflex_square=0\nreflex_face_m=0\nunit=3\naction=move\nx=0\nz=0\nrun=0\nend\n"
       twllm_tick()
       assert.is_truthy(lines_text():find("order seq=3 unit 3 is gone", 1, true))
       assert.is_nil(lines_text():find("order seq=3 applied", 1, true))

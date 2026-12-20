@@ -56,6 +56,7 @@ local rosters = {}
 -- the general ordered, is toggled back out once the cavalry has gone.
 -- reflex_square=0 in the orders file turns the reflex off.
 local square_trigger_m = 250
+local square_close_m = 60
 local charge_closing_m = 15
 local square_release_m = 350
 local square_release_ticks = 4
@@ -141,6 +142,7 @@ function twllm_test_reset()
   rosters = {}
   test_lines = {}
   square_trigger_m = 250
+  square_close_m = 60
   charge_closing_m = 15
   square_release_m = 350
   square_release_ticks = 4
@@ -1473,7 +1475,16 @@ local function better_threat(candidate, best)
 end
 
 local function best_threat(row, enemies)
-  if living_near(row, enemies, "inf", square_infantry_m) then return nil end
+  if living_near(row, enemies, "inf", square_infantry_m) then
+    local close_cav = false
+    for _, cav in ipairs(enemies) do
+      if charging_cavalry(cav) and gap(row.x, row.z, cav.x, cav.z) <= square_close_m then
+        close_cav = true
+        break
+      end
+    end
+    if not close_cav then return nil end
+  end
   local prev_inf = last_pos[pos_key(our_index(), row.index)]
   if prev_inf == nil then return nil end
   local best = nil
@@ -1484,7 +1495,8 @@ local function best_threat(row, enemies)
         local now_d = gap(row.x, row.z, cav.x, cav.z)
         local then_d = gap(prev_inf.x, prev_inf.z, prev_cav.x, prev_cav.z)
         local closing = then_d - now_d
-        if now_d <= square_trigger_m and closing >= charge_closing_m then
+        if now_d <= square_close_m
+            or (now_d <= square_trigger_m and closing >= charge_closing_m) then
           local candidate = { index = cav.index, distance = now_d, closing = closing }
           if better_threat(candidate, best) then best = candidate end
         end
@@ -1669,7 +1681,7 @@ end
 local function face_target(row, enemies)
   local best = nil
   for _, enemy in ipairs(enemies) do
-    if living_enemy(enemy) and enemy.routing_no then
+    if living_enemy(enemy) and enemy.routing_no and enemy.kind ~= "cav" then
       local distance = gap(row.x, row.z, enemy.x, enemy.z)
       if distance <= face_range_m then
         if best == nil or distance < best.distance
