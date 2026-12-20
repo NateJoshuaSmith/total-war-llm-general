@@ -18,7 +18,7 @@ from tw_general.services.unit_abilities import AbilityBook
 WITHDRAW_MARK = "withdraw"
 WITHDRAW_INF_M = 120.0
 WITHDRAW_CAV_M = 250.0
-WITHDRAW_BEHIND_M = 60.0
+WITHDRAW_BEHIND_M = 15.0
 WITHDRAW_SLOT_M = 15.0
 
 
@@ -31,7 +31,7 @@ def withdraw_orders(
     *,
     owned: Collection[int] | None = None,
 ) -> list[MoveIntent]:
-    """Run each threatened skirmisher to 60 m behind the last line.
+    """Run each threatened skirmisher to 15 m behind the last line.
 
     A skirmisher is light infantry kept out of the row. Living enemy infantry
     within 120 m, or cavalry within 250 m, triggers the fall-back. A unit the

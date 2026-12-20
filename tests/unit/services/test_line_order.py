@@ -334,7 +334,7 @@ def test_light_infantry_skirmish_ahead_of_the_line() -> None:
     moves = line_moves(state, 2, LineIntent(z=200), book)
     light = next(move for move in moves if move.unit == 4)
     assert light.x == 0.0
-    assert light.z == 300.0
+    assert light.z == 208.0
     assert light.run is False
     assert light.width == 80
     assert light.angle == 0
@@ -353,7 +353,7 @@ def test_two_skirmishers_stand_eighty_metres_apart() -> None:
     moves = [move for move in line_moves(state, 2, LineIntent(z=200), book) if move.unit in {4, 8}]
     assert [move.unit for move in moves] == [4, 8]
     assert [move.x for move in moves] == [-40.0, 40.0]
-    assert all(move.z == 300 for move in moves)
+    assert all(move.z == 208 for move in moves)
     assert all(move.width == 80 for move in moves)
 
 
@@ -366,7 +366,7 @@ def test_skirmishers_stand_ahead_when_the_enemy_is_south() -> None:
     light = next(
         move for move in line_moves(flipped, 2, LineIntent(z=-200), book) if move.unit == 4
     )
-    assert light.z == -300.0
+    assert light.z == -208.0
 
 
 def test_no_light_infantry_keeps_the_old_row() -> None:
@@ -513,7 +513,7 @@ def test_a_close_enemy_makes_the_skirmisher_withdraw() -> None:
     orders = withdraw_orders(_ahead(state), 2, front, moved=set(), abilities=book)
     assert len(orders) == 1
     assert orders[0].unit == 4
-    assert orders[0].z == 140.0
+    assert orders[0].z == 185.0
     assert orders[0].run is True
     assert orders[0].width == 80
 
@@ -555,7 +555,7 @@ def test_withdraw_is_logged_and_the_next_line_sends_them_forward(
     sent = decider.decide(threatened, "ignored")
     pulled = [order for order in sent.orders if isinstance(order, MoveIntent) and order.unit == 4]
     assert len(pulled) == 1
-    assert pulled[0].z == 140.0
+    assert pulled[0].z == 185.0
     assert pulled[0].run is True
     accepted = _result(tmp_path)["accepted"]
     assert isinstance(accepted, list)
@@ -565,7 +565,7 @@ def test_withdraw_is_logged_and_the_next_line_sends_them_forward(
     )
     behind = _state(
         *[
-            unit.model_copy(update={"x": 0.0, "z": 140.0})
+            unit.model_copy(update={"x": 0.0, "z": 185.0})
             if unit.alliance == 2 and unit.index == 4
             else unit
             for unit in threatened.units
@@ -578,7 +578,7 @@ def test_withdraw_is_logged_and_the_next_line_sends_them_forward(
     again = decider.decide(behind, "ignored")
     forward = [order for order in again.orders if isinstance(order, MoveIntent) and order.unit == 4]
     assert len(forward) == 1
-    assert forward[0].z == 300.0
+    assert forward[0].z == 208.0
 
 
 def test_a_model_move_skips_withdraw(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
