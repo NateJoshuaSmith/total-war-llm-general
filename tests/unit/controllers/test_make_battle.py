@@ -55,7 +55,7 @@ def _timeout_winner(path: Path) -> str:
     return element.text.strip()
 
 
-def test_ai_attacks_gives_the_clock_to_the_french(tmp_path: Path) -> None:
+def test_ai_attacks_has_the_commander_play_the_french(tmp_path: Path) -> None:
     main(["--battle", "ai_attacks", "--game-dir", str(tmp_path)])
     folder = tmp_path / "data" / "twllm_battles" / "ai_attacks"
     alliances = _alliances(folder / "ai_attacks.xml")
@@ -64,7 +64,7 @@ def test_ai_attacks_gives_the_clock_to_the_french(tmp_path: Path) -> None:
     assert [_aggression(alliance) for alliance in alliances] == ["1", "1"]
     assert _timeout_winner(folder / "ai_attacks.xml") == "0"
     script = (folder / "ai_attacks.battle_script").read_bytes()
-    assert script.startswith(b'TWLLM_OUR_ALLIANCE = 2\nTWLLM_OPPONENT = "none"\n')
+    assert script.startswith(b'TWLLM_OUR_ALLIANCE = 1\nTWLLM_OPPONENT = "ai"\n')
 
 
 def test_mismatched_name_exits_1_and_writes_nothing(

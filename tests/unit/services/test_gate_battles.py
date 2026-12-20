@@ -75,9 +75,10 @@ def test_test1_units_stay_as_they_were() -> None:
     assert sides[1] == _TEST1_AUSTRIAN
 
 
-def test_ai_attacks_is_test1_with_the_clock_against_the_ai() -> None:
+def test_ai_attacks_is_test1_with_the_commander_on_the_french() -> None:
     attacks, attack_sides = _built("ai_attacks")
-    assert attacks.opponent == "none"
+    assert attacks.opponent == "ai"
+    assert attacks.our_side == 0
     assert attacks.timeout_winner == 0
     assert [side.aggression for side in attacks.sides] == [None, 1]
     assert attack_sides == [_TEST1_FRENCH, _TEST1_AUSTRIAN]
