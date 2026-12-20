@@ -5,9 +5,10 @@ from pathlib import Path
 import pytest
 
 from tw_general.models.battle_state import BattleState, Unit, UnitType
-from tw_general.models.decision import AbilityIntent, Decision
+from tw_general.models.decision import AbilityIntent, Decision, HaltIntent
 from tw_general.models.scenario import OrdersStep, OrderStep, WaitStep
 from tw_general.repositories.battle_files import BattleRepository
+from tw_general.repositories.orders_file import OrdersFileRepository
 from tw_general.repositories.run_files import ScenarioRepository
 from tw_general.repositories.unit_abilities import (
     MENU_ABILITIES,
@@ -374,3 +375,70 @@ def test_the_bridge_learns_a_refusal_before_the_next_order_is_written() -> None:
     service.tick()
     assert "unavailable: rally" in decider.report
     assert service.metrics.rejections == {"no_ability": 1}
+
+
+def test_square_units_lists_units_that_can_form_square() -> None:
+    battle = BattleRepository().read(_REPO / "eval" / "battles" / "test1.json")
+    book = AbilityBook(
+        UnitAbilitiesRepository(packaged_unit_abilities()).read(),
+        types_for_alliance(battle, 2),
+    )
+    units = [
+        Unit(
+            alliance=2,
+            army=1,
+            index=index,
+            x=0.0,
+            z=0.0,
+            men=100,
+            type=UnitType.inf,
+        )
+        for index in range(1, 8)
+    ]
+    assert book.square_units(units, 2) == (3, 5, 6)
+    gone = [
+        unit.model_copy(update={"gone": True, "men": 0}) if unit.index == 5 else unit
+        for unit in units
+    ]
+    assert book.square_units(gone, 2) == (3, 6)
+
+
+def test_a_square_refusal_drops_that_unit_from_the_list() -> None:
+    book = _book({_FUSILIERS: ["square_formation", "fire_and_advance"]})
+    units = [_unit(3)]
+    assert book.square_units(units, 2) == (3,)
+    attempt, failed = _game_refusal("8", 3, "square_formation")
+    assert book.note_log_line(attempt) is False
+    assert book.note_log_line(failed) is True
+    assert book.square_units(units, 2) == ()
+
+
+def test_the_bridge_writes_square_units_from_the_ability_table(tmp_path: Path) -> None:
+    battle = BattleRepository().read(_REPO / "eval" / "battles" / "test1.json")
+    book = AbilityBook(
+        UnitAbilitiesRepository(packaged_unit_abilities()).read(),
+        types_for_alliance(battle, 2),
+    )
+    state = (
+        "tick=4\n"
+        "u=2,1,1,0,0,24\n"
+        "u=2,1,3,0,0,100\n"
+        "u=2,1,4,0,0,100\n"
+        "u=2,1,5,0,0,100\n"
+        "u=2,1,6,0,0,100\n"
+        "u=2,1,7,0,0,100\n"
+        "end\n"
+    )
+    orders_path = tmp_path / "twllm_orders.txt"
+    service = BridgeService(
+        _States(state),
+        OrderService(OrdersFileRepository(orders_path), clock=lambda: 1000),
+        _Decider(Decision(orders=[HaltIntent(unit=3)])),
+        logging.getLogger("test.square_units"),
+        square_book=book,
+    )
+    service.tick()
+    written = orders_path.read_bytes()
+    assert b"square_units=3,5,6\n" in written
+    assert b"unit=3\n" in written
+    assert b"action=halt\n" in written

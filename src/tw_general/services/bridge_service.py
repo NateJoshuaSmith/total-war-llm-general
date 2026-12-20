@@ -58,6 +58,7 @@ class BridgeService:
         display: Literal["plan", "off"] = "plan",
         abilities: AbilityBook | None = None,
         lua_log: AbilityLog | None = None,
+        square_book: AbilityBook | None = None,
     ) -> None:
         self._states = states
         self._orders = orders
@@ -70,6 +71,9 @@ class BridgeService:
         self._display = display
         self._abilities = abilities
         self._lua_log = lua_log
+        # Scenario probes order every ability, so the validator book stays off
+        # there. The square list still comes from the table when one is loaded.
+        self._square_book = abilities if square_book is None else square_book
         self._validator = OrderValidator(abilities=abilities)
         self._last_text: str | None = None
         self._waiting_logged = False
@@ -143,6 +147,7 @@ class BridgeService:
             decision.reflex_closing_m,
             decision.reflex_release_m,
             decision.reflex_face_m,
+            self._square_units_for(state),
         )
         self._save_metrics()
 
@@ -151,10 +156,21 @@ class BridgeService:
 
         ``unlimber`` is left out: it depends on whether a gun is limbered.
         """
-        if self._lua_log is None or self._abilities is None:
+        if self._lua_log is None:
+            return
+        books = []
+        if self._abilities is not None:
+            books.append(self._abilities)
+        if self._square_book is not None and self._square_book is not self._abilities:
+            books.append(self._square_book)
+        if not books:
             return
         for line in self._lua_log.read_new():
-            if self._abilities.note_log_line(line):
+            noted = False
+            for book in books:
+                if book.note_log_line(line):
+                    noted = True
+            if noted:
                 self._log.info("ability unavailable: %s", line.strip())
 
     def _plan_for(self, plan: str) -> str | None:
@@ -163,6 +179,12 @@ class BridgeService:
             return None
         safe = sanitize_plan(plan)
         return safe or None
+
+    def _square_units_for(self, state: BattleState) -> tuple[int, ...] | None:
+        """Our units that may form square, or nothing when no ability table is loaded."""
+        if self._square_book is None:
+            return None
+        return self._square_book.square_units(state.units, self._our_alliance)
 
     def _send(
         self,
@@ -173,23 +195,26 @@ class BridgeService:
         reflex_closing_m: float | None = None,
         reflex_release_m: float | None = None,
         reflex_face_m: float | None = None,
+        square_units: tuple[int, ...] | None = None,
     ) -> None:
         result = self._validator.validate(state, self._our_alliance, intents)
         for rejection in result.rejected:
             self._count_rejection(rejection)
         if not result.accepted:
             if speed is not None:
-                self._write_speed(speed, plan)
+                self._write_speed(speed, plan, square_units)
             elif plan is not None:
-                self._write_plan(plan)
+                self._write_plan(plan, square_units)
             elif reflex_closing_m is not None and reflex_release_m is not None:
-                self._write_reflex_settings(reflex_closing_m, reflex_release_m, reflex_face_m)
+                self._write_reflex_settings(
+                    reflex_closing_m, reflex_release_m, reflex_face_m, square_units
+                )
             elif reflex_closing_m is not None:
-                self._write_closing(reflex_closing_m)
+                self._write_closing(reflex_closing_m, square_units)
             elif reflex_release_m is not None:
-                self._write_release(reflex_release_m)
+                self._write_release(reflex_release_m, square_units)
             elif reflex_face_m is not None:
-                self._write_face(reflex_face_m)
+                self._write_face(reflex_face_m, square_units)
             return
         try:
             written = self._orders.send_batch(
@@ -199,6 +224,7 @@ class BridgeService:
                 reflex_closing_m=reflex_closing_m,
                 reflex_release_m=reflex_release_m,
                 reflex_face_m=reflex_face_m,
+                square_units=square_units,
             )
         except ValidationError as exc:
             self.metrics.invalid_orders += len(result.accepted)
@@ -235,9 +261,14 @@ class BridgeService:
                 format_face(reflex_face_m),
             )
 
-    def _write_speed(self, speed: float, plan: str | None = None) -> None:
+    def _write_speed(
+        self,
+        speed: float,
+        plan: str | None = None,
+        square_units: tuple[int, ...] | None = None,
+    ) -> None:
         try:
-            seq = self._orders.send_speed(speed, plan=plan)
+            seq = self._orders.send_speed(speed, plan=plan, square_units=square_units)
         except ValidationError as exc:
             self._log.warning("speed dropped: %s", exc)
             return
@@ -245,25 +276,25 @@ class BridgeService:
         if plan is not None:
             self._log.info("plan written: seq=%s", seq)
 
-    def _write_closing(self, metres: float) -> None:
+    def _write_closing(self, metres: float, square_units: tuple[int, ...] | None = None) -> None:
         try:
-            seq = self._orders.send_reflex_closing(metres)
+            seq = self._orders.send_reflex_closing(metres, square_units=square_units)
         except (ValidationError, ValueError) as exc:
             self._log.warning("reflex closing dropped: %s", exc)
             return
         self._log.info("reflex closing written: seq=%s closing=%s", seq, format_closing(metres))
 
-    def _write_release(self, metres: float) -> None:
+    def _write_release(self, metres: float, square_units: tuple[int, ...] | None = None) -> None:
         try:
-            seq = self._orders.send_reflex_release(metres)
+            seq = self._orders.send_reflex_release(metres, square_units=square_units)
         except (ValidationError, ValueError) as exc:
             self._log.warning("reflex release dropped: %s", exc)
             return
         self._log.info("reflex release written: seq=%s release=%s", seq, format_release(metres))
 
-    def _write_face(self, metres: float) -> None:
+    def _write_face(self, metres: float, square_units: tuple[int, ...] | None = None) -> None:
         try:
-            seq = self._orders.send_reflex_face(metres)
+            seq = self._orders.send_reflex_face(metres, square_units=square_units)
         except (ValidationError, ValueError) as exc:
             self._log.warning("reflex face dropped: %s", exc)
             return
@@ -274,9 +305,12 @@ class BridgeService:
         closing: float | None,
         release: float | None,
         face: float | None = None,
+        square_units: tuple[int, ...] | None = None,
     ) -> None:
         try:
-            seq = self._orders.send_reflex_settings(closing, release, face)
+            seq = self._orders.send_reflex_settings(
+                closing, release, face, square_units=square_units
+            )
         except (ValidationError, ValueError) as exc:
             self._log.warning("reflex settings dropped: %s", exc)
             return
@@ -291,9 +325,9 @@ class BridgeService:
         if face is not None:
             self._log.info("reflex face written: seq=%s face=%s", seq, format_face(face))
 
-    def _write_plan(self, plan: str) -> None:
+    def _write_plan(self, plan: str, square_units: tuple[int, ...] | None = None) -> None:
         try:
-            seq = self._orders.send_plan(plan)
+            seq = self._orders.send_plan(plan, square_units=square_units)
         except (ValidationError, ValueError) as exc:
             self._log.warning("plan dropped: %s", exc)
             return

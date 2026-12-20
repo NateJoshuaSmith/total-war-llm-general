@@ -15,7 +15,7 @@ from tw_general.models.order import (
     ReleaseOrder,
     ToggleOrder,
 )
-from tw_general.repositories.orders_file import OrdersFileRepository
+from tw_general.repositories.orders_file import OrdersFileRepository, format_square_units
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "orders_example.txt"
 RELEASE_FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "orders_release_example.txt"
@@ -355,3 +355,22 @@ def test_retries_permission_error_on_replace(
     assert sleeps == [0.05]
     assert destination.read_bytes() == FIXTURE.read_bytes()
     assert not Path(str(destination) + ".tmp").exists()
+
+
+def test_order_can_carry_square_units(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write(HaltOrder(seq=5, unit=1), square_units=[3, 5, 6])
+    assert destination.read_bytes() == b"seq=5\nsquare_units=3,5,6\nunit=1\naction=halt\nend\n"
+
+
+def test_batch_can_carry_square_units(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write_batch(9, [HaltOrder(seq=9, unit=2)], square_units=[6])
+    assert destination.read_bytes() == b"seq=9\nsquare_units=6\no=action=halt;unit=2\nend\n"
+
+
+def test_square_units_rejects_a_bad_id() -> None:
+    with pytest.raises(ValueError, match="positive integers"):
+        format_square_units([0])
+    with pytest.raises(ValueError, match="positive integers"):
+        format_square_units([-1])

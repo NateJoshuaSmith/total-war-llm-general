@@ -17,6 +17,7 @@ stds.napoleon = {
     "twllm_tick",
     "BattlePhaseChange",
     "twllm_parse_orders",
+    "twllm_read_square_units",
     "twllm_unit_line",
     "twllm_perform_order",
     "twllm_order_handlers",
