@@ -102,7 +102,14 @@ describe("face the enemy reflex", function()
     seen = {}
     fault = { message = nil }
     infantry = ours or live_unit("inf", 0, 0, { bearing = 180 })
-    enemy = theirs or live_unit("inf", 0, 100)
+    local enemies
+    if theirs ~= nil and theirs[1] ~= nil then
+      enemies = theirs
+      enemy = theirs[1]
+    else
+      enemy = theirs or live_unit("inf", 0, 100)
+      enemies = { enemy }
+    end
     local controller = {
       add_units = function() calls[#calls + 1] = "add_units" end,
       take_control = function() calls[#calls + 1] = "take_control" end,
@@ -128,7 +135,7 @@ describe("face the enemy reflex", function()
     }
     local our_side = { armies = function() return collection({ army }) end }
     local player_army = {
-      units = function() return collection({ enemy }) end,
+      units = function() return collection(enemies) end,
     }
     local player = { armies = function() return collection({ player_army }) end }
     saved_battle = battle
@@ -196,6 +203,36 @@ describe("face the enemy reflex", function()
         "reflex: unit 1 face 0 (enemy a1.1.1 at 150 m, off 180 deg)"))
       assert.is_truthy(state_text:find("reflex=1,face", 1, true))
       assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("does not turn to face cavalry at 50 m", function()
+    install(live_unit("inf", 0, 0, { bearing = 180 }), live_unit("cav", 0, 50))
+    local ok, err = pcall(function()
+      orders_text = "seq=1\nreflex_square=0\nend\n"
+      tick()
+      tick()
+      assert.are.equal(0, face_calls())
+      assert.are.equal(0, count_text("reflex: unit 1 face"))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("still faces infantry at 100 m when cavalry is at 50 m", function()
+    install(live_unit("inf", 0, 0, { bearing = 180 }), {
+      live_unit("cav", 0, 50),
+      live_unit("inf", 0, 100),
+    })
+    local ok, err = pcall(function()
+      orders_text = "seq=1\nreflex_square=0\nend\n"
+      tick()
+      tick()
+      assert.are.equal(1, face_calls())
+      assert.are.equal(1, count_text(
+        "reflex: unit 1 face 0 (enemy a1.1.2 at 100 m, off 180 deg)"))
     end)
     restore()
     if not ok then error(err, 0) end
