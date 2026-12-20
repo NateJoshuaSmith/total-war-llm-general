@@ -1,7 +1,7 @@
 """Turn one line order into a walk for each infantry unit in the row."""
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from tw_general.models.battle_state import BattleState, Unit, UnitType
 from tw_general.models.decision import LineIntent, MoveIntent
@@ -9,6 +9,7 @@ from tw_general.services.unit_abilities import AbilityBook
 
 LINE_MARK = "line"
 LINE_WIDTH_M = 90.0
+LINE_SLOT_M = 15.0
 SQUARE_ABILITY = "square_formation"
 
 
@@ -17,23 +18,30 @@ def line_moves(
     our_alliance: int,
     line: LineIntent,
     abilities: AbilityBook | None = None,
+    squared: Collection[int] | None = None,
 ) -> list[MoveIntent]:
     """Walk each living infantry unit to its slot on the row.
 
     Cavalry and guns stay out. Routing, shattered, dead and gone units are
     skipped. Units that can form square take the two ends, strongest
     outermost. Units that cannot form square take the middle, then the rest
-    fill in by men. Ties keep the lower unit index first.
+    fill in by men. Ties keep the lower unit index first. A unit already in
+    square, or already within 15 m of its slot, is left where it is.
     """
     units = _line_units(state, our_alliance)
     if not units:
         return []
     ordered = slot_units(units, lambda unit: _can_square(unit, abilities))
     enemy = _enemy_centroid(state, our_alliance)
+    square = set() if squared is None else set(squared)
     moves: list[MoveIntent] = []
     count = len(ordered)
     for index, unit in enumerate(ordered):
         x = line.x_center + (index - (count - 1) / 2) * line.spacing
+        if unit.index in square:
+            continue
+        if math.hypot(unit.x - x, unit.z - line.z) <= LINE_SLOT_M:
+            continue
         moves.append(
             MoveIntent(
                 unit=unit.index,

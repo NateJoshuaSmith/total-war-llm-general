@@ -1,5 +1,5 @@
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -26,6 +26,8 @@ DEFAULT_MAX_COORD_M = 1500.0
 GUN_BEHIND_M = 60.0
 GENERAL_BEHIND_M = 80.0
 GENERAL_EXPOSED = "the general never attacks: if he dies the army routs"
+SQUARE_HOLD_M = 350.0
+SQUARE_MIN_CAV_MEN = 25
 
 ReasonKind = Literal[
     "no_such_unit",
@@ -46,6 +48,7 @@ ReasonKind = Literal[
     "gun_forward",
     "general_exposed",
     "line",
+    "in_square",
 ]
 
 # One of these per unit per batch. Toggles, abilities and camera are not movement.
@@ -100,9 +103,11 @@ class OrderValidator:
         *,
         owner: str | None = None,
         owners: Mapping[int, str] | None = None,
+        squared: Collection[int] | None = None,
     ) -> OrderValidation:
         ours = _our_first_army(state, our_alliance)
         enemies = _enemy_first_army(state, our_alliance)
+        square = frozenset() if squared is None else frozenset(squared)
         accepted: list[OrderIntent] = []
         rejected: list[RejectedOrder] = []
         moved: set[int] = set()
@@ -111,7 +116,7 @@ class OrderValidator:
             if position >= MAX_ORDERS:
                 rejected.append(RejectedOrder(intent, f"more than {MAX_ORDERS} orders", "too_many"))
                 continue
-            problem = self._problem(intent, ours, enemies, owner, owners)
+            problem = self._problem(intent, ours, enemies, owner, owners, square)
             if problem is None and _is_movement(intent) and intent.unit in moved:
                 problem = RejectedOrder(
                     intent,
@@ -167,6 +172,7 @@ class OrderValidator:
         enemies: dict[int, Unit],
         owner: str | None = None,
         owners: Mapping[int, str] | None = None,
+        squared: Collection[int] | None = None,
     ) -> RejectedOrder | None:
         if isinstance(intent, LineIntent):
             return RejectedOrder(intent, "line is expanded into moves", "line")
@@ -186,6 +192,9 @@ class OrderValidator:
             return RejectedOrder(intent, f"unit {intent.unit}: shattered", "shattered")
         if unit.routing and not self._allowed_while_routing(intent):
             return RejectedOrder(intent, self._routing_reason(intent.unit), "routing")
+        square = _in_square_problem(intent, unit, enemies, squared)
+        if square is not None:
+            return square
         if isinstance(intent, AbilityIntent):
             refused = self._ability_problem(intent)
             if refused is not None:
@@ -380,6 +389,46 @@ def _median(values: list[float]) -> float:
 def _is_general(unit: Unit) -> bool:
     """Our general is army-1 unit 1, and the state file marks him as cavalry."""
     return unit.index == 1 and unit.type is UnitType.cav
+
+
+def _alive_cavalry(unit: Unit) -> bool:
+    """Same living-cavalry test as the square reflex: cavalry with at least 25 men."""
+    return (
+        unit.type is UnitType.cav
+        and unit.men >= SQUARE_MIN_CAV_MEN
+        and not unit.gone
+        and not unit.routing
+    )
+
+
+def _in_square_problem(
+    intent: OrderIntent,
+    unit: Unit,
+    enemies: dict[int, Unit],
+    squared: Collection[int] | None,
+) -> RejectedOrder | None:
+    """Keep a squared unit from walking or attacking while enemy cavalry is close."""
+    if squared is None or intent.unit not in squared:
+        return None
+    if not isinstance(intent, (MoveIntent, AttackIntent)):
+        return None
+    nearest: Unit | None = None
+    nearest_gap: float | None = None
+    for foe in enemies.values():
+        if not _alive_cavalry(foe):
+            continue
+        gap = math.hypot(foe.x - unit.x, foe.z - unit.z)
+        if nearest is None or nearest_gap is None or gap < nearest_gap:
+            nearest = foe
+            nearest_gap = gap
+        elif gap == nearest_gap and foe.index < nearest.index:
+            nearest = foe
+            nearest_gap = gap
+    if nearest_gap is None or nearest_gap > SQUARE_HOLD_M:
+        return None
+    metres = int(round(nearest_gap))
+    reason = f"unit {unit.index} is in square with enemy cavalry {metres} m away"
+    return RejectedOrder(intent, reason, "in_square")
 
 
 def _front_axis(

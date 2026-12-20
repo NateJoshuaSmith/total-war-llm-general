@@ -346,6 +346,7 @@ class CommanderDecider:
             model_orders,
             owner=self._wing,
             owners=owners,
+            squared=self._squared,
         )
         sender = "general" if self._wing is None else self._wing
         rejected = [
@@ -434,6 +435,7 @@ class CommanderDecider:
             [*accepted, *proposed],
             owner=self._wing,
             owners=owners,
+            squared=self._squared,
         )
         proposed_units = {order.unit for order in proposed}
         auto_accepted = [
@@ -484,7 +486,13 @@ class CommanderDecider:
         named = {order.unit for order in model_orders if not isinstance(order, LineIntent)}
         proposed = [
             move
-            for move in line_moves(state, self._our_alliance, line, self._abilities)
+            for move in line_moves(
+                state,
+                self._our_alliance,
+                line,
+                self._abilities,
+                squared=self._squared,
+            )
             if move.unit not in named
         ]
         if not proposed:
@@ -495,6 +503,7 @@ class CommanderDecider:
             [*accepted, *proposed],
             owner=self._wing,
             owners=owners,
+            squared=self._squared,
         )
         proposed_units = {order.unit for order in proposed}
         line_accepted = [
