@@ -529,6 +529,7 @@ class CommanderDecider:
             cooldown_until=self._regroup_until,
             lost_men=self._lost_men(state),
             now_s=now_s,
+            front=self._line_front,
         )
         if not proposed:
             return [], []
@@ -609,7 +610,7 @@ class CommanderDecider:
         if problem is not None:
             rejected.append({"order": _order_json(line), "reason": problem})
             return [], rejected
-        self._line_front.form(line.z, line.x_center)
+        self._line_front.remember_line(state, self._our_alliance, line, self._abilities)
         named = {order.unit for order in model_orders if not isinstance(order, LineIntent)}
         proposed: list[OrderIntent] = [
             move

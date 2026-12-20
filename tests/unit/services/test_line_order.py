@@ -88,10 +88,10 @@ def test_five_units_take_even_slots_on_the_row() -> None:
     moves = line_moves(state, 2, LineIntent(z=200), book)
     row = [move for move in moves if move.unit != 4]
     assert [move.unit for move in row] == [3, 7, 6, 5]
-    assert [move.x for move in row] == [-165.0, -55.0, 55.0, 165.0]
+    assert [move.x for move in row] == [-105.0, -35.0, 35.0, 105.0]
     assert all(move.z == 200 for move in row)
     assert all(move.run is False for move in moves)
-    assert all(move.width == 90 for move in row)
+    assert all(move.width == 70 for move in row)
     for move in row:
         wanted = math.degrees(math.atan2(0 - move.x, 400 - move.z))
         if wanted < 0:
@@ -133,7 +133,7 @@ def test_line_skips_a_unit_already_in_its_slot() -> None:
     placed = []
     for unit in state.units:
         if unit.alliance == 2 and unit.index == 3:
-            placed.append(unit.model_copy(update={"x": -165.0, "z": 200.0}))
+            placed.append(unit.model_copy(update={"x": -105.0, "z": 200.0}))
         else:
             placed.append(unit)
     moves = line_moves(_state(*placed), 2, LineIntent(z=200), book)
@@ -146,7 +146,7 @@ def test_line_still_moves_a_unit_just_outside_its_slot() -> None:
     placed = []
     for unit in state.units:
         if unit.alliance == 2 and unit.index == 3:
-            placed.append(unit.model_copy(update={"x": -165.0, "z": 184.0}))
+            placed.append(unit.model_copy(update={"x": -105.0, "z": 184.0}))
         else:
             placed.append(unit)
     moves = line_moves(_state(*placed), 2, LineIntent(z=200), book)
@@ -171,14 +171,33 @@ def test_the_menu_lists_line_for_the_general() -> None:
     wing = menu_text(for_general=False)
     assert "\nline\n" in general
     assert '{"action": "line", "z": 200}' in general
-    assert "80 to 140 m" in general
+    assert "50 to 140 m" in general
     assert "\nline\n" not in wing
 
 
-@pytest.mark.parametrize("spacing", [50, 79, 141, 200])
+@pytest.mark.parametrize("spacing", [49, 141, 200])
 def test_a_bad_spacing_is_rejected_with_a_plain_reason(spacing: float) -> None:
-    with pytest.raises(ValidationError, match="spacing .* is outside 80 to 140 m"):
+    with pytest.raises(ValidationError, match="spacing .* is outside 50 to 140 m"):
         LineIntent(z=200, spacing=spacing)
+
+
+@pytest.mark.parametrize("spacing", [50, 70, 140])
+def test_a_spacing_in_range_is_accepted(spacing: float) -> None:
+    assert LineIntent(z=200, spacing=spacing).spacing == spacing
+
+
+def test_row_width_follows_spacing_and_never_goes_above_90() -> None:
+    state, book = _five()
+    tight = [
+        move for move in line_moves(state, 2, LineIntent(z=200, spacing=50), book) if move.z == 200
+    ]
+    wide = [
+        move for move in line_moves(state, 2, LineIntent(z=200, spacing=140), book) if move.z == 200
+    ]
+    assert tight
+    assert wide
+    assert all(move.width == 50 for move in tight)
+    assert all(move.width == 90 for move in wide)
 
 
 def test_a_bad_z_is_rejected_with_a_plain_reason() -> None:
@@ -311,7 +330,7 @@ def test_send_accepts_a_line_order(tmp_path: Path) -> None:
     assert code == EXIT_OK
     assert "sent: 1 orders" in text
     saved = json.loads((folder / "decision.json").read_text(encoding="utf-8"))
-    assert saved["orders"] == [{"action": "line", "z": 200, "x_center": 0.0, "spacing": 110.0}]
+    assert saved["orders"] == [{"action": "line", "z": 200, "x_center": 0.0, "spacing": 70.0}]
 
 
 def test_send_rejects_a_bad_spacing(tmp_path: Path) -> None:
@@ -322,10 +341,10 @@ def test_send_rejects_a_bad_spacing(tmp_path: Path) -> None:
     tool = CommanderTool(CommanderFiles(folder), PlaybookRepository(book))
     (folder / "last_seen").write_text("4\n", encoding="utf-8")
     code, text = tool.send(
-        json.dumps({"plan": "form", "orders": [{"action": "line", "z": 200, "spacing": 50}]})
+        json.dumps({"plan": "form", "orders": [{"action": "line", "z": 200, "spacing": 49}]})
     )
     assert code == EXIT_BAD_DECISION
-    assert "spacing 50 is outside 80 to 140 m" in text
+    assert "spacing 49 is outside 50 to 140 m" in text
     assert not (folder / "decision.json").exists()
 
 
@@ -380,7 +399,7 @@ def test_no_light_infantry_keeps_the_old_row() -> None:
     book = _book({3: _LINE, 5: _LINE, 6: _LINE, 7: _MILITIA}, _TABLE)
     moves = line_moves(state, 2, LineIntent(z=200), book)
     assert [move.unit for move in moves] == [3, 7, 6, 5]
-    assert [move.x for move in moves] == [-165.0, -55.0, 55.0, 165.0]
+    assert [move.x for move in moves] == [-105.0, -35.0, 35.0, 105.0]
     assert all(move.z == 200 for move in moves)
     assert skirmish_on_orders(state, 2, book) == []
     assert light_mode_orders(state, 2, book) == []

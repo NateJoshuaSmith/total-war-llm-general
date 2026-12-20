@@ -3,14 +3,13 @@
 from collections.abc import Collection, Mapping
 
 from tw_general.models.battle_state import BattleState, Unit, UnitType
-from tw_general.models.decision import LINE_SPACING_DEFAULT, MoveIntent
+from tw_general.models.decision import MoveIntent
 from tw_general.services.line_order import (
-    LINE_WIDTH_M,
-    SQUARE_ABILITY,
+    LineFront,
     enemy_centroid,
     facing_enemy,
     is_light_infantry,
-    slot_units,
+    line_width,
 )
 from tw_general.services.report import distance
 from tw_general.services.unit_abilities import AbilityBook
@@ -36,6 +35,7 @@ def regroup_orders(
     cooldown_until: Mapping[int, float] | None = None,
     lost_men: Collection[int] = (),
     now_s: float = 0.0,
+    front: LineFront | None = None,
 ) -> list[MoveIntent]:
     """Turn or close up idle line infantry when the row has broken.
 
@@ -43,8 +43,14 @@ def regroup_orders(
     has an order, is still on cooldown, or the line has fewer than three
     living units. Facing is the cheaper fix and is tried first. A close-up
     never walks more than 15 m away from the enemy, and never to a point
-    within 85 m of enemy infantry.
+    within 85 m of enemy infantry. Without a saved line template, regroup
+    does nothing.
     """
+    if front is None or not front.has_template():
+        return []
+    front.upkeep(state, our_alliance, squared)
+    if not front.has_template():
+        return []
     line = _line_infantry(state, our_alliance, abilities)
     if len(line) < REGROUP_MIN_LINE:
         return []
@@ -56,12 +62,15 @@ def regroup_orders(
     enemy = enemy_centroid(state, our_alliance)
     foes = _living_enemies(state, our_alliance)
     enemy_inf = [unit for unit in foes if unit.type is UnitType.inf]
-    slots = _slots(line, abilities)
+    width = line_width(front.spacing)
     orders: list[MoveIntent] = []
     for unit in sorted(line, key=lambda item: item.index):
         if not _eligible(unit, square, busy, allowed, cooling, hurt, foes, now_s):
             continue
-        move = _fix(unit, slots[unit.index], enemy, enemy_inf)
+        slot = front.slot_of(unit.index)
+        if slot is None:
+            continue
+        move = _fix(unit, slot, enemy, enemy_inf, width)
         if move is not None:
             orders.append(move)
     return orders
@@ -92,12 +101,13 @@ def _fix(
     slot: tuple[float, float],
     enemy: tuple[float, float] | None,
     enemy_inf: list[Unit],
+    width: float,
 ) -> MoveIntent | None:
     wanted = facing_enemy(unit.x, unit.z, enemy)
     if unit.bearing is not None and _off_by(unit.bearing, wanted) > REGROUP_FACE_DEG:
         if _too_close(unit.x, unit.z, enemy_inf):
             return None
-        return _walk(unit.index, unit.x, unit.z, wanted)
+        return _walk(unit.index, unit.x, unit.z, wanted, width)
     slot_x, slot_z = slot
     if distance(unit.x, unit.z, slot_x, slot_z) <= REGROUP_SLOT_M:
         return None
@@ -105,25 +115,11 @@ def _fix(
         return None
     if _backs_up(unit, slot_x, slot_z, enemy):
         return None
-    return _walk(unit.index, slot_x, slot_z, facing_enemy(slot_x, slot_z, enemy))
+    return _walk(unit.index, slot_x, slot_z, facing_enemy(slot_x, slot_z, enemy), width)
 
 
-def _walk(unit: int, x: float, z: float, angle: float) -> MoveIntent:
-    return MoveIntent(unit=unit, x=x, z=z, run=False, angle=angle, width=LINE_WIDTH_M)
-
-
-def _slots(units: list[Unit], abilities: AbilityBook | None) -> dict[int, tuple[float, float]]:
-    ordered = slot_units(units, lambda unit: _can_square(unit, abilities))
-    count = len(ordered)
-    x_center = sum(unit.x for unit in units) / count
-    z_line = sum(unit.z for unit in units) / count
-    return {
-        unit.index: (
-            x_center + (index - (count - 1) / 2) * LINE_SPACING_DEFAULT,
-            z_line,
-        )
-        for index, unit in enumerate(ordered)
-    }
+def _walk(unit: int, x: float, z: float, angle: float, width: float) -> MoveIntent:
+    return MoveIntent(unit=unit, x=x, z=z, run=False, angle=angle, width=width)
 
 
 def _line_infantry(
@@ -185,12 +181,6 @@ def _backs_up(
 def _off_by(bearing: float, wanted: float) -> float:
     delta = abs(bearing - wanted) % 360.0
     return min(delta, 360.0 - delta)
-
-
-def _can_square(unit: Unit, abilities: AbilityBook | None) -> bool:
-    if abilities is None:
-        return True
-    return abilities.allows(unit.index, SQUARE_ABILITY)
 
 
 def _is_general(unit: Unit) -> bool:
