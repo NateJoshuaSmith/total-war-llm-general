@@ -55,6 +55,7 @@ from tw_general.services.report import (
     summarize_others,
     wing_summary_line,
 )
+from tw_general.services.skirmish_spot import SKIRMISH_SPOT_MARK, skirmish_spot_orders
 from tw_general.services.skirmish_withdraw import WITHDRAW_MARK, withdraw_orders
 from tw_general.services.unit_abilities import AbilityBook
 from tw_general.services.wing_roster import HandoverNotes, WingRosterService, neighbour_edges
@@ -131,6 +132,7 @@ class CommanderDecider:
         self._skirmish_started = False
         self._light_started = False
         self._regroup_until: dict[int, float] = {}
+        self._skirmish_spot_until: dict[int, float] = {}
         self._men_history: list[dict[int, int]] = []
 
     def prepare(self) -> None:
@@ -150,6 +152,7 @@ class CommanderDecider:
         self._skirmish_started = False
         self._light_started = False
         self._regroup_until = {}
+        self._skirmish_spot_until = {}
         self._men_history = []
 
     def set_log_wing(self, wing: str | None) -> None:
@@ -410,6 +413,9 @@ class CommanderDecider:
         withdraw_accepted, withdraw_rejected = self._withdraw(state, accepted, owners)
         accepted.extend(withdraw_accepted)
         rejected.extend(withdraw_rejected)
+        spot_accepted, spot_rejected = self._skirmish_spot(state, accepted, owners)
+        accepted.extend(spot_accepted)
+        rejected.extend(spot_rejected)
         auto_accepted, auto_rejected = self._auto_engage(state, accepted, owners)
         accepted.extend(auto_accepted)
         rejected.extend(auto_rejected)
@@ -433,6 +439,7 @@ class CommanderDecider:
         auto_ids = {id(order) for order in auto_accepted}
         line_ids = {id(order) for order in line_accepted}
         withdraw_ids = {id(order) for order in withdraw_accepted}
+        spot_ids = {id(order) for order in spot_accepted}
         regroup_ids = {id(order) for order in regroup_accepted}
         start_ids = {id(order) for order in start_accepted}
         light_ids = {id(order) for order in light_accepted}
@@ -444,6 +451,7 @@ class CommanderDecider:
                     auto_ids,
                     line_ids,
                     withdraw_ids,
+                    spot_ids,
                     regroup_ids,
                     start_ids,
                     light_ids,
@@ -694,6 +702,56 @@ class CommanderDecider:
             if isinstance(item.intent, MoveIntent) and item.intent in proposed
         ]
         return withdraw_accepted, withdraw_rejected
+
+    def _skirmish_spot(
+        self,
+        state: BattleState,
+        accepted: list[OrderIntent],
+        owners: dict[int, str] | None,
+    ) -> tuple[list[MoveIntent], list[dict[str, object]]]:
+        """Walk idle skirmishers back to their spots ahead of the last line."""
+        moved = {
+            order.unit
+            for order in accepted
+            if isinstance(order, (MoveIntent, HaltIntent, AttackIntent, ReleaseIntent))
+        }
+        now_s = state.tick * SCRIPT_TICK_S
+        proposed = skirmish_spot_orders(
+            state,
+            self._our_alliance,
+            self._line_front,
+            abilities=self._abilities,
+            squared=self._squared,
+            moved=moved,
+            owned=self._auto_engage_owned(state),
+            cooldown_until=self._skirmish_spot_until,
+            now_s=now_s,
+        )
+        if not proposed:
+            return [], []
+        extra = self._validator.validate(
+            state,
+            self._our_alliance,
+            [*accepted, *proposed],
+            owner=self._wing,
+            owners=owners,
+            squared=self._squared,
+        )
+        spot_accepted = [
+            order for order in extra.accepted if isinstance(order, MoveIntent) and order in proposed
+        ]
+        until = now_s + REGROUP_COOLDOWN_S
+        for order in spot_accepted:
+            self._skirmish_spot_until[order.unit] = until
+        spot_rejected = [
+            {
+                "order": _order_json(item.intent, mark=SKIRMISH_SPOT_MARK),
+                "reason": f"{SKIRMISH_SPOT_MARK}: {item.reason}",
+            }
+            for item in extra.rejected
+            if isinstance(item.intent, MoveIntent) and item.intent in proposed
+        ]
+        return spot_accepted, spot_rejected
 
     def _skirmish_start(
         self,
@@ -1089,6 +1147,7 @@ def _mark(
     auto_ids: set[int],
     line_ids: set[int],
     withdraw_ids: set[int],
+    spot_ids: set[int],
     regroup_ids: set[int],
     start_ids: set[int],
     light_ids: set[int],
@@ -1097,6 +1156,8 @@ def _mark(
         return AUTO_ENGAGE_MARK
     if id(order) in withdraw_ids:
         return WITHDRAW_MARK
+    if id(order) in spot_ids:
+        return SKIRMISH_SPOT_MARK
     if id(order) in line_ids:
         return LINE_MARK
     if id(order) in regroup_ids:
