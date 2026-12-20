@@ -260,18 +260,22 @@ describe("cavalry square reflex", function()
     if not ok then error(err, 0) end
   end)
 
-  it("leaves square after the quiet ticks, and 200 m is still inside", function()
+  it("leaves square after the quiet ticks, and 350 m is still inside", function()
     install()
     local ok, err = pcall(function()
       tick()
       cavalry.state.x = 100
       tick()
       assert.are.equal(1, ability_calls())
-      cavalry.state.x = 200
+      cavalry.state.x = 350
+      tick()
+      tick()
       tick()
       tick()
       assert.are.equal(0, count_text("leaves square"))
-      cavalry.state.x = 201
+      cavalry.state.x = 351
+      tick()
+      tick()
       tick()
       assert.are.equal(0, count_text("leaves square"))
       tick()
@@ -284,6 +288,47 @@ describe("cavalry square reflex", function()
     if not ok then error(err, 0) end
   end)
 
+  it("keeps the square while cavalry is at 300 m", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      cavalry.state.x = 300
+      tick()
+      tick()
+      tick()
+      tick()
+      assert.are.equal(0, count_text("leaves square"))
+      assert.are.equal(1, ability_calls())
+      assert.is_nil(state_text:find("reflex=1,unsquare", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("leaves square after cavalry stays at 400 m for 4 ticks", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      cavalry.state.x = 400
+      tick()
+      tick()
+      tick()
+      assert.are.equal(0, count_text("leaves square"))
+      tick()
+      assert.are.equal(1, count_text("reflex: unit 1 leaves square"))
+      assert.are.equal(2, ability_calls())
+      assert.is_truthy(state_text:find("reflex=1,unsquare", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
   it("does not leave square again until the cooldown has passed", function()
     install()
     twllm_test_square_settings({ release_ticks = 1 })
@@ -291,7 +336,7 @@ describe("cavalry square reflex", function()
       tick()
       cavalry.state.x = 100
       tick()
-      cavalry.state.x = 250
+      cavalry.state.x = 400
       tick()
       assert.are.equal(1, count_text("leaves square"))
       cavalry.state.x = 100
@@ -318,7 +363,8 @@ describe("cavalry square reflex", function()
       assert.are.equal(1, ability_calls())
       assert.are.equal("square_formation", seen.ability)
       assert.are.equal(0, count_text("reflex: unit 1 square"))
-      cavalry.state.x = 200
+      cavalry.state.x = 350
+      tick()
       tick()
       tick()
       tick()
@@ -339,7 +385,9 @@ describe("cavalry square reflex", function()
       tick()
       assert.are.equal(1, ability_calls())
       assert.are.equal(0, count_text("reflex: unit 1 square"))
-      cavalry.state.x = 201
+      cavalry.state.x = 351
+      tick()
+      tick()
       tick()
       assert.are.equal(0, count_text("leaves square"))
       tick()
@@ -733,6 +781,8 @@ describe("cavalry square reflex", function()
       assert.are.equal(1, count_text("reflex release=50"))
       assert.are.equal(0, count_text("leaves square"))
       tick()
+      tick()
+      tick()
       assert.are.equal(1, count_text("reflex: unit 1 leaves square"))
       assert.is_truthy(state_text:find("reflex=1,unsquare", 1, true))
       orders_text = "seq=3\nreflex_release_m=200\nend\n"
@@ -875,7 +925,9 @@ describe("cavalry square reflex", function()
       cavalry.state.x = 100
       tick()
       assert.are.equal(1, ability_calls())
-      cavalry.state.x = 250
+      cavalry.state.x = 400
+      tick()
+      tick()
       tick()
       fault.message = "busy"
       tick()
@@ -943,7 +995,9 @@ describe("cavalry square reflex", function()
       cavalry.state.x = 80
       tick()
       assert.are.equal(1, count_text("reflex: unit 1 square (cav a1.1.1 at 80 m"))
-      cavalry.state.x = 250
+      cavalry.state.x = 400
+      tick()
+      tick()
       tick()
       tick()
       assert.are.equal(1, count_text("leaves square"))
@@ -1016,7 +1070,7 @@ describe("cavalry square reflex", function()
     if not ok then error(err, 0) end
   end)
 
-  it("leaves square when infantry is at 100 m and no cavalry is within 120 m", function()
+  it("leaves square when infantry is at 100 m and no cavalry is within 250 m", function()
     install()
     local enemy_inf = live_unit("inf", 400, 0)
     foes[2] = enemy_inf
@@ -1025,7 +1079,7 @@ describe("cavalry square reflex", function()
       cavalry.state.x = 100
       tick()
       assert.are.equal(1, ability_calls())
-      cavalry.state.x = 150
+      cavalry.state.x = 260
       enemy_inf.state.x = 100
       tick()
       assert.are.equal(2, ability_calls())
@@ -1047,6 +1101,29 @@ describe("cavalry square reflex", function()
       tick()
       assert.are.equal(1, ability_calls())
       enemy_inf.state.x = 100
+      tick()
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(0, count_text("leaves square"))
+      assert.is_nil(state_text:find("reflex=1,unsquare", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("stays in square when infantry is near and cavalry is at 200 m", function()
+    install()
+    local enemy_inf = live_unit("inf", 400, 0)
+    foes[2] = enemy_inf
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      cavalry.state.x = 200
+      enemy_inf.state.x = 100
+      tick()
+      tick()
       tick()
       tick()
       assert.are.equal(1, ability_calls())
