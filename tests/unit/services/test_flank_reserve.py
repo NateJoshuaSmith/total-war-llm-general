@@ -9,6 +9,7 @@ from tw_general.models.decision import LineIntent, MoveIntent
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.flank_reserve import (
     RESERVE_BEHIND_M,
+    RESERVE_HOLD_M,
     reserve_orders,
     reserve_report,
     waiting_spot,
@@ -250,6 +251,67 @@ def test_two_clear_decisions_walk_the_reserve_back() -> None:
     assert back[0].x == 0.0
     assert back[0].z == 160.0
     assert reserve_report(front, clear, 2) == "a2.1.6 waiting"
+
+
+def test_the_reserve_stays_while_an_enemy_is_within_eighty_metres() -> None:
+    state, book = _four()
+    front = _front(state, book)
+    threatened = _state(
+        _unit(2, 3, -70, 200, men=120),
+        _unit(2, 5, 70, 200, men=110),
+        _unit(2, 6, -100, 200, men=100),
+        _unit(2, 7, 0, 200, men=90),
+        _unit(1, 1, -160, 200),
+        tick=5,
+    )
+    assert reserve_orders(threatened, 2, front)
+    near = _state(
+        _unit(2, 3, -70, 200, men=120),
+        _unit(2, 5, 70, 200, men=110),
+        _unit(2, 6, -100, 50, men=100),
+        _unit(2, 7, 0, 200, men=90),
+        _unit(1, 1, -100, 0),
+        tick=6,
+    )
+    reserve = next(unit for unit in near.units if unit.index == 6)
+    enemy = next(unit for unit in near.units if unit.alliance == 1)
+    assert math.hypot(enemy.x - reserve.x, enemy.z - reserve.z) == 50.0
+    assert 50.0 < RESERVE_HOLD_M
+    assert reserve_orders(near, 2, front) == []
+    assert reserve_orders(_state(*near.units, tick=7), 2, front) == []
+    assert front.reserve_clear == 0
+    assert reserve_report(front, near, 2) == "a2.1.6 covering a2.1.3 (left) vs a1.1.1"
+    gone = _state(
+        _unit(2, 3, -70, 200, men=120),
+        _unit(2, 5, 70, 200, men=110),
+        _unit(2, 6, -100, 50, men=100),
+        _unit(2, 7, 0, 200, men=90),
+        _unit(1, 1, -100, 0, gone=True),
+        tick=8,
+    )
+    assert reserve_orders(gone, 2, front) == []
+    back = reserve_orders(_state(*gone.units, tick=9), 2, front)
+    assert len(back) == 1
+    assert back[0].unit == 6
+    assert back[0].run is False
+    assert back[0].x == 0.0
+    assert back[0].z == 160.0
+    assert reserve_report(front, gone, 2) == "a2.1.6 waiting"
+
+
+def test_a_routing_enemy_does_not_pull_the_reserve() -> None:
+    state, book = _four()
+    front = _front(state, book)
+    routing_flank = _state(
+        _unit(2, 3, -70, 200, men=120, bearing=0.0),
+        _unit(2, 5, 70, 200, men=110, bearing=0.0),
+        _unit(2, 6, 0, 160, men=100, bearing=0.0),
+        _unit(2, 7, 0, 200, men=90, bearing=0.0),
+        _unit(1, 1, -160, 200, routing=True),
+        tick=5,
+    )
+    assert reserve_orders(routing_flank, 2, front) == []
+    assert reserve_report(front, routing_flank, 2) == "a2.1.6 waiting"
 
 
 def test_regroup_and_auto_engage_skip_the_reserve() -> None:

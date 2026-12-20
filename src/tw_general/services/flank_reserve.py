@@ -18,6 +18,7 @@ RESERVE_BEHIND_M = 40.0
 RESERVE_WIDTH_M = 70.0
 RESERVE_DRIFT_M = 20.0
 RESERVE_PLUG_M = 30.0
+RESERVE_HOLD_M = 80.0
 RESERVE_CLEAR_DECISIONS = 2
 RESERVE_COOLDOWN_S = 60.0
 
@@ -39,7 +40,8 @@ def reserve_orders(
     60 s cooldown as regroup. A flank threat on a row unit sends the reserve
     running to a point 30 m from that unit toward the enemy. While it is
     covering, a new move goes out only when the threatened unit or the enemy
-    changes. After two decisions with no row threat, it walks back.
+    changes. After two decisions with no row threat, it walks back, unless a
+    living enemy is still within 80 m of the reserve.
     """
     unit = _reserve_unit(state, our_alliance, front)
     if unit is None:
@@ -47,7 +49,7 @@ def reserve_orders(
     if not _available(unit, squared, ordered, owned):
         return []
     enemies = _fighting_enemies(state, our_alliance)
-    threat = _row_threat(state, our_alliance, front, unit, enemies)
+    threat = _row_threat(state, our_alliance, front, unit, _threat_enemies(enemies))
     if threat is not None:
         target, enemy, side = threat
         front.reserve_clear = 0
@@ -59,6 +61,9 @@ def reserve_orders(
             return []
         return [_plug(unit.index, target, enemy)]
     if front.covering_unit is not None:
+        if _enemy_near_reserve(unit, enemies):
+            front.reserve_clear = 0
+            return []
         front.reserve_clear += 1
         if front.reserve_clear < RESERVE_CLEAR_DECISIONS:
             return []
@@ -227,6 +232,16 @@ def _fighting_enemies(state: BattleState, our_alliance: int) -> list[Unit]:
         for unit in state.units
         if unit.alliance != our_alliance and unit.army == 1 and unit.men > 0 and not unit.gone
     ]
+
+
+def _threat_enemies(enemies: list[Unit]) -> list[Unit]:
+    return [unit for unit in enemies if unit.routing is not True]
+
+
+def _enemy_near_reserve(reserve: Unit, enemies: list[Unit]) -> bool:
+    return any(
+        distance(reserve.x, reserve.z, enemy.x, enemy.z) <= RESERVE_HOLD_M for enemy in enemies
+    )
 
 
 def _facing_point(x: float, z: float, target_x: float, target_z: float) -> float:
