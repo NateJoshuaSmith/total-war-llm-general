@@ -256,7 +256,7 @@ The number after `cav a` is their Lua alliance. It is 1 when we command alliance
 
 Distances in the log are whole metres. The state file gets `reflex=3,square` or `reflex=3,unsquare` on that tick. The report shows `unit 3 formed square (reflex)` or `unit 3 left square (reflex)` on the tick it happened, and omits the line when nothing happened.
 
-A failing `perform_special_ability` (a unit with no square, or the call throws) is logged as `reflex: unit 3 square FAILED (1 of 5): <error>`. That unit is skipped for 3 ticks, then tried again. A failed leave keeps the unit tracked as in square. Five failures in a row log `reflex: unit 3 square gave up` once and skip that unit from then on. A success resets the count. The battle keeps going.
+A failing `perform_special_ability` (a unit with no square, or the call throws) is logged as `reflex: unit 3 square FAILED (1 of 5): <error>`. That unit is skipped for 3 ticks, then tried again. A failed leave keeps the unit tracked as in square. Five failures in a row log `reflex: unit 3 square gave up` once and skip that unit from then on. A success resets the count. A unit the game refuses square is skipped for the rest of the battle. The battle keeps going.
 
 If a side's unit count is not a finite number, the reflex skips that tick instead of stopping the battle. It logs `reflex: skipped, unit count unreadable` once per battle. The next tick logs `reflex: unit count readable again` when the count is a number, or `reflex: unit count still unreadable` when it is not. Positions are not updated on a skipped tick. The state file is still written.
 

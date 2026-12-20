@@ -1220,4 +1220,27 @@ describe("cavalry square reflex", function()
     restore()
     if not ok then error(err, 0) end
   end)
+
+  it("skips a unit for the rest of the battle after the game refuses square", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      fault.message = "unit '1' does not support this special ability"
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(1, count_text("reflex: unit 1 square refused"))
+      cavalry.state.x = 70
+      tick()
+      tick()
+      tick()
+      cavalry.state.x = 40
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(0, count_text("reflex: unit 1 square ("))
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
 end)

@@ -1494,6 +1494,15 @@ local function best_threat(row, enemies)
   return best
 end
 
+-- The game refused square on this unit. Skip it for the rest of the battle.
+local function remember_square_refusal(index, err)
+  if tostring(err):find("does not support", 1, true) == nil then return false end
+  square_failed[index] = true
+  square_retry_tick[index] = nil
+  log("reflex: unit " .. index .. " square refused")
+  return true
+end
+
 -- A failed toggle is retried 3 ticks later. Five failures in a row give up.
 local function toggle_square(index, unit)
   local ok, err = pcall(function()
@@ -1508,6 +1517,7 @@ local function toggle_square(index, unit)
   local n = (square_fail_count[index] or 0) + 1
   square_fail_count[index] = n
   log("reflex: unit " .. index .. " square FAILED (" .. n .. " of 5): " .. tostring(err))
+  if remember_square_refusal(index, err) then return false end
   if n >= 5 then
     square_failed[index] = true
     log("reflex: unit " .. index .. " square gave up")
