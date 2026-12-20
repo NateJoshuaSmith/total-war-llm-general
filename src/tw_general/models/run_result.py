@@ -45,7 +45,7 @@ class RunResult(BaseModel):
     phases: list[str] = Field(default_factory=list)
     rejections: dict[str, int] = Field(default_factory=dict)
     bridge_errors: int = 0
-    # Lua `tick ERR` lines. Full battles keep going; 5 error ticks in a row fail.
+    # Lua `tick ERR` lines. Full battles keep going; 5 with no state written fail.
     tick_errors: int = 0
     tick_error_first: str | None = None
     decisions_handled: int | None = None

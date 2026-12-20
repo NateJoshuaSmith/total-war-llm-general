@@ -561,12 +561,8 @@ def test_full_battle_does_not_fail_on_a_failed_order() -> None:
     assert result.winner == "ours"
 
 
-def _error_ticks(count: int, start: int = 2) -> list[str]:
-    lines: list[str] = []
-    for i in range(count):
-        lines.append(f"tick ERR: boom {i + 1}")
-        lines.append(f"tick {start + i} state written")
-    return lines
+def _error_ticks(count: int) -> list[str]:
+    return [f"tick ERR: boom {i + 1}" for i in range(count)]
 
 
 def test_full_battle_one_tick_error_is_counted_and_the_battle_goes_on() -> None:
@@ -589,14 +585,31 @@ def test_full_battle_five_tick_errors_in_a_row_fail() -> None:
     assert result.tick_error_first == "tick ERR: boom 1"
 
 
+def test_full_battle_five_tick_errors_without_state_written_fail() -> None:
+    clock = _Clock()
+    lines = [
+        *_STARTED,
+        "tick ERR: write_state broke 1",
+        "tick ERR: write_state broke 2",
+        "tick ERR: write_state broke 3",
+        "tick ERR: write_state broke 4",
+        "tick ERR: write_state broke 5",
+    ]
+    result = _full_service(lines, _States([_FIGHTING]), clock).run()
+    assert not result.passed
+    assert result.error == "Lua error: tick ERR: write_state broke 5"
+    assert result.tick_errors == 5
+    assert result.tick_error_first == "tick ERR: write_state broke 1"
+
+
 def test_full_battle_a_clean_tick_resets_the_error_streak() -> None:
     clock = _Clock()
     lines = [
         *_STARTED,
         *_error_ticks(4),
-        "tick 6 state written",
-        *_error_ticks(4, start=7),
-        "tick 11 state written",
+        "tick 2 state written",
+        *_error_ticks(4),
+        "tick 3 state written",
     ]
     result = _full_service(lines, _States([_FIGHTING] * 40 + [_THEY_ROUT]), clock).run()
     assert result.passed

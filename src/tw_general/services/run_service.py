@@ -23,7 +23,7 @@ from tw_general.services.state_parser import parse_state
 _APPLIED_AT = re.compile(r"order seq=(\d+)(?:/\d+)? unit (\d+) at \((-?[\d.]+), (-?[\d.]+)\)")
 _ORDER_REJECTED = re.compile(r"order seq=\S+ rejected:")
 _FATAL = ("tick ERR", "baseline ERR", "empire_battle:new() ok=false")
-_TICK_DONE = re.compile(r"tick \d+ state (?:written|NOT written)")
+_STATE_WRITTEN = re.compile(r"tick \d+ state written")
 _TICK_ERR_STREAK = 5
 
 
@@ -130,7 +130,6 @@ class RunService:
         self._lost_at: float | None = None
         self._last_state_text: str | None = None
         self._last_state: BattleState | None = None
-        self._tick_had_error = False
         self._error_tick_streak = 0
         self._last_tick_error_line: str | None = None
         self.result.full_battle = full_battle
@@ -260,6 +259,8 @@ class RunService:
         elif "state written" in line:
             self._reach("battle_started")
             self._reach("state_written")
+            if self._full and _STATE_WRITTEN.search(line) is not None:
+                self._error_tick_streak = 0
         elif self._read_scenario is not None and (
             " FAILED" in line or _ORDER_REJECTED.search(line)
         ):
@@ -283,8 +284,6 @@ class RunService:
                 self._start_pos = (unit, x, z)
             if self._order_seq and _order_line(line, self._order_seq, "applied"):
                 self._reach("order_applied")
-        if self._full:
-            self._close_tick(line)
 
     def _on_tick_error(self, line: str) -> None:
         """Count the error. Smoke tests and scenarios still fail on the first one."""
@@ -295,20 +294,10 @@ class RunService:
             return
         if not self._full:
             raise SmokeTestFailed(f"Lua error: {line}")
-        self._tick_had_error = True
+        self._error_tick_streak += 1
         self._last_tick_error_line = line
-
-    def _close_tick(self, line: str) -> None:
-        """A clean tick resets the streak. Five error ticks in a row fail the run."""
-        if _TICK_DONE.search(line) is None:
-            return
-        if self._tick_had_error:
-            self._error_tick_streak += 1
-            self._tick_had_error = False
-            if self._error_tick_streak >= _TICK_ERR_STREAK:
-                raise SmokeTestFailed(f"Lua error: {self._last_tick_error_line}")
-            return
-        self._error_tick_streak = 0
+        if self._error_tick_streak >= _TICK_ERR_STREAK:
+            raise SmokeTestFailed(f"Lua error: {self._last_tick_error_line}")
 
     def _scenario_done(self) -> bool:
         assert self._read_scenario is not None
