@@ -27,8 +27,6 @@ Get the artillery firing early: 250 to 350 m from the enemy, then halt, `unlimbe
 
 Guns stay 80 to 100 m behind our infantry line, never level with it or in front. When the line advances, move the guns up after it.
 
-If we have a spare cavalry unit that is not the general, keep it within about 60 m of the guns and out of the line; if the only cavalry is the general, nobody guards the guns.
-
 ## Enemy cavalry
 
 Their cavalry rides round the ends of the line and breaks units.
@@ -37,7 +35,9 @@ Their cavalry rides round the ends of the line and breaks units.
 
 ## Our cavalry
 
-The general is our only cavalry, and if he dies our whole army routs, even when we are ahead. Never attack with him and never send him near the front. Keep him behind the guns.
+The general is cavalry, but he never fights. If he dies our whole army routs, even when we are ahead. Never attack with him and never send him near the front. Keep him behind the guns.
+
+Any other cavalry is moved by the bridge: it counters their cavalry, charges the flank of engaged infantry, and finishes routing units. Do not order it unless you mean to override.
 
 ## Morale
 

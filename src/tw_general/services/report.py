@@ -73,6 +73,7 @@ def build_report(
     idle: Collection[str] | None = None,
     battle: str | None = None,
     reserve: str = "none",
+    cavalry: str = "none",
 ) -> str:
     """The battlefield report. ``only_units`` keeps those of our army-1 indexes.
 
@@ -82,6 +83,7 @@ def build_report(
     ``battle`` is ``winning``, ``losing`` or ``even``. Left out, the word is
     taken from this state alone, starting from ``even``.
     ``reserve`` is the text after ``reserve:``.
+    ``cavalry`` is the text after ``cavalry:``.
     """
     ours = [unit for unit in state.units if unit.alliance == our_alliance]
     enemies = [unit for unit in state.units if unit.alliance != our_alliance]
@@ -101,6 +103,7 @@ def build_report(
     lines.append("cav300: " + _ids(_cavalry_threats(ours_alive, enemies_alive)))
     lines.append("flanked: " + _flanked(ours_alive, enemies_alive))
     lines.append("reserve: " + reserve)
+    lines.append("cavalry: " + cavalry)
     lines.append("below50: " + _ids(_weak(ours_alive)))
     lines.append("idle: " + _ids(_idle_listed(ours, idle)))
     lines.append("guns_threat: " + _ids(_guns_under_threat(ours_alive, enemies_alive)))
@@ -134,6 +137,7 @@ def build_change_report(
     idle: Collection[str] | None = None,
     battle: str | None = None,
     reserve: str = "none",
+    cavalry: str = "none",
 ) -> str:
     """Unit lines only for units that moved, lost men, changed state, or matter now.
 
@@ -187,6 +191,7 @@ def build_change_report(
     lines.append("cav300: " + _ids(_cavalry_threats(ours_alive, enemies_alive)))
     lines.append("flanked: " + _flanked(ours_alive, enemies_alive))
     lines.append("reserve: " + reserve)
+    lines.append("cavalry: " + cavalry)
     lines.append("below50: " + _ids(_weak(ours_alive)))
     lines.append("idle: " + _ids(_idle_listed(ours, idle)))
     lines.append("guns_threat: " + _ids(_guns_under_threat(ours_alive, enemies_alive)))

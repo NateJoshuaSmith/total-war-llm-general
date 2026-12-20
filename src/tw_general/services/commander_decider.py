@@ -33,6 +33,12 @@ from tw_general.services.auto_engage import (
     auto_engage_orders,
 )
 from tw_general.services.battle_over import battle_over
+from tw_general.services.cavalry_orders import (
+    CAVALRY_MARK,
+    CavalryTrack,
+    cavalry_orders,
+    cavalry_report,
+)
 from tw_general.services.flank_reserve import (
     RESERVE_COOLDOWN_S,
     RESERVE_MARK,
@@ -141,6 +147,7 @@ class CommanderDecider:
         self._regroup_until: dict[int, float] = {}
         self._skirmish_spot_until: dict[int, float] = {}
         self._reserve_until: dict[int, float] = {}
+        self._cavalry: dict[int, CavalryTrack] = {}
         self._men_history: list[dict[int, int]] = []
 
     def prepare(self) -> None:
@@ -162,6 +169,7 @@ class CommanderDecider:
         self._regroup_until = {}
         self._skirmish_spot_until = {}
         self._reserve_until = {}
+        self._cavalry = {}
         self._men_history = []
 
     def set_log_wing(self, wing: str | None) -> None:
@@ -261,6 +269,7 @@ class CommanderDecider:
                 idle=idle,
                 battle=battle,
                 reserve=reserve_report(self._line_front, state, self._our_alliance),
+                cavalry=cavalry_report(state, self._our_alliance, self._cavalry),
             )
             kind = "report: full"
         else:
@@ -276,6 +285,7 @@ class CommanderDecider:
                 idle=idle,
                 battle=battle,
                 reserve=reserve_report(self._line_front, state, self._our_alliance),
+                cavalry=cavalry_report(state, self._our_alliance, self._cavalry),
             )
             kind = f"report: changes since request {self._last_request_id}"
         self._request_count += 1
@@ -424,6 +434,9 @@ class CommanderDecider:
         reserve_accepted, reserve_rejected = self._reserve(state, accepted, owners)
         accepted.extend(reserve_accepted)
         rejected.extend(reserve_rejected)
+        cavalry_accepted, cavalry_rejected = self._cavalry_step(state, accepted, owners)
+        accepted.extend(cavalry_accepted)
+        rejected.extend(cavalry_rejected)
         withdraw_accepted, withdraw_rejected = self._withdraw(state, accepted, owners)
         accepted.extend(withdraw_accepted)
         rejected.extend(withdraw_rejected)
@@ -446,6 +459,7 @@ class CommanderDecider:
         auto_accepted = _remap(auto_accepted, swapped)
         line_accepted = _remap(line_accepted, swapped)
         reserve_accepted = _remap(reserve_accepted, swapped)
+        cavalry_accepted = _remap(cavalry_accepted, swapped)
         withdraw_accepted = _remap(withdraw_accepted, swapped)
         spot_accepted = _remap(spot_accepted, swapped)
         regroup_accepted = _remap(regroup_accepted, swapped)
@@ -462,6 +476,7 @@ class CommanderDecider:
         auto_ids = {id(order) for order in auto_accepted}
         line_ids = {id(order) for order in line_accepted}
         reserve_ids = {id(order) for order in reserve_accepted}
+        cavalry_ids = {id(order) for order in cavalry_accepted}
         withdraw_ids = {id(order) for order in withdraw_accepted}
         spot_ids = {id(order) for order in spot_accepted}
         regroup_ids = {id(order) for order in regroup_accepted}
@@ -475,6 +490,7 @@ class CommanderDecider:
                     auto_ids,
                     line_ids,
                     reserve_ids,
+                    cavalry_ids,
                     withdraw_ids,
                     spot_ids,
                     regroup_ids,
@@ -738,6 +754,51 @@ class CommanderDecider:
             if isinstance(item.intent, MoveIntent) and item.intent in proposed
         ]
         return reserve_accepted, reserve_rejected
+
+    def _cavalry_step(
+        self,
+        state: BattleState,
+        accepted: list[OrderIntent],
+        owners: dict[int, str] | None,
+    ) -> tuple[list[OrderIntent], list[dict[str, object]]]:
+        """Counter, flank, cycle-charge, clean up, or wait with spare cavalry."""
+        if self._wing is not None:
+            return [], []
+        ordered = {
+            order.unit
+            for order in accepted
+            if isinstance(order, (MoveIntent, HaltIntent, AttackIntent, ReleaseIntent))
+        }
+        now_s = state.tick * SCRIPT_TICK_S
+        proposed = cavalry_orders(
+            state,
+            self._our_alliance,
+            self._line_front,
+            ordered=ordered,
+            owned=self._auto_engage_owned(state),
+            memory=self._cavalry,
+            now_s=now_s,
+        )
+        if not proposed:
+            return [], []
+        extra = self._validator.validate(
+            state,
+            self._our_alliance,
+            [*accepted, *proposed],
+            owner=self._wing,
+            owners=owners,
+            squared=self._squared,
+        )
+        cavalry_accepted = [order for order in extra.accepted if order in proposed]
+        cavalry_rejected = [
+            {
+                "order": _order_json(item.intent, mark=CAVALRY_MARK),
+                "reason": f"{CAVALRY_MARK}: {item.reason}",
+            }
+            for item in extra.rejected
+            if item.intent in proposed
+        ]
+        return cavalry_accepted, cavalry_rejected
 
     def _withdraw(
         self,
@@ -1242,6 +1303,7 @@ def _mark(
     auto_ids: set[int],
     line_ids: set[int],
     reserve_ids: set[int],
+    cavalry_ids: set[int],
     withdraw_ids: set[int],
     spot_ids: set[int],
     regroup_ids: set[int],
@@ -1252,6 +1314,8 @@ def _mark(
         return AUTO_ENGAGE_MARK
     if id(order) in reserve_ids:
         return RESERVE_MARK
+    if id(order) in cavalry_ids:
+        return CAVALRY_MARK
     if id(order) in withdraw_ids:
         return WITHDRAW_MARK
     if id(order) in spot_ids:
