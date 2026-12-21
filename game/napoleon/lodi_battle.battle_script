@@ -66,6 +66,8 @@ local square_infantry_m = 120
 local square_infantry_cav_m = 250
 -- Cavalry with fewer living men than this is not a charge.
 local square_min_cav_men = 25
+-- Any living enemy this close is melee: do not try to form square.
+local square_melee_m = 35
 -- A unit coming out of square ignores a move, attack or halt on the same tick.
 -- Hold that order and apply it this many ticks later.
 local square_leave_wait_ticks = 1
@@ -153,6 +155,7 @@ function twllm_test_reset()
   square_infantry_m = 120
   square_infantry_cav_m = 250
   square_min_cav_men = 25
+  square_melee_m = 35
   square_leave_wait_ticks = 1
   reflex_enabled = true
   in_reflex_square = {}
@@ -1479,6 +1482,12 @@ local function better_threat(candidate, best)
 end
 
 local function best_threat(row, enemies)
+  for _, foe in ipairs(enemies) do
+    if foe.men ~= nil and foe.men > 0 and foe.x ~= nil
+        and gap(row.x, row.z, foe.x, foe.z) <= square_melee_m then
+      return nil
+    end
+  end
   if living_near(row, enemies, "inf", square_infantry_m) then
     local close_cav = false
     for _, cav in ipairs(enemies) do
