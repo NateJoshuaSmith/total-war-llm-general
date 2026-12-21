@@ -745,7 +745,7 @@ describe("cavalry square reflex", function()
       tick()
       assert.are.equal(1, count_text("reflex: unit 1 square"))
       assert.are.equal(2, ability_calls())
-      cavalry.state.x = 20
+      -- Still at 40 m, outside melee. This tick is the cooldown ending.
       tick()
       assert.are.equal(2, count_text("reflex: unit 1 square"))
       assert.are.equal(3, ability_calls())
@@ -1151,11 +1151,12 @@ describe("cavalry square reflex", function()
       fault.message = "no square"
       cavalry.state.x = 100
       tick()
+      -- Each retry stays outside melee, so a failure is a refused square.
       local x = 100
       for _ = 1, 4 do
         tick()
         tick()
-        x = x - 20
+        x = x - 15
         cavalry.state.x = x
         tick()
       end
@@ -1377,6 +1378,54 @@ describe("cavalry square reflex", function()
       assert.are.equal(1, ability_calls())
       assert.are.equal(0, count_text("reflex: unit 1 square ("))
       assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("does not form square when cavalry at 50 m is closing and infantry is 10 m away", function()
+    install()
+    cavalry.state.x = 80
+    foes[2] = live_unit("inf", 10, 0)
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 50
+      tick()
+      assert.are.equal(0, ability_calls())
+      assert.are.equal(0, count_text("reflex: unit 1 square"))
+      assert.is_nil(state_text:find("reflex=", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("forms square when cavalry at 50 m is closing and infantry is 80 m away", function()
+    install()
+    cavalry.state.x = 80
+    foes[2] = live_unit("inf", 80, 0)
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 50
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal("square_formation", seen.ability)
+      assert.are.equal(1, count_text(
+        "reflex: unit 1 square (cav a1.1.1 at 50 m, closing 30 m)"))
+      assert.is_truthy(state_text:find("reflex=1,square", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("does not form square when the cavalry itself is at 30 m", function()
+    install()
+    cavalry.state.x = 30
+    local ok, err = pcall(function()
+      tick()
+      tick()
+      assert.are.equal(0, ability_calls())
+      assert.are.equal(0, count_text("reflex: unit 1 square"))
+      assert.is_nil(state_text:find("reflex=", 1, true))
     end)
     restore()
     if not ok then error(err, 0) end
