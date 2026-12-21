@@ -158,6 +158,15 @@ def test_gun_cavalry_square_own_order_and_far_enemy_get_nothing() -> None:
     ]
 
 
+def test_auto_engage_never_picks_a_gun() -> None:
+    ours = _unit(2, 1, 0, 0)
+    near_gun = _unit(1, 1, 0, 40, kind=UnitType.art)
+    far_inf = _unit(1, 2, 0, 140)
+    assert auto_engage_orders(_state(20, ours, near_gun), 2, _ids(ours), (), ()) == []
+    orders = auto_engage_orders(_state(20, ours, near_gun, far_inf), 2, _ids(ours), (), ())
+    assert orders == [_stand_off(1, ours, far_inf)]
+
+
 def test_idle_infantry_near_a_gun_is_auto_engaged() -> None:
     ours = _unit(2, 1, 0, 0)
     gun = _unit(2, 2, 0, 40, kind=UnitType.art)

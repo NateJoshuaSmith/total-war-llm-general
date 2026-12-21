@@ -74,6 +74,7 @@ def build_report(
     battle: str | None = None,
     reserve: str = "none",
     cavalry: str = "none",
+    guns: str | None = None,
 ) -> str:
     """The battlefield report. ``only_units`` keeps those of our army-1 indexes.
 
@@ -84,6 +85,7 @@ def build_report(
     taken from this state alone, starting from ``even``.
     ``reserve`` is the text after ``reserve:``.
     ``cavalry`` is the text after ``cavalry:``.
+    ``guns`` is the text after ``guns:``. Left out, that line is absent.
     """
     ours = [unit for unit in state.units if unit.alliance == our_alliance]
     enemies = [unit for unit in state.units if unit.alliance != our_alliance]
@@ -107,6 +109,8 @@ def build_report(
     lines.append("below50: " + _ids(_weak(ours_alive)))
     lines.append("idle: " + _ids(_idle_listed(ours, idle)))
     lines.append("guns_threat: " + _ids(_guns_under_threat(ours_alive, enemies_alive)))
+    if guns is not None:
+        lines.append("guns: " + guns)
     lines.append(_battle_line(state, our_alliance, battle))
     if wanted is None:
         reflexes = state.reflexes
@@ -138,6 +142,7 @@ def build_change_report(
     battle: str | None = None,
     reserve: str = "none",
     cavalry: str = "none",
+    guns: str | None = None,
 ) -> str:
     """Unit lines only for units that moved, lost men, changed state, or matter now.
 
@@ -195,6 +200,8 @@ def build_change_report(
     lines.append("below50: " + _ids(_weak(ours_alive)))
     lines.append("idle: " + _ids(_idle_listed(ours, idle)))
     lines.append("guns_threat: " + _ids(_guns_under_threat(ours_alive, enemies_alive)))
+    if guns is not None:
+        lines.append("guns: " + guns)
     lines.append(_battle_line(state, our_alliance, battle))
     if wanted is None:
         reflexes = state.reflexes
