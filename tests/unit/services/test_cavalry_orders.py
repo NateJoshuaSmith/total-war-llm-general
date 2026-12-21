@@ -422,6 +422,101 @@ def test_a_new_target_sends_a_new_order() -> None:
     assert second[0].target == 9
 
 
+def test_no_counter_when_enemy_cavalry_is_50_m_from_their_infantry() -> None:
+    infantry = _unit(2, 3, 0, 0)
+    cav = _unit(2, 8, 40, 0, kind=UnitType.cav)
+    enemy_cav = _unit(1, 8, 0, 200, kind=UnitType.cav)
+    enemy_inf = _unit(1, 3, 0, 250)
+    memory: dict[int, CavalryTrack] = {}
+    orders = cavalry_orders(
+        _state(infantry, cav, enemy_cav, enemy_inf),
+        2,
+        LineFront(),
+        memory=memory,
+        now_s=0.0,
+    )
+    assert not any(isinstance(order, AttackIntent) for order in orders)
+    assert cavalry_report(_state(infantry, cav, enemy_cav, enemy_inf), 2, memory) == (
+        "a2.1.8 waiting"
+    )
+
+
+def test_counter_when_enemy_cavalry_is_200_m_from_their_infantry() -> None:
+    infantry = _unit(2, 3, 0, 0)
+    cav = _unit(2, 8, 40, 0, kind=UnitType.cav)
+    enemy_cav = _unit(1, 8, 0, 200, kind=UnitType.cav)
+    enemy_inf = _unit(1, 3, 0, 400)
+    memory: dict[int, CavalryTrack] = {}
+    orders = cavalry_orders(
+        _state(infantry, cav, enemy_cav, enemy_inf),
+        2,
+        LineFront(),
+        memory=memory,
+        now_s=0.0,
+    )
+    assert len(orders) == 1
+    attack = orders[0]
+    assert isinstance(attack, AttackIntent)
+    assert attack.unit == 8
+    assert attack.target == 8
+    assert attack.run is True
+    assert cavalry_report(_state(infantry, cav, enemy_cav, enemy_inf), 2, memory) == (
+        "a2.1.8 countering a1.1.8"
+    )
+
+
+def test_ongoing_counter_runs_back_when_the_target_joins_their_infantry() -> None:
+    infantry = _unit(2, 3, 0, 0)
+    cav = _unit(2, 8, 40, 0, kind=UnitType.cav)
+    enemy_cav = _unit(1, 8, 0, 200, kind=UnitType.cav)
+    enemy_inf = _unit(1, 3, 0, 400)
+    memory: dict[int, CavalryTrack] = {}
+    first = cavalry_orders(
+        _state(infantry, cav, enemy_cav, enemy_inf),
+        2,
+        LineFront(),
+        memory=memory,
+        now_s=0.0,
+    )
+    assert isinstance(first[0], AttackIntent)
+    moved_cav = _unit(2, 8, 20, 80, kind=UnitType.cav)
+    covered = _unit(1, 8, 0, 350, kind=UnitType.cav)
+    later = cavalry_orders(
+        _state(infantry, moved_cav, covered, enemy_inf),
+        2,
+        LineFront(),
+        memory=memory,
+        now_s=6.0,
+    )
+    assert len(later) == 1
+    move = later[0]
+    assert isinstance(move, MoveIntent)
+    assert move.unit == 8
+    assert move.run is True
+    assert move.x == pytest.approx(40.0)
+    assert move.z == pytest.approx(0.0)
+    assert cavalry_report(_state(infantry, moved_cav, covered, enemy_inf), 2, memory) == (
+        "a2.1.8 waiting"
+    )
+
+
+def test_no_flank_charge_when_another_enemy_infantry_is_60_m_away() -> None:
+    infantry = _unit(2, 3, 0, 80)
+    enemy = _unit(1, 3, 0, 0, bearing=0.0)
+    cover = _unit(1, 4, 60, 0, bearing=0.0)
+    cav = _unit(2, 8, 80, 0, kind=UnitType.cav)
+    memory: dict[int, CavalryTrack] = {}
+    orders = cavalry_orders(
+        _state(infantry, enemy, cover, cav),
+        2,
+        LineFront(),
+        memory=memory,
+        now_s=0.0,
+    )
+    assert not any(isinstance(order, AttackIntent) for order in orders)
+    assert cavalry_report(_state(infantry, enemy, cover, cav), 2, memory) == "a2.1.8 waiting"
+
+
 def test_the_same_order_is_resent_after_31_s() -> None:
     infantry = _unit(2, 3, 0, 0)
     cav = _unit(2, 8, 40, 0, kind=UnitType.cav)
