@@ -41,10 +41,11 @@ def regroup_orders(
 
     A unit is left alone when it is not line infantry, is fighting, already
     has an order, is still on cooldown, or the line has fewer than three
-    living units. Facing is the cheaper fix and is tried first. A close-up
-    never walks more than 15 m away from the enemy, and never to a point
-    within 85 m of enemy infantry. Without a saved line template, regroup
-    does nothing.
+    living units. A unit more than 30 m from its slot walks to that slot.
+    Only a unit already at its slot is turned in place. A close-up never
+    walks more than 15 m away from the enemy, and never to a point within
+    85 m of enemy infantry. Without a saved line template, regroup does
+    nothing.
     """
     if front is None or not front.has_template():
         return []
@@ -103,14 +104,14 @@ def _fix(
     enemy_inf: list[Unit],
     width: float,
 ) -> MoveIntent | None:
-    wanted = facing_enemy(unit.x, unit.z, enemy)
-    if unit.bearing is not None and _off_by(unit.bearing, wanted) > REGROUP_FACE_DEG:
+    slot_x, slot_z = slot
+    if distance(unit.x, unit.z, slot_x, slot_z) <= REGROUP_SLOT_M:
+        wanted = facing_enemy(unit.x, unit.z, enemy)
+        if unit.bearing is None or _off_by(unit.bearing, wanted) <= REGROUP_FACE_DEG:
+            return None
         if _too_close(unit.x, unit.z, enemy_inf):
             return None
         return _walk(unit.index, unit.x, unit.z, wanted, width)
-    slot_x, slot_z = slot
-    if distance(unit.x, unit.z, slot_x, slot_z) <= REGROUP_SLOT_M:
-        return None
     if _too_close(slot_x, slot_z, enemy_inf):
         return None
     if _backs_up(unit, slot_x, slot_z, enemy):
