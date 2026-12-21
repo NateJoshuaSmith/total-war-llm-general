@@ -55,7 +55,7 @@ local rosters = {}
 -- square_formation is a toggle. Every square on our infantry, including one
 -- the general ordered, is toggled back out once the cavalry has gone.
 -- reflex_square=0 in the orders file turns the reflex off.
-local square_trigger_m = 250
+local square_trigger_m = 120
 local square_close_m = 60
 local charge_closing_m = 15
 local square_release_m = 350
@@ -104,6 +104,9 @@ local released = {}
 -- line is once per battle. The following tick says whether it reads again.
 local count_skip_logged = false
 local count_followup_due = false
+-- Set when a square or unsquare toggle fails. The rest of this tick skips
+-- further square and face calls, and skips the state write.
+local ability_refused = false
 -- Set once per battle, so a bad TWLLM_OUR_ALLIANCE logs a single line.
 local our_side_logged = false
 
@@ -141,7 +144,7 @@ function twllm_test_reset()
   controllers = {}
   rosters = {}
   test_lines = {}
-  square_trigger_m = 250
+  square_trigger_m = 120
   square_close_m = 60
   charge_closing_m = 15
   square_release_m = 350
@@ -178,6 +181,7 @@ function twllm_test_reset()
   released = {}
   count_skip_logged = false
   count_followup_due = false
+  ability_refused = false
   our_side_logged = false
 end
 
@@ -1526,6 +1530,7 @@ local function toggle_square(index, unit)
     square_retry_tick[index] = nil
     return true
   end
+  ability_refused = true
   local n = (square_fail_count[index] or 0) + 1
   square_fail_count[index] = n
   log("reflex: unit " .. index .. " square FAILED (" .. n .. " of 5): " .. tostring(err))
@@ -1624,6 +1629,7 @@ local function apply_square_reflex()
   if not note_unit_count(ours ~= nil and enemies ~= nil) then return end
   if reflex_enabled then
     for _, row in ipairs(ours) do
+      if ability_refused then break end
       local ready = reflex_ready_tick[row.index]
       local cooling = ready ~= nil and tick_count < ready
       local retry = square_retry_tick[row.index]
@@ -1784,6 +1790,7 @@ end
 -- Orders and the square reflex have already run. Positions from last tick
 -- decide whether the unit stood still.
 local function apply_face_reflex()
+  if ability_refused then return end
   local ours = read_side(our_army(), our_index())
   local enemies = read_side(their_army(), their_index())
   if ours == nil or enemies == nil then return end
@@ -1886,8 +1893,13 @@ function twllm_tick()
   if not ok_face then log_tick_error(err_face) end
   local ok_opp, err_opp = pcall(twllm_log_opponent_positions)
   if not ok_opp then log_tick_error(err_opp) end
-  local ok_state, err_state = pcall(write_state)
-  if not ok_state then log_tick_error(err_state) end
+  if ability_refused then
+    log("tick " .. tick_count .. " skipped after a refused ability")
+    ability_refused = false
+  else
+    local ok_state, err_state = pcall(write_state)
+    if not ok_state then log_tick_error(err_state) end
+  end
 end
 
 local function log_units_found()
