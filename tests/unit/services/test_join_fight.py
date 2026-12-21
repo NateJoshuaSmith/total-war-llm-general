@@ -225,7 +225,7 @@ def test_regroup_does_not_move_a_joined_unit() -> None:
     ours = [
         _unit(2, 2, -105, 0),
         _unit(2, 3, -35, 0),
-        _unit(2, 4, 35, 80, bearing=180.0),
+        _unit(2, 4, 35, 10, bearing=180.0),
         _unit(2, 5, 105, 0),
     ]
     enemy = _unit(1, 1, -105, 100)
