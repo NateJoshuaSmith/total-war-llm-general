@@ -5,7 +5,7 @@ from pathlib import Path
 from tw_general.models.battle_state import BattleState, Unit, UnitType
 from tw_general.models.decision import LineIntent, MoveIntent
 from tw_general.services.commander_decider import CommanderDecider
-from tw_general.services.line_order import LineFront
+from tw_general.services.line_order import LineFront, facing_enemy
 from tw_general.services.line_regroup import regroup_orders
 from tw_general.services.state_parser import parse_state
 from tw_general.services.unit_abilities import AbilityBook
@@ -85,6 +85,39 @@ def _front(
     front = LineFront()
     front.remember_line(state, alliance, LineIntent(z=z, spacing=spacing), book)
     return front
+
+
+def test_a_unit_far_from_its_slot_walks_there_even_when_facing_is_off() -> None:
+    state, book = _healthy()
+    front = _front(state, book)
+    far = [
+        unit.model_copy(update={"x": 200.0, "z": 0.0, "bearing": 90.0}) if unit.index == 6 else unit
+        for unit in state.units
+    ]
+    orders = regroup_orders(_state(*far), 2, abilities=book, front=front)
+    moved = [order for order in orders if order.unit == 6]
+    assert len(moved) == 1
+    slot = front.slot_of(6)
+    assert slot is not None
+    assert moved[0].x == slot[0]
+    assert moved[0].z == slot[1]
+    assert math.hypot(moved[0].x - 200.0, moved[0].z - 0.0) > 30.0
+
+
+def test_a_unit_near_its_slot_and_facing_off_turns_in_place() -> None:
+    state, book = _healthy()
+    near = [
+        unit.model_copy(update={"x": 10.0, "z": 0.0, "bearing": 90.0}) if unit.index == 6 else unit
+        for unit in state.units
+    ]
+    orders = regroup_orders(_state(*near), 2, abilities=book, front=_front(state, book))
+    moved = [order for order in orders if order.unit == 6]
+    assert len(moved) == 1
+    assert moved[0].x == 10.0
+    assert moved[0].z == 0.0
+    assert moved[0].run is False
+    enemy = (0.0, 380.0)
+    assert moved[0].angle == facing_enemy(10.0, 0.0, enemy)
 
 
 def test_a_unit_facing_away_gets_a_facing_only_order() -> None:
@@ -420,9 +453,7 @@ def test_replay_tick_188_spreads_the_piled_units_to_template_slots() -> None:
     assert math.hypot(piled.x - other.x, piled.z - other.z) < 10.0
     orders = regroup_orders(state, 1, abilities=book, front=front)
     by_unit = {order.unit: order for order in orders}
-    assert 3 in by_unit
-    assert by_unit[3].x == -26.1
-    assert by_unit[3].z == 264.7
+    assert 3 not in by_unit
     close = [order for order in orders if order.unit in {5, 7} and order.z == 288.0]
     assert close
     slots = [front.slot_of(order.unit) for order in close]
