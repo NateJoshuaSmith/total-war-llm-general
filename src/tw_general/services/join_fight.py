@@ -23,6 +23,8 @@ JOIN_CROWD_M = 40.0
 JOIN_POINT_M = 30.0
 JOIN_CLEAR_M = 150.0
 JOIN_SLIDE_M = 1.0
+JOIN_SPACING_M = 60.0
+JOIN_SLOT_LIMIT = 20
 
 
 class JoinTrack:
@@ -33,6 +35,7 @@ class JoinTrack:
         self.last_x: float | None = None
         self.last_z: float | None = None
         self.last_order_s: float | None = None
+        self.slot: float | None = None
 
 
 def join_fight_orders(
@@ -52,11 +55,13 @@ def join_fight_orders(
     The fight is on when one of our living infantry has a living, non-routing
     enemy infantry or cavalry unit within 150 m. A joiner is line infantry
     farther than 150 m from every living enemy. The target is the engaged
-    enemy infantry nearest the mass of engaged enemy infantry. A joining unit
-    already within 95 m of living, non-routing enemy infantry gets no new
-    move and stays on this rule. At most two join orders go out in one
-    decision. A unit stays on this rule until its target is dead, routing,
-    shattered, or more than 250 m away.
+    enemy infantry nearest the mass of engaged enemy infantry. Join points
+    spread 60 m apart along our line, centred on the stand-off point. A unit
+    already joining keeps its own slot. A joining unit already within 95 m of
+    living, non-routing enemy infantry gets no new move and stays on this
+    rule. At most two join orders go out in one decision. A unit stays on
+    this rule until its target is dead, routing, shattered, or more than
+    250 m away.
     """
     tracks = {} if memory is None else memory
     _drop_finished(state, our_alliance, tracks)
@@ -70,8 +75,20 @@ def join_fight_orders(
     enemies = _living_enemies(state, our_alliance)
     engaged = _engaged_infantry(state, our_alliance)
     fire_foes = _fire_infantry(state, our_alliance)
+    joiners = _joiners(state, our_alliance, front, abilities)
+    target = _pick_target(engaged)
     orders: list[MoveIntent] = []
-    for unit in _joiners(state, our_alliance, front, abilities):
+    if target is None:
+        for unit in joiners:
+            if unit.index in holding:
+                tracks.pop(unit.index, None)
+                holding.discard(unit.index)
+        return [], holding
+    far = [unit for unit in joiners if unit.index in holding or _clear_of_enemies(unit, enemies)]
+    centre = _centre_point(target, front, far, tracks)
+    occupied, reserved = _reserved_slots(tracks, holding)
+    given: list[tuple[float, float]] = []
+    for unit in joiners:
         if unit.index in busy or unit.index in square:
             continue
         if allowed is not None and unit.index not in allowed:
@@ -79,25 +96,26 @@ def join_fight_orders(
         held = unit.index in holding
         if not held and not _clear_of_enemies(unit, enemies):
             continue
-        target = _pick_target(engaged)
-        if target is None:
-            if held:
-                tracks.pop(unit.index, None)
-                holding.discard(unit.index)
-            continue
         if not held and len(orders) >= JOIN_CAP:
             continue
         track = tracks.setdefault(unit.index, JoinTrack())
         track.target = target.index
         holding.add(unit.index)
+        others = _other_points(unit.index, reserved, given, tracks, holding)
+        if track.slot is None:
+            track.slot = _pick_slot(unit, centre, occupied, ours, others)
+            occupied.add(track.slot)
         if _in_fire_range(unit, fire_foes):
             continue
-        point = _stand_off_point(unit, target, ours, front)
+        point = _slot_point(centre, track.slot)
+        point = _slide_clear(point[0], point[1], unit, ours, others)
+        reserved[unit.index] = point
         if not _should_send(track, now_s, point):
             continue
         if len(orders) >= JOIN_CAP:
             continue
         _remember_sent(track, now_s, point)
+        given.append(point)
         orders.append(_join_move(unit, target, point))
     return orders, holding
 
@@ -253,13 +271,33 @@ def _join_move(unit: Unit, target: Unit, point: tuple[float, float]) -> MoveInte
     )
 
 
-def _stand_off_point(
-    unit: Unit,
+def _centre_point(
     target: Unit,
-    ours: list[Unit],
     front: LineFront,
+    joiners: list[Unit],
+    tracks: MutableMapping[int, JoinTrack],
 ) -> tuple[float, float]:
-    aim_x, aim_z = _aim_point(unit, front)
+    aim_x, aim_z = _centre_aim(front, joiners, tracks)
+    return _raw_stand_off(aim_x, aim_z, target)
+
+
+def _centre_aim(
+    front: LineFront,
+    joiners: list[Unit],
+    tracks: MutableMapping[int, JoinTrack],
+) -> tuple[float, float]:
+    if front.z is not None:
+        return (front.x_center, front.z)
+    for unit in joiners:
+        track = tracks.get(unit.index)
+        if track is not None and track.slot == 0.0:
+            return (unit.x, unit.z)
+    if joiners:
+        return (joiners[0].x, joiners[0].z)
+    return (0.0, 0.0)
+
+
+def _raw_stand_off(aim_x: float, aim_z: float, target: Unit) -> tuple[float, float]:
     dx = aim_x - target.x
     dz = aim_z - target.z
     gap = math.hypot(dx, dz)
@@ -267,13 +305,82 @@ def _stand_off_point(
         dx, dz, gap = 0.0, 1.0, 1.0
     x = target.x + STAND_OFF_M * dx / gap
     z = target.z + STAND_OFF_M * dz / gap
-    return _slide_clear(x, z, unit, ours)
+    return x, z
 
 
-def _aim_point(unit: Unit, front: LineFront) -> tuple[float, float]:
-    if front.z is not None:
-        return (front.x_center, front.z)
-    return (unit.x, unit.z)
+def _slot_point(centre: tuple[float, float], slot: float) -> tuple[float, float]:
+    return (centre[0] + slot, centre[1])
+
+
+def _reserved_slots(
+    tracks: MutableMapping[int, JoinTrack],
+    holding: set[int],
+) -> tuple[set[float], dict[int, tuple[float, float]]]:
+    occupied: set[float] = set()
+    reserved: dict[int, tuple[float, float]] = {}
+    for index in holding:
+        track = tracks.get(index)
+        if track is None:
+            continue
+        if track.slot is not None:
+            occupied.add(track.slot)
+        if track.last_x is not None and track.last_z is not None:
+            reserved[index] = (track.last_x, track.last_z)
+    return occupied, reserved
+
+
+def _other_points(
+    index: int,
+    reserved: dict[int, tuple[float, float]],
+    given: list[tuple[float, float]],
+    tracks: MutableMapping[int, JoinTrack],
+    holding: set[int],
+) -> list[tuple[float, float]]:
+    points = [point for other, point in reserved.items() if other != index]
+    points.extend(given)
+    for other in holding:
+        if other == index:
+            continue
+        track = tracks.get(other)
+        if track is None or track.last_x is None or track.last_z is None:
+            continue
+        point = (track.last_x, track.last_z)
+        if point not in points:
+            points.append(point)
+    return points
+
+
+def _pick_slot(
+    unit: Unit,
+    centre: tuple[float, float],
+    occupied: set[float],
+    ours: list[Unit],
+    others: list[tuple[float, float]],
+) -> float:
+    fallback: float | None = None
+    for slot in _slot_order(unit.x, centre[0]):
+        if slot in occupied:
+            continue
+        if fallback is None:
+            fallback = slot
+        point = _slot_point(centre, slot)
+        if not _crowded_point(point[0], point[1], unit, ours, others):
+            return slot
+    return 0.0 if fallback is None else fallback
+
+
+def _slot_order(unit_x: float, centre_x: float) -> list[float]:
+    slots = [0.0]
+    for step in range(1, JOIN_SLOT_LIMIT + 1):
+        plus = step * JOIN_SPACING_M
+        minus = -plus
+        plus_gap = abs(unit_x - (centre_x + plus))
+        minus_gap = abs(unit_x - (centre_x + minus))
+        if plus_gap <= minus_gap:
+            slots.extend((plus, minus))
+        else:
+            slots.extend((minus, plus))
+    return slots
 
 
 def _slide_clear(
@@ -281,8 +388,9 @@ def _slide_clear(
     z: float,
     unit: Unit,
     ours: list[Unit],
+    others: list[tuple[float, float]],
 ) -> tuple[float, float]:
-    if not _crowded(x, z, ours, unit.index):
+    if not _crowded_point(x, z, unit, ours, others):
         return x, z
     if unit.x == x:
         return x, z
@@ -294,9 +402,21 @@ def _slide_clear(
             cx = min(cx, unit.x)
         else:
             cx = max(cx, unit.x)
-        if not _crowded(cx, z, ours, unit.index):
+        if not _crowded_point(cx, z, unit, ours, others):
             return cx, z
     return unit.x, z
+
+
+def _crowded_point(
+    x: float,
+    z: float,
+    unit: Unit,
+    ours: list[Unit],
+    others: list[tuple[float, float]],
+) -> bool:
+    if _crowded(x, z, ours, unit.index):
+        return True
+    return any(distance(x, z, px, pz) <= JOIN_CROWD_M for px, pz in others)
 
 
 def _crowded(x: float, z: float, ours: list[Unit], skip: int) -> bool:
