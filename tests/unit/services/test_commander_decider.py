@@ -95,7 +95,7 @@ def _request(tmp_path: Path) -> dict[str, object]:
 
 
 def _full(state: BattleState) -> str:
-    return label_report(build_report(state), "report: full")
+    return label_report(build_report(state, advance="off"), "report: full")
 
 
 def _result(tmp_path: Path) -> dict[str, object]:

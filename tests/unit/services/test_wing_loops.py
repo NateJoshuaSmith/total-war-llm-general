@@ -118,7 +118,7 @@ def test_no_roster_matches_todays_files(tmp_path: Path) -> None:
         "plan",
         "last_result",
     }
-    expected = label_report(build_report(state), "report: full")
+    expected = label_report(build_report(state, advance="off"), "report: full")
     assert body["report"] == expected
     assert body["our_units"] == [1]
     assert [path.name for path in folder.iterdir()] == ["request.json"]
@@ -163,7 +163,10 @@ def test_a_wing_request_has_its_own_units_and_the_edges(
     assert left["enemy_units"] == [1]
     general = _read(folder / "request.json")
     assert "wing" not in general
-    assert general["report"] == label_report(build_report(state, abilities=book), "report: full")
+    assert general["report"] == label_report(
+        build_report(state, abilities=book, advance="off"),
+        "report: full",
+    )
     assert general["our_units"] == [1, 2, 3, 4]
     wings = {line["wing"] for line in _lines(tmp_path)}
     assert wings == {"general", "left", "centre", "right", "reserve"}

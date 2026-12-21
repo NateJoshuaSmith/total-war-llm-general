@@ -22,6 +22,7 @@ from tw_general.repositories.state_file import StateFileRepository
 from tw_general.repositories.unit_abilities import UnitAbilitiesRepository, packaged_unit_abilities
 from tw_general.services.bridge_service import BridgeService, Decider
 from tw_general.services.deciders import ScriptedDecider, VanillaDecider
+from tw_general.services.line_advance import enemy_wins_on_time
 from tw_general.services.order_service import OrderService
 from tw_general.services.order_validator import OrderValidator
 from tw_general.services.scenario_decider import ScenarioDecider
@@ -140,6 +141,25 @@ def _our_alliance(battle: Battle | None, battle_name: str, log: logging.Logger) 
     return battle.our_alliance
 
 
+def _must_attack(battle: Battle | None, log: logging.Logger) -> bool:
+    """True when the clock gives the win to the other XML alliance.
+
+    ``timeout_winner`` and ``our_side`` are XML ids. Lua alliances are one higher,
+    so they are not compared here. A missing battle leaves the advance rule off.
+    """
+    if battle is None:
+        log.info("line advance: off (battle unknown)")
+        return False
+    on = enemy_wins_on_time(battle.timeout_winner, battle.our_side)
+    log.info(
+        "line advance: %s (timeout xml %s, our xml %s)",
+        "on" if on else "off",
+        battle.timeout_winner,
+        battle.our_side,
+    )
+    return on
+
+
 def _load_ability_book(
     battle: Battle | None,
     battle_name: str,
@@ -168,6 +188,7 @@ def _make_decider(
     log: logging.Logger,
     abilities: AbilityBook | None,
     our_alliance: int,
+    must_attack: bool = False,
 ) -> Decider:
     if args.decider == "scenario":
         if not args.scenario:
@@ -194,6 +215,7 @@ def _make_decider(
             validator=OrderValidator(abilities=abilities),
             abilities=abilities,
             full_report_every=args.full_report_every,
+            must_attack=must_attack,
         )
         decider.prepare()
         log.info("commander folder: %s", folder)
@@ -216,6 +238,7 @@ def main(argv: list[str] | None = None) -> None:
         # The battle file names our side. There is no separate flag to keep in step.
         battle = _load_battle(args.battle, log)
         our_alliance = _our_alliance(battle, args.battle, log)
+        must_attack = _must_attack(battle, log)
         # The probe orders every ability, including ones the table will later refuse.
         abilities = None
         lua_log = None
@@ -223,7 +246,7 @@ def main(argv: list[str] | None = None) -> None:
             abilities = _load_ability_book(battle, args.battle, our_alliance, log)
             lua_log = LogTail(game_dir / "twllm_bridge_log.txt")
             lua_log.skip_existing()
-        decider = _make_decider(args, run_dir, log, abilities, our_alliance)
+        decider = _make_decider(args, run_dir, log, abilities, our_alliance, must_attack)
         service = BridgeService(
             StateFileRepository(game_dir / "twllm_state.txt"),
             OrderService(OrdersFileRepository(game_dir / "twllm_orders.txt")),

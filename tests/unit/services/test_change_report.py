@@ -184,7 +184,7 @@ def test_the_first_request_is_full_and_the_next_is_changes(tmp_path: Path) -> No
     decider.decide(previous, "ignored")
     first = _request(tmp_path)
     assert str(first["report"]).splitlines()[1] == "report: full"
-    assert first["report"] == label_report(build_report(previous), "report: full")
+    assert first["report"] == label_report(build_report(previous, advance="off"), "report: full")
     decider.decide(current, "ignored")
     second = str(_request(tmp_path)["report"])
     assert second.splitlines()[1] == "report: changes since request 1"

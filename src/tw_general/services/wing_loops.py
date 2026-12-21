@@ -44,6 +44,7 @@ class WingLoops:
         validator: OrderValidator | None = None,
         abilities: AbilityBook | None = None,
         full_report_every: int = FULL_REPORT_EVERY,
+        must_attack: bool = False,
     ) -> None:
         self._dir = Path(commander_dir)
         self._run_dir = Path(run_dir)
@@ -56,6 +57,7 @@ class WingLoops:
         self._validator = validator or OrderValidator(abilities=abilities)
         self._abilities = abilities
         self._full_every = full_report_every
+        self._must_attack = must_attack
         self._notes = HandoverNotes()
         self._store = WingRosterService(self._dir / "roster.json", logger=self._logger)
         self._line_front = LineFront()
@@ -125,6 +127,7 @@ class WingLoops:
             abilities=self._abilities,
             full_report_every=self._full_every,
             line_front=self._line_front,
+            must_attack=self._must_attack and wing is None,
         )
 
 
