@@ -370,6 +370,8 @@ def _last_result_lines(result: object) -> list[str]:
                 lines.append(f"accepted: {_order_label(item)}")
             elif item.get("mark") == "auto-engage":
                 lines.append(f"accepted: {_order_label(item)}: auto-engage")
+            elif item.get("mark") == "join":
+                lines.append(f"accepted: {_order_label(item)}: join")
             elif item.get("mark") == "line":
                 lines.append(f"accepted: {_order_label(item)}: line")
             elif item.get("mark") == "reserve":

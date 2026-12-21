@@ -151,6 +151,7 @@ def line_moves(
     line: LineIntent,
     abilities: AbilityBook | None = None,
     squared: Collection[int] | None = None,
+    skip: Collection[int] | None = None,
 ) -> list[MoveIntent]:
     """Walk each living infantry unit to its slot on the row.
 
@@ -159,7 +160,8 @@ def line_moves(
     that can form square take the two ends, strongest outermost. Units that
     cannot form square take the middle, then the rest fill in by men. Ties
     keep the lower unit index first. A unit already in square, or already
-    within 15 m of its slot, is left where it is.
+    within 15 m of its slot, is left where it is. Units in ``skip`` keep
+    their current job and are not walked back to a slot.
     """
     units = _line_units(state, our_alliance)
     if not units:
@@ -172,6 +174,8 @@ def line_moves(
         row = [unit for unit in row if unit.index != reserve.index]
     enemy = _enemy_centroid(state, our_alliance)
     square = set() if squared is None else set(squared)
+    held = set() if skip is None else set(skip)
+    square.update(held)
     moves = _row_moves(row, line, enemy, square, abilities)
     moves.extend(_skirmish_moves(lights, line, enemy, square))
     return moves
