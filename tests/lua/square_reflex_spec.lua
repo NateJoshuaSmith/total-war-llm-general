@@ -165,25 +165,56 @@ describe("cavalry square reflex", function()
     twllm_tick()
   end
 
-  it("forms square at 250 m when the cavalry has closed exactly 15 m", function()
+  it("forms square at 120 m when the cavalry has closed exactly 15 m", function()
     install()
     local ok, err = pcall(function()
-      cavalry.state.x = 265
+      cavalry.state.x = 135
       tick()
       assert.are.equal(0, ability_calls())
       assert.is_nil(state_text:find("reflex=", 1, true))
-      cavalry.state.x = 250
+      cavalry.state.x = 120
       tick()
       assert.are.equal(1, ability_calls())
       assert.are.equal("square_formation", seen.ability)
       assert.are.equal(1, count_text(
-        "reflex: unit 1 square (cav a1.1.1 at 250 m, closing 15 m)"))
+        "reflex: unit 1 square (cav a1.1.1 at 120 m, closing 15 m)"))
       assert.is_truthy(state_text:find("reflex=1,square", 1, true))
       assert.is_nil(lines_text():find("tick ERR", 1, true))
       assert.is_nil(lines_text():find("FAILED", 1, true))
       tick()
       assert.are.equal(1, ability_calls())
       assert.is_nil(state_text:find("reflex=", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("does not form square at 200 m when the cavalry is closing fast", function()
+    install()
+    local ok, err = pcall(function()
+      cavalry.state.x = 250
+      tick()
+      cavalry.state.x = 200
+      tick()
+      assert.are.equal(0, ability_calls())
+      assert.are.equal(0, count_text("reflex: unit 1 square"))
+      assert.is_nil(state_text:find("reflex=", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("forms square at 110 m when the cavalry is closing fast", function()
+    install()
+    local ok, err = pcall(function()
+      cavalry.state.x = 200
+      tick()
+      cavalry.state.x = 110
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(1, count_text(
+        "reflex: unit 1 square (cav a1.1.1 at 110 m, closing 90 m)"))
+      assert.is_truthy(state_text:find("reflex=1,square", 1, true))
     end)
     restore()
     if not ok then error(err, 0) end
@@ -204,12 +235,12 @@ describe("cavalry square reflex", function()
     if not ok then error(err, 0) end
   end)
 
-  it("does not form square at 250 m when the cavalry has not closed 15 m", function()
+  it("does not form square at 120 m when the cavalry has not closed 15 m", function()
     install()
     local ok, err = pcall(function()
-      cavalry.state.x = 260
+      cavalry.state.x = 130
       tick()
-      cavalry.state.x = 250
+      cavalry.state.x = 120
       tick()
       assert.are.equal(0, ability_calls())
       assert.are.equal(0, count_text("reflex: unit 1 square"))
@@ -219,12 +250,12 @@ describe("cavalry square reflex", function()
     if not ok then error(err, 0) end
   end)
 
-  it("does not form square at 251 m even when the cavalry closed more than 15 m", function()
+  it("does not form square at 121 m even when the cavalry closed more than 15 m", function()
     install()
     local ok, err = pcall(function()
-      cavalry.state.x = 270
+      cavalry.state.x = 140
       tick()
-      cavalry.state.x = 251
+      cavalry.state.x = 121
       tick()
       assert.are.equal(0, ability_calls())
     end)
@@ -955,7 +986,7 @@ describe("cavalry square reflex", function()
     if not ok then error(err, 0) end
   end)
 
-  it("logs a throwing ability and keeps writing state", function()
+  it("logs a throwing ability and skips the state write on that tick", function()
     install()
     local ok, err = pcall(function()
       tick()
@@ -965,14 +996,89 @@ describe("cavalry square reflex", function()
       assert.are.equal(1, ability_calls())
       assert.are.equal(1, count_text("reflex: unit 1 square FAILED (1 of 5):"))
       assert.is_truthy(lines_text():find("no square", 1, true))
+      assert.are.equal(1, count_text("tick 2 skipped after a refused ability"))
       assert.is_nil(lines_text():find("tick ERR", 1, true))
-      assert.are.equal(2, state_writes)
+      assert.are.equal(1, state_writes)
       cavalry.state.x = 70
       tick()
       assert.are.equal(1, ability_calls())
       assert.are.equal(1, count_text("square FAILED"))
       assert.is_nil(lines_text():find("tick ERR", 1, true))
-      assert.are.equal(3, state_writes)
+      assert.are.equal(2, state_writes)
+      assert.is_truthy(lines_text():find("tick 3 state written", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("a failing square call stops later reflex calls and skips write_state", function()
+    install()
+    local second = live_unit("inf", 0, 10)
+    infantry.bearing = function() return 180 end
+    second.bearing = function() return 180 end
+    -- 140 m is outside the 120 m infantry block, and inside the 150 m face range.
+    local enemy_inf = live_unit("inf", 140, 0)
+    enemy_inf.bearing = function() return 0 end
+    foes[2] = enemy_inf
+    local our_units = { infantry, second }
+    local function face_calls()
+      local n = 0
+      for _, name in ipairs(calls) do
+        if name == "goto_location_angle_width" then n = n + 1 end
+      end
+      return n
+    end
+    _G.battle = {
+      alliances = function()
+        return collection({
+          { armies = function()
+            return collection({ { units = function() return collection(foes) end } })
+          end },
+          { armies = function()
+            return collection({
+              {
+                units = function() return collection(our_units) end,
+                create_unit_controller = function()
+                  return {
+                    add_units = function() calls[#calls + 1] = "add_units" end,
+                    take_control = function() calls[#calls + 1] = "take_control" end,
+                    goto_location = function() calls[#calls + 1] = "goto_location" end,
+                    goto_location_angle_width = function()
+                      calls[#calls + 1] = "goto_location_angle_width"
+                    end,
+                    perform_special_ability = function(_, name)
+                      calls[#calls + 1] = "perform_special_ability"
+                      seen.ability = name
+                      if fault.message then error(fault.message, 0) end
+                    end,
+                  }
+                end,
+              },
+            })
+          end },
+        })
+      end,
+    }
+    local ok, err = pcall(function()
+      tick()
+      assert.are.equal(1, state_writes)
+      fault.message = "no square"
+      cavalry.state.x = 100
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(0, face_calls())
+      assert.are.equal(1, count_text("reflex: unit 1 square FAILED (1 of 5):"))
+      assert.are.equal(0, count_text("reflex: unit 2 square"))
+      assert.are.equal(0, count_text("reflex: unit 1 face"))
+      assert.are.equal(0, count_text("reflex: unit 2 face"))
+      assert.are.equal(1, count_text("tick 2 skipped after a refused ability"))
+      assert.are.equal(1, state_writes)
+      assert.is_nil(lines_text():find("tick 2 state written", 1, true))
+      fault.message = nil
+      tick()
+      assert.are.equal(2, state_writes)
+      assert.is_truthy(lines_text():find("tick 3 state written", 1, true))
+      assert.is_true(face_calls() > 0)
     end)
     restore()
     if not ok then error(err, 0) end
@@ -1021,6 +1127,7 @@ describe("cavalry square reflex", function()
       assert.are.equal(2, ability_calls())
       assert.are.equal(1, count_text("square FAILED (1 of 5)"))
       assert.are.equal(0, count_text("leaves square"))
+      assert.are.equal(1, count_text("tick 6 skipped after a refused ability"))
       assert.is_nil(state_text:find("reflex=1,unsquare", 1, true))
       tick()
       tick()
