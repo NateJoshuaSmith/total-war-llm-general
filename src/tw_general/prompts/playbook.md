@@ -27,6 +27,8 @@ Get the artillery firing early: 250 to 350 m from the enemy, then halt, `unlimbe
 
 Guns stay 80 to 100 m behind our infantry line, never level with it or in front. When the line advances, move the guns up after it.
 
+Never attack enemy guns while they have infantry; once they have none, the bridge sends everyone at the guns.
+
 ## Enemy cavalry
 
 Their cavalry rides round the ends of the line and breaks units.
