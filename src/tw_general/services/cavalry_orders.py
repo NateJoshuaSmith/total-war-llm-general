@@ -23,7 +23,6 @@ COUNTER_M = 250.0
 FLANK_ENGAGE_M = 150.0
 REAR_M = 60.0
 CLEANUP_ROUTING_M = 400.0
-GUN_CLEAR_M = 100.0
 WAIT_COOLDOWN_S = 60.0
 WAIT_DRIFT_M = 30.0
 WAIT_BEHIND_M = 80.0
@@ -310,17 +309,8 @@ def _flank_target(unit: Unit, state: BattleState, our_alliance: int) -> Unit | N
 
 def _cleanup_target(unit: Unit, state: BattleState, our_alliance: int) -> Unit | None:
     found: list[Unit] = []
-    enemies = _living_enemies(state, our_alliance)
-    infantry = [
-        foe
-        for foe in enemies
-        if foe.type is UnitType.inf and foe.routing is not True and not foe.shattered
-    ]
-    for foe in enemies:
+    for foe in _living_enemies(state, our_alliance):
         if foe.routing is True and distance(unit.x, unit.z, foe.x, foe.z) <= CLEANUP_ROUTING_M:
-            found.append(foe)
-            continue
-        if foe.type is UnitType.art and not _guarded(foe, infantry):
             found.append(foe)
     if not found:
         return None
@@ -474,10 +464,6 @@ def _enemy_by_index(state: BattleState, our_alliance: int, index: int) -> Unit |
         if unit.alliance != our_alliance and unit.army == 1 and unit.index == index:
             return unit
     return None
-
-
-def _guarded(gun: Unit, infantry: list[Unit]) -> bool:
-    return any(distance(gun.x, gun.z, foe.x, foe.z) <= GUN_CLEAR_M for foe in infantry)
 
 
 def _should_send(track: CavalryTrack, now_s: float) -> bool:

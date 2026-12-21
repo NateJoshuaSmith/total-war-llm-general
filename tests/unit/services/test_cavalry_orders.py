@@ -236,19 +236,17 @@ def test_a_move_to_the_rear_point_when_our_cavalry_is_in_front() -> None:
     assert move.z == pytest.approx(-REAR_M)
 
 
-def test_a_routing_enemy_and_an_unguarded_gun_get_attacked() -> None:
+def test_a_routing_enemy_is_attacked_and_a_lone_gun_is_left_waiting() -> None:
     cav = _unit(2, 8, 0, 0, kind=UnitType.cav)
     routing = _unit(1, 4, 0, 200, routing=True)
     gun = _unit(1, 6, 300, 0, kind=UnitType.art)
     routing_orders = cavalry_orders(_state(cav, routing), 2, LineFront(), now_s=0.0)
     assert isinstance(routing_orders[0], AttackIntent)
     assert routing_orders[0].target == 4
-    gun_orders = cavalry_orders(_state(cav, gun), 2, LineFront(), now_s=0.0)
-    assert isinstance(gun_orders[0], AttackIntent)
-    assert gun_orders[0].target == 6
-    guarded = _unit(1, 3, 300, 50)
-    held = cavalry_orders(_state(cav, gun, guarded), 2, LineFront(), now_s=0.0)
-    assert held == []
+    memory: dict[int, CavalryTrack] = {}
+    gun_orders = cavalry_orders(_state(cav, gun), 2, LineFront(), memory=memory, now_s=0.0)
+    assert gun_orders == []
+    assert cavalry_report(_state(cav, gun), 2, memory) == "a2.1.8 waiting"
 
 
 def test_waiting_spot_when_nothing_applies() -> None:
