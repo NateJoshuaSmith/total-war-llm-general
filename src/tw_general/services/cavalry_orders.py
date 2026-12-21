@@ -20,7 +20,9 @@ MELEE_S = 20.0
 PULL_BACK_M = 100.0
 RECHARGE_S = 15.0
 COUNTER_M = 250.0
+COUNTER_SAFE_M = 150.0
 FLANK_ENGAGE_M = 150.0
+FLANK_SAFE_M = 100.0
 REAR_M = 60.0
 CLEANUP_ROUTING_M = 400.0
 WAIT_COOLDOWN_S = 60.0
@@ -122,6 +124,9 @@ def _decide(
 ) -> OrderIntent | None:
     if _recovering(unit):
         return _recover(unit, state, our_alliance, front, track)
+    unsafe = _leave_unsafe_counter(unit, state, our_alliance, front, track)
+    if unsafe is not None:
+        return unsafe
     pulled = _pull_back(unit, state, our_alliance, front, track, now_s)
     if pulled is not None:
         return pulled
@@ -257,6 +262,25 @@ def _wait(
     return move
 
 
+def _leave_unsafe_counter(
+    unit: Unit,
+    state: BattleState,
+    our_alliance: int,
+    front: LineFront,
+    track: CavalryTrack,
+) -> MoveIntent | None:
+    if track.rule != "counter" or track.target is None:
+        return None
+    target = _enemy_by_index(state, our_alliance, track.target)
+    if target is None or target.gone or target.men <= 0:
+        return None
+    if not _infantry_covers(target, state, our_alliance, COUNTER_SAFE_M):
+        return None
+    _note_rule(track, "waiting", None)
+    track.note = "waiting"
+    return _walk_to_spot(unit, state, our_alliance, front, track, force=True, run=True)
+
+
 def _walk_to_spot(
     unit: Unit,
     state: BattleState,
@@ -265,6 +289,7 @@ def _walk_to_spot(
     track: CavalryTrack,
     *,
     force: bool,
+    run: bool = False,
 ) -> MoveIntent | None:
     spot = waiting_spot(unit, state, our_alliance, front, track.deploy)
     if spot is None:
@@ -278,14 +303,18 @@ def _walk_to_spot(
         unit=unit.index,
         x=spot[0],
         z=spot[1],
-        run=False,
+        run=run,
         angle=facing_enemy(spot[0], spot[1], enemy),
         width=CAVALRY_WIDTH_M,
     )
 
 
 def _counter(unit: Unit, state: BattleState, our_alliance: int) -> Unit | None:
-    threatened = _threatened_cavalry(state, our_alliance)
+    threatened = [
+        foe
+        for foe in _threatened_cavalry(state, our_alliance)
+        if not _infantry_covers(foe, state, our_alliance, COUNTER_SAFE_M)
+    ]
     if not threatened:
         return None
     return min(
@@ -295,7 +324,11 @@ def _counter(unit: Unit, state: BattleState, our_alliance: int) -> Unit | None:
 
 
 def _flank_target(unit: Unit, state: BattleState, our_alliance: int) -> Unit | None:
-    engaged = _engaged_infantry(state, our_alliance)
+    engaged = [
+        foe
+        for foe in _engaged_infantry(state, our_alliance)
+        if not _infantry_covers(foe, state, our_alliance, FLANK_SAFE_M, ignore=foe.index)
+    ]
     if not engaged:
         return None
     facing = [foe for foe in engaged if foe.bearing is not None]
@@ -310,11 +343,34 @@ def _flank_target(unit: Unit, state: BattleState, our_alliance: int) -> Unit | N
 def _cleanup_target(unit: Unit, state: BattleState, our_alliance: int) -> Unit | None:
     found: list[Unit] = []
     for foe in _living_enemies(state, our_alliance):
-        if foe.routing is True and distance(unit.x, unit.z, foe.x, foe.z) <= CLEANUP_ROUTING_M:
-            found.append(foe)
+        if foe.routing is not True:
+            continue
+        if distance(unit.x, unit.z, foe.x, foe.z) > CLEANUP_ROUTING_M:
+            continue
+        if _infantry_covers(foe, state, our_alliance, FLANK_SAFE_M, ignore=foe.index):
+            continue
+        found.append(foe)
     if not found:
         return None
     return min(found, key=lambda foe: (distance(unit.x, unit.z, foe.x, foe.z), foe.index))
+
+
+def _infantry_covers(
+    target: Unit,
+    state: BattleState,
+    our_alliance: int,
+    radius: float,
+    *,
+    ignore: int | None = None,
+) -> bool:
+    for foe in _living_enemies(state, our_alliance):
+        if foe.type is not UnitType.inf or foe.routing is True or foe.shattered:
+            continue
+        if ignore is not None and foe.index == ignore:
+            continue
+        if distance(target.x, target.z, foe.x, foe.z) <= radius:
+            return True
+    return False
 
 
 def _threatened_cavalry(state: BattleState, our_alliance: int) -> list[Unit]:
