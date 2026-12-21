@@ -58,6 +58,13 @@ from tw_general.services.gun_position import (
     gun_position_report,
     guns_line,
 )
+from tw_general.services.join_fight import (
+    JOIN_MARK,
+    JoinTrack,
+    join_fight_orders,
+    join_holding,
+    join_report,
+)
 from tw_general.services.line_order import (
     LIGHT_MODE,
     LINE_MARK,
@@ -164,6 +171,8 @@ class CommanderDecider:
         self._gun_tracks: dict[int, GunAssaultTrack] = {}
         self._gun_positions: dict[int, GunPositionTrack] = {}
         self._assault_holding: set[int] = set()
+        self._join_tracks: dict[int, JoinTrack] = {}
+        self._join_holding: set[int] = set()
         self._men_history: list[dict[int, int]] = []
 
     def prepare(self) -> None:
@@ -189,6 +198,8 @@ class CommanderDecider:
         self._gun_tracks = {}
         self._gun_positions = {}
         self._assault_holding = set()
+        self._join_tracks = {}
+        self._join_holding = set()
         self._men_history = []
 
     def set_log_wing(self, wing: str | None) -> None:
@@ -290,6 +301,7 @@ class CommanderDecider:
                 reserve=reserve_report(self._line_front, state, self._our_alliance),
                 cavalry=cavalry_report(state, self._our_alliance, self._cavalry),
                 guns=self._guns_text(state),
+                join=join_report(state, self._our_alliance, self._join_tracks),
             )
             kind = "report: full"
         else:
@@ -307,6 +319,7 @@ class CommanderDecider:
                 reserve=reserve_report(self._line_front, state, self._our_alliance),
                 cavalry=cavalry_report(state, self._our_alliance, self._cavalry),
                 guns=self._guns_text(state),
+                join=join_report(state, self._our_alliance, self._join_tracks),
             )
             kind = f"report: changes since request {self._last_request_id}"
         self._request_count += 1
@@ -409,6 +422,7 @@ class CommanderDecider:
 
     def _accept(self, parsed: CommanderDecision, state: BattleState) -> Decision:
         self._assault_holding = set()
+        self._join_holding = join_holding(state, self._our_alliance, self._join_tracks)
         owners = self._roster.owners() if self._wing is not None and self._roster else None
         model_orders, line_orders = _split_line(parsed.orders)
         checked = self._validator.validate(
@@ -474,6 +488,9 @@ class CommanderDecider:
         auto_accepted, auto_rejected = self._auto_engage(state, accepted, owners)
         accepted.extend(auto_accepted)
         rejected.extend(auto_rejected)
+        join_accepted, join_rejected = self._join_fight(state, accepted, owners)
+        accepted.extend(join_accepted)
+        rejected.extend(join_rejected)
         regroup_accepted, regroup_rejected = self._regroup(state, accepted, owners)
         accepted.extend(regroup_accepted)
         rejected.extend(regroup_rejected)
@@ -485,6 +502,7 @@ class CommanderDecider:
         rejected.extend(light_rejected)
         accepted, swapped = _apply_run_near_enemy(state, self._our_alliance, accepted)
         auto_accepted = _remap(auto_accepted, swapped)
+        join_accepted = _remap(join_accepted, swapped)
         line_accepted = _remap(line_accepted, swapped)
         gun_accepted = _remap(gun_accepted, swapped)
         position_accepted = _remap(position_accepted, swapped)
@@ -504,6 +522,7 @@ class CommanderDecider:
         for order in accepted:
             self._idle_watch.note_order(order.unit, self._our_alliance)
         auto_ids = {id(order) for order in auto_accepted}
+        join_ids = {id(order) for order in join_accepted}
         line_ids = {id(order) for order in line_accepted}
         gun_ids = {id(order) for order in gun_accepted}
         position_ids = {id(order) for order in position_accepted}
@@ -520,6 +539,7 @@ class CommanderDecider:
                 mark=_mark(
                     order,
                     auto_ids,
+                    join_ids,
                     line_ids,
                     gun_ids,
                     position_ids,
@@ -588,6 +608,53 @@ class CommanderDecider:
             if isinstance(item.intent, MoveIntent) and item.intent in proposed
         ]
         return auto_accepted, auto_rejected
+
+    def _join_fight(
+        self,
+        state: BattleState,
+        accepted: list[OrderIntent],
+        owners: dict[int, str] | None,
+    ) -> tuple[list[MoveIntent], list[dict[str, object]]]:
+        """Run idle line infantry into a fight on another part of the line."""
+        if self._wing is not None:
+            return [], []
+        now_s = state.tick * SCRIPT_TICK_S
+        ordered = self._taken(accepted)
+        ordered.difference_update(self._join_holding)
+        proposed, holding = join_fight_orders(
+            state,
+            self._our_alliance,
+            self._line_front,
+            abilities=self._abilities,
+            ordered=ordered,
+            owned=self._auto_engage_owned(state),
+            squared=self._squared,
+            memory=self._join_tracks,
+            now_s=now_s,
+        )
+        self._join_holding = holding
+        if not proposed:
+            return [], []
+        extra = self._validator.validate(
+            state,
+            self._our_alliance,
+            [*accepted, *proposed],
+            owner=self._wing,
+            owners=owners,
+            squared=self._squared,
+        )
+        join_accepted = [
+            order for order in extra.accepted if isinstance(order, MoveIntent) and order in proposed
+        ]
+        join_rejected = [
+            {
+                "order": _order_json(item.intent, mark=JOIN_MARK),
+                "reason": f"{JOIN_MARK}: {item.reason}",
+            }
+            for item in extra.rejected
+            if isinstance(item.intent, MoveIntent) and item.intent in proposed
+        ]
+        return join_accepted, join_rejected
 
     def _regroup(
         self,
@@ -708,8 +775,9 @@ class CommanderDecider:
                 line,
                 self._abilities,
                 squared=self._squared,
+                skip=self._join_holding,
             )
-            if move.unit not in placed
+            if move.unit not in placed and move.unit not in self._join_holding
         ]
         proposed.extend(skirmish_on_orders(state, self._our_alliance, self._abilities, skip=named))
         if not proposed:
@@ -845,6 +913,7 @@ class CommanderDecider:
         else:
             taken = {order.unit for order in accepted}
         taken.update(self._assault_holding)
+        taken.update(self._join_holding)
         return taken
 
     def _reserve(
@@ -1429,6 +1498,7 @@ def _split_line(
 def _mark(
     order: OrderIntent,
     auto_ids: set[int],
+    join_ids: set[int],
     line_ids: set[int],
     gun_ids: set[int],
     position_ids: set[int],
@@ -1442,6 +1512,8 @@ def _mark(
 ) -> str | None:
     if id(order) in auto_ids:
         return AUTO_ENGAGE_MARK
+    if id(order) in join_ids:
+        return JOIN_MARK
     if id(order) in position_ids:
         return GUNS_MARK
     if id(order) in gun_ids:
