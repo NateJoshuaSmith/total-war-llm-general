@@ -15,7 +15,7 @@ Hold your ground and shoot: one solid row of infantry firing is how we win. Go d
 1. First decision only: send `line` once, `{"action":"line","z":Z}`, Z about 160 m ahead of where we deployed. The bridge puts the units in a row and faces them at the enemy. Never send it again unless step 4 or 6 says so. The bridge moves the reserve itself; don't give it orders unless you mean to commit it.
 2. `cav300` lists enemy cavalry: do nothing new. The game squares units itself. Do not advance.
 3. Every unit that is not `art` and not the general: `fire_at_will` on. Never `attack` enemy infantry with infantry.
-4. When no infantry unit of ours has an enemy in `within150`, do not move single units. Advance the whole row with a new `line` z about 60 m nearer the enemy. Do this at most once a minute, and move the guns up behind it.
+4. When no infantry unit of ours has an enemy in `within150`, do not move single units. Advance the whole row with a new `line` z about 60 m nearer the enemy. Do this at most once a minute. The bridge moves the guns up behind it.
 5. When at least one of our infantry units has an enemy in `within150`, each infantry unit with none in `within150` (not in square, not light infantry) gets a `move` to 85 m from the enemy infantry on its `near` line, facing it (`angle` towards it). This is how units flank. Keep the two end units in the row.
 6. `battle` reads `winning`, `cav300` is none: advance the whole row once with a new `line` z about 60 m nearer the enemy, then wait 3 minutes. If `battle` is level, advance once after the lines have held 3 minutes. If enemy infantry is marching at us, hold and let it close.
 7. An enemy unit listed routing or under 35%, and one of ours has at least twice its men: `attack` it with that unit. Otherwise never melee.
@@ -23,9 +23,9 @@ Hold your ground and shoot: one solid row of infantry firing is how we win. Go d
 
 ## Guns
 
-Get the artillery firing early: 250 to 350 m from the enemy, then halt, `unlimber` and fire at will on. A limbered gun does nothing.
+The bridge places our artillery and starts the guns firing. Order a gun only when you mean to override that.
 
-Guns stay 80 to 100 m behind our infantry line, never level with it or in front. When the line advances, move the guns up after it.
+Guns stay 80 to 100 m behind our infantry line, never level with it or in front.
 
 Never attack enemy guns while they have infantry; once they have none, the bridge sends everyone at the guns.
 

@@ -51,6 +51,13 @@ from tw_general.services.gun_assault import (
     gun_assault_orders,
     guns_report,
 )
+from tw_general.services.gun_position import (
+    GUNS_MARK,
+    GunPositionTrack,
+    gun_position_orders,
+    gun_position_report,
+    guns_line,
+)
 from tw_general.services.line_order import (
     LIGHT_MODE,
     LINE_MARK,
@@ -155,6 +162,7 @@ class CommanderDecider:
         self._reserve_until: dict[int, float] = {}
         self._cavalry: dict[int, CavalryTrack] = {}
         self._gun_tracks: dict[int, GunAssaultTrack] = {}
+        self._gun_positions: dict[int, GunPositionTrack] = {}
         self._assault_holding: set[int] = set()
         self._men_history: list[dict[int, int]] = []
 
@@ -179,6 +187,7 @@ class CommanderDecider:
         self._reserve_until = {}
         self._cavalry = {}
         self._gun_tracks = {}
+        self._gun_positions = {}
         self._assault_holding = set()
         self._men_history = []
 
@@ -280,7 +289,7 @@ class CommanderDecider:
                 battle=battle,
                 reserve=reserve_report(self._line_front, state, self._our_alliance),
                 cavalry=cavalry_report(state, self._our_alliance, self._cavalry),
-                guns=guns_report(state, self._our_alliance),
+                guns=self._guns_text(state),
             )
             kind = "report: full"
         else:
@@ -297,7 +306,7 @@ class CommanderDecider:
                 battle=battle,
                 reserve=reserve_report(self._line_front, state, self._our_alliance),
                 cavalry=cavalry_report(state, self._our_alliance, self._cavalry),
-                guns=guns_report(state, self._our_alliance),
+                guns=self._guns_text(state),
             )
             kind = f"report: changes since request {self._last_request_id}"
         self._request_count += 1
@@ -447,6 +456,9 @@ class CommanderDecider:
         gun_accepted, gun_rejected = self._gun_assault(state, accepted, owners)
         accepted.extend(gun_accepted)
         rejected.extend(gun_rejected)
+        position_accepted, position_rejected = self._gun_position(state, accepted, owners)
+        accepted.extend(position_accepted)
+        rejected.extend(position_rejected)
         reserve_accepted, reserve_rejected = self._reserve(state, accepted, owners)
         accepted.extend(reserve_accepted)
         rejected.extend(reserve_rejected)
@@ -475,6 +487,7 @@ class CommanderDecider:
         auto_accepted = _remap(auto_accepted, swapped)
         line_accepted = _remap(line_accepted, swapped)
         gun_accepted = _remap(gun_accepted, swapped)
+        position_accepted = _remap(position_accepted, swapped)
         reserve_accepted = _remap(reserve_accepted, swapped)
         cavalry_accepted = _remap(cavalry_accepted, swapped)
         withdraw_accepted = _remap(withdraw_accepted, swapped)
@@ -493,6 +506,7 @@ class CommanderDecider:
         auto_ids = {id(order) for order in auto_accepted}
         line_ids = {id(order) for order in line_accepted}
         gun_ids = {id(order) for order in gun_accepted}
+        position_ids = {id(order) for order in position_accepted}
         reserve_ids = {id(order) for order in reserve_accepted}
         cavalry_ids = {id(order) for order in cavalry_accepted}
         withdraw_ids = {id(order) for order in withdraw_accepted}
@@ -508,6 +522,7 @@ class CommanderDecider:
                     auto_ids,
                     line_ids,
                     gun_ids,
+                    position_ids,
                     reserve_ids,
                     cavalry_ids,
                     withdraw_ids,
@@ -758,6 +773,66 @@ class CommanderDecider:
             if item.intent in proposed
         ]
         return gun_accepted, gun_rejected
+
+    def _gun_position(
+        self,
+        state: BattleState,
+        accepted: list[OrderIntent],
+        owners: dict[int, str] | None,
+    ) -> tuple[list[OrderIntent], list[dict[str, object]]]:
+        """Move our guns into range, then unlimber them and turn fire at will on."""
+        if self._wing is not None:
+            return [], []
+        now_s = state.tick * SCRIPT_TICK_S
+        blocked = (MoveIntent, AttackIntent, HaltIntent, ReleaseIntent, AbilityIntent)
+        ordered = {order.unit for order in accepted if isinstance(order, blocked)}
+        displaced = {
+            order.unit for order in accepted if isinstance(order, (MoveIntent, AttackIntent))
+        }
+        opened = {
+            order.unit
+            for order in accepted
+            if isinstance(order, AbilityIntent) and order.name == "unlimber"
+        }
+        proposed = gun_position_orders(
+            state,
+            self._our_alliance,
+            self._line_front,
+            ordered=ordered,
+            displaced=displaced,
+            opened=opened,
+            owned=self._auto_engage_owned(state),
+            memory=self._gun_positions,
+            abilities=self._abilities,
+            now_s=now_s,
+        )
+        if not proposed:
+            return [], []
+        extra = self._validator.validate(
+            state,
+            self._our_alliance,
+            [*accepted, *proposed],
+            owner=self._wing,
+            owners=owners,
+            squared=self._squared,
+        )
+        proposed_ids = {id(order) for order in proposed}
+        kept = [order for order in extra.accepted if id(order) in proposed_ids]
+        refused = [
+            {
+                "order": _order_json(item.intent, mark=GUNS_MARK),
+                "reason": f"{GUNS_MARK}: {item.reason}",
+            }
+            for item in extra.rejected
+            if id(item.intent) in proposed_ids
+        ]
+        return kept, refused
+
+    def _guns_text(self, state: BattleState) -> str | None:
+        return guns_line(
+            gun_position_report(state, self._our_alliance, self._gun_positions),
+            guns_report(state, self._our_alliance),
+        )
 
     def _taken(self, accepted: list[OrderIntent], *, movement_only: bool = True) -> set[int]:
         """Units this decision already ordered, plus units the gun assault is holding."""
@@ -1356,6 +1431,7 @@ def _mark(
     auto_ids: set[int],
     line_ids: set[int],
     gun_ids: set[int],
+    position_ids: set[int],
     reserve_ids: set[int],
     cavalry_ids: set[int],
     withdraw_ids: set[int],
@@ -1366,6 +1442,8 @@ def _mark(
 ) -> str | None:
     if id(order) in auto_ids:
         return AUTO_ENGAGE_MARK
+    if id(order) in position_ids:
+        return GUNS_MARK
     if id(order) in gun_ids:
         return GUN_ASSAULT_MARK
     if id(order) in reserve_ids:

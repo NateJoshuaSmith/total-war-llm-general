@@ -177,8 +177,9 @@ def test_commander_names_idle_units_and_clears_them_after_an_order(tmp_path: Pat
     later = str(
         json.loads((tmp_path / "commander" / "request.json").read_text(encoding="utf-8"))["report"]
     )
-    assert "idle: a2.1.2" in later
+    assert "idle: none" in later
     assert "idle: a2.1.1" not in later
+    assert "idle: a2.1.2" not in later
 
 
 def _without_idle(report: str) -> str:
