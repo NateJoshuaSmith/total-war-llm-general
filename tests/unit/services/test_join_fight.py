@@ -10,7 +10,9 @@ from tw_general.services.auto_engage import STAND_OFF_M, STAND_OFF_WIDTH_M
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.join_fight import (
     JOIN_CAP,
+    JOIN_CROWD_M,
     JOIN_RESEND_S,
+    JOIN_SPACING_M,
     JoinTrack,
     join_fight_orders,
     join_report,
@@ -256,6 +258,99 @@ def test_a_crowded_stand_off_slides_along_the_line_toward_the_joiner() -> None:
     assert order.x > 85.0
     assert order.x <= joiner.x
     assert distance(order.x, order.z, blocker.x, blocker.z) > 40.0
+
+
+def test_two_joiners_same_decision_get_points_60m_apart() -> None:
+    general = _unit(2, 1, -40, -80, kind=UnitType.cav)
+    engaged = _unit(2, 2, 0, 0)
+    enemy = _unit(1, 1, 0, 100)
+    first = _unit(2, 3, 160, 100)
+    second = _unit(2, 4, 180, 100)
+    orders, holding = _orders(general, engaged, first, second, enemy)
+    assert holding == {3, 4}
+    assert len(orders) == 2
+    left, right = orders[0], orders[1]
+    assert left.z == pytest.approx(right.z)
+    assert abs(left.x - right.x) == pytest.approx(JOIN_SPACING_M)
+    assert distance(left.x, left.z, right.x, right.z) == pytest.approx(JOIN_SPACING_M)
+
+
+def test_a_third_joiner_later_gets_a_point_60m_from_both() -> None:
+    general = _unit(2, 1, -40, -80, kind=UnitType.cav)
+    engaged = _unit(2, 2, 0, 0)
+    enemy = _unit(1, 1, 0, 100)
+    first = _unit(2, 3, 160, 100)
+    second = _unit(2, 4, 180, 100)
+    third = _unit(2, 5, 200, 100)
+    memory: dict[int, JoinTrack] = {}
+    opening, holding = _orders(
+        general, engaged, first, second, third, enemy, memory=memory, now_s=0.0
+    )
+    assert holding == {3, 4}
+    assert len(opening) == 2
+    later, still = _orders(
+        general,
+        engaged,
+        first,
+        second,
+        third,
+        enemy,
+        memory=memory,
+        now_s=1.0,
+    )
+    assert 5 in still
+    joined = [order for order in later if order.unit == 5]
+    assert len(joined) == 1
+    point = joined[0]
+    earlier = [(order.x, order.z) for order in opening]
+    assert point.z == pytest.approx(opening[0].z)
+    gaps = [distance(point.x, point.z, x, z) for x, z in earlier]
+    assert all(gap >= JOIN_SPACING_M - 1e-6 for gap in gaps)
+    assert min(gaps) == pytest.approx(JOIN_SPACING_M)
+
+
+def test_join_points_stay_clear_of_each_other_and_standing_units() -> None:
+    general = _unit(2, 1, -40, -80, kind=UnitType.cav)
+    engaged = _unit(2, 2, 0, 0)
+    enemy = _unit(1, 1, 0, 100)
+    first = _unit(2, 3, 160, 100)
+    second = _unit(2, 4, 180, 100)
+    standing = _unit(2, 6, 85, 100)
+    orders, _holding = _orders(general, engaged, first, second, standing, enemy)
+    assert len(orders) == 2
+    points = [(order.x, order.z) for order in orders]
+    assert distance(points[0][0], points[0][1], points[1][0], points[1][1]) > JOIN_CROWD_M
+    for x, z in points:
+        assert distance(x, z, standing.x, standing.z) > JOIN_CROWD_M
+        assert distance(x, z, engaged.x, engaged.z) > JOIN_CROWD_M
+        assert distance(x, z, general.x, general.z) > JOIN_CROWD_M
+
+
+def test_a_unit_already_joining_keeps_its_own_slot() -> None:
+    general = _unit(2, 1, -40, -80, kind=UnitType.cav)
+    engaged = _unit(2, 2, 0, 0)
+    enemy = _unit(1, 1, 0, 100)
+    first = _unit(2, 3, 160, 100)
+    second = _unit(2, 4, 180, 100)
+    memory: dict[int, JoinTrack] = {}
+    opening, holding = _orders(general, engaged, first, second, enemy, memory=memory, now_s=0.0)
+    assert holding == {3, 4}
+    slots = {order.unit: (order.x, order.z) for order in opening}
+    later, still = _orders(
+        general,
+        engaged,
+        first,
+        second,
+        enemy,
+        memory=memory,
+        now_s=JOIN_RESEND_S + 1,
+    )
+    assert still == {3, 4}
+    assert len(later) == 2
+    for order in later:
+        assert order.x == pytest.approx(slots[order.unit][0])
+        assert order.z == pytest.approx(slots[order.unit][1])
+    assert memory[3].slot != memory[4].slot
 
 
 def test_joiners_go_to_the_enemy_mass_on_our_side_of_the_line() -> None:
