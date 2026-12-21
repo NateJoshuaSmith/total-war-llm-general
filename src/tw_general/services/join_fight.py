@@ -5,7 +5,12 @@ from collections.abc import Collection, MutableMapping
 
 from tw_general.models.battle_state import BattleState, Unit, UnitType
 from tw_general.models.decision import MoveIntent
-from tw_general.services.auto_engage import AUTO_ENGAGE_M, STAND_OFF_M, STAND_OFF_WIDTH_M
+from tw_general.services.auto_engage import (
+    AUTO_ENGAGE_M,
+    STAND_OFF_HOLD_M,
+    STAND_OFF_M,
+    STAND_OFF_WIDTH_M,
+)
 from tw_general.services.line_order import LineFront, facing_enemy, is_light_infantry
 from tw_general.services.report import distance
 from tw_general.services.unit_abilities import AbilityBook
@@ -15,8 +20,9 @@ JOIN_CAP = 2
 JOIN_RESEND_S = 30.0
 JOIN_RELEASE_M = 250.0
 JOIN_CROWD_M = 40.0
-JOIN_ROTATE_DEG = 30.0
+JOIN_POINT_M = 30.0
 JOIN_CLEAR_M = 150.0
+JOIN_SLIDE_M = 1.0
 
 
 class JoinTrack:
@@ -24,7 +30,8 @@ class JoinTrack:
 
     def __init__(self) -> None:
         self.target: int | None = None
-        self.last_target: int | None = None
+        self.last_x: float | None = None
+        self.last_z: float | None = None
         self.last_order_s: float | None = None
 
 
@@ -44,9 +51,12 @@ def join_fight_orders(
 
     The fight is on when one of our living infantry has a living, non-routing
     enemy infantry or cavalry unit within 150 m. A joiner is line infantry
-    farther than 150 m from every living enemy. At most two join orders go
-    out in one decision. A unit stays on this rule until its target is dead,
-    routing, shattered, or more than 250 m away.
+    farther than 150 m from every living enemy. The target is the engaged
+    enemy infantry nearest the mass of engaged enemy infantry. A joining unit
+    already within 95 m of living, non-routing enemy infantry gets no new
+    move and stays on this rule. At most two join orders go out in one
+    decision. A unit stays on this rule until its target is dead, routing,
+    shattered, or more than 250 m away.
     """
     tracks = {} if memory is None else memory
     _drop_finished(state, our_alliance, tracks)
@@ -59,6 +69,7 @@ def join_fight_orders(
     ours = _our_units(state, our_alliance)
     enemies = _living_enemies(state, our_alliance)
     engaged = _engaged_infantry(state, our_alliance)
+    fire_foes = _fire_infantry(state, our_alliance)
     orders: list[MoveIntent] = []
     for unit in _joiners(state, our_alliance, front, abilities):
         if unit.index in busy or unit.index in square:
@@ -68,7 +79,7 @@ def join_fight_orders(
         held = unit.index in holding
         if not held and not _clear_of_enemies(unit, enemies):
             continue
-        target = _pick_target(unit, engaged)
+        target = _pick_target(engaged)
         if target is None:
             if held:
                 tracks.pop(unit.index, None)
@@ -79,12 +90,15 @@ def join_fight_orders(
         track = tracks.setdefault(unit.index, JoinTrack())
         track.target = target.index
         holding.add(unit.index)
-        if not _should_send(track, now_s):
+        if _in_fire_range(unit, fire_foes):
+            continue
+        point = _stand_off_point(unit, target, ours, front)
+        if not _should_send(track, now_s, point):
             continue
         if len(orders) >= JOIN_CAP:
             continue
-        _remember_sent(track, now_s)
-        orders.append(_join_move(unit, target, ours, engaged))
+        _remember_sent(track, now_s, point)
+        orders.append(_join_move(unit, target, point))
     return orders, holding
 
 
@@ -195,14 +209,17 @@ def _clear_of_enemies(unit: Unit, enemies: list[Unit]) -> bool:
     return all(distance(unit.x, unit.z, foe.x, foe.z) > JOIN_CLEAR_M for foe in enemies)
 
 
-def _pick_target(unit: Unit, engaged: list[tuple[Unit, Unit]]) -> Unit | None:
+def _pick_target(engaged: list[tuple[Unit, Unit]]) -> Unit | None:
     if not engaged:
         return None
+    enemies = [pair[0] for pair in engaged]
+    cx = sum(enemy.x for enemy in enemies) / len(enemies)
+    cz = sum(enemy.z for enemy in enemies) / len(enemies)
     ranked = sorted(
-        engaged,
-        key=lambda pair: (distance(unit.x, unit.z, pair[0].x, pair[0].z), pair[0].index),
+        enemies,
+        key=lambda enemy: (distance(cx, cz, enemy.x, enemy.z), enemy.index),
     )
-    return ranked[0][0]
+    return ranked[0]
 
 
 def _engaged_infantry(state: BattleState, our_alliance: int) -> list[tuple[Unit, Unit]]:
@@ -224,13 +241,8 @@ def _engaged_infantry(state: BattleState, our_alliance: int) -> list[tuple[Unit,
     return [found[index] for index in sorted(found)]
 
 
-def _join_move(
-    unit: Unit,
-    target: Unit,
-    ours: list[Unit],
-    engaged: list[tuple[Unit, Unit]],
-) -> MoveIntent:
-    x, z = _stand_off_point(unit, target, ours, engaged)
+def _join_move(unit: Unit, target: Unit, point: tuple[float, float]) -> MoveIntent:
+    x, z = point
     return MoveIntent(
         unit=unit.index,
         x=x,
@@ -245,37 +257,46 @@ def _stand_off_point(
     unit: Unit,
     target: Unit,
     ours: list[Unit],
-    engaged: list[tuple[Unit, Unit]],
+    front: LineFront,
 ) -> tuple[float, float]:
-    dx = unit.x - target.x
-    dz = unit.z - target.z
+    aim_x, aim_z = _aim_point(unit, front)
+    dx = aim_x - target.x
+    dz = aim_z - target.z
     gap = math.hypot(dx, dz)
     if gap == 0.0:
         dx, dz, gap = 0.0, 1.0, 1.0
-    ux, uz = dx / gap, dz / gap
-    x = target.x + STAND_OFF_M * ux
-    z = target.z + STAND_OFF_M * uz
+    x = target.x + STAND_OFF_M * dx / gap
+    z = target.z + STAND_OFF_M * dz / gap
+    return _slide_clear(x, z, unit, ours)
+
+
+def _aim_point(unit: Unit, front: LineFront) -> tuple[float, float]:
+    if front.z is not None:
+        return (front.x_center, front.z)
+    return (unit.x, unit.z)
+
+
+def _slide_clear(
+    x: float,
+    z: float,
+    unit: Unit,
+    ours: list[Unit],
+) -> tuple[float, float]:
     if not _crowded(x, z, ours, unit.index):
         return x, z
-    partner = _engaged_partner(target, engaged)
-    left = _rotate(ux, uz, JOIN_ROTATE_DEG)
-    right = _rotate(ux, uz, -JOIN_ROTATE_DEG)
-    left_pt = (target.x + STAND_OFF_M * left[0], target.z + STAND_OFF_M * left[1])
-    right_pt = (target.x + STAND_OFF_M * right[0], target.z + STAND_OFF_M * right[1])
-    if partner is None:
-        return left_pt
-    left_gap = distance(left_pt[0], left_pt[1], partner.x, partner.z)
-    right_gap = distance(right_pt[0], right_pt[1], partner.x, partner.z)
-    if right_gap > left_gap:
-        return right_pt
-    return left_pt
-
-
-def _engaged_partner(target: Unit, engaged: list[tuple[Unit, Unit]]) -> Unit | None:
-    for enemy, ours in engaged:
-        if enemy.index == target.index:
-            return ours
-    return None
+    if unit.x == x:
+        return x, z
+    step = JOIN_SLIDE_M if unit.x > x else -JOIN_SLIDE_M
+    cx = x
+    while (step > 0.0 and cx < unit.x) or (step < 0.0 and cx > unit.x):
+        cx += step
+        if step > 0.0:
+            cx = min(cx, unit.x)
+        else:
+            cx = max(cx, unit.x)
+        if not _crowded(cx, z, ours, unit.index):
+            return cx, z
+    return unit.x, z
 
 
 def _crowded(x: float, z: float, ours: list[Unit], skip: int) -> bool:
@@ -284,24 +305,21 @@ def _crowded(x: float, z: float, ours: list[Unit], skip: int) -> bool:
     )
 
 
-def _rotate(ux: float, uz: float, degrees: float) -> tuple[float, float]:
-    """Turn a direction clockwise by ``degrees``. 0 faces +z, as bearings do."""
-    radians = math.radians(degrees)
-    cos_a = math.cos(radians)
-    sin_a = math.sin(radians)
-    return ux * cos_a + uz * sin_a, -ux * sin_a + uz * cos_a
+def _in_fire_range(unit: Unit, foes: list[Unit]) -> bool:
+    return any(distance(unit.x, unit.z, foe.x, foe.z) <= STAND_OFF_HOLD_M for foe in foes)
 
 
-def _should_send(track: JoinTrack, now_s: float) -> bool:
-    if track.last_order_s is None:
+def _should_send(track: JoinTrack, now_s: float, point: tuple[float, float]) -> bool:
+    if track.last_order_s is None or track.last_x is None or track.last_z is None:
         return True
-    if track.target != track.last_target:
+    if distance(point[0], point[1], track.last_x, track.last_z) > JOIN_POINT_M:
         return True
     return now_s - track.last_order_s > JOIN_RESEND_S
 
 
-def _remember_sent(track: JoinTrack, now_s: float) -> None:
-    track.last_target = track.target
+def _remember_sent(track: JoinTrack, now_s: float, point: tuple[float, float]) -> None:
+    track.last_x = point[0]
+    track.last_z = point[1]
     track.last_order_s = now_s
 
 
@@ -327,6 +345,19 @@ def _target_infantry(unit: Unit, our_alliance: int) -> bool:
         and unit.routing is not True
         and unit.shattered is not True
     )
+
+
+def _fire_infantry(state: BattleState, our_alliance: int) -> list[Unit]:
+    return [
+        unit
+        for unit in state.units
+        if unit.alliance != our_alliance
+        and unit.army == 1
+        and unit.type is UnitType.inf
+        and unit.men > 0
+        and not unit.gone
+        and unit.routing is not True
+    ]
 
 
 def _threats(state: BattleState, our_alliance: int) -> list[Unit]:

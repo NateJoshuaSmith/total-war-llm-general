@@ -246,17 +246,82 @@ def test_regroup_does_not_move_a_joined_unit() -> None:
     assert any(order.unit == 4 for order in free)
 
 
-def test_a_crowded_stand_off_rotates_toward_the_flank() -> None:
+def test_a_crowded_stand_off_slides_along_the_line_toward_the_joiner() -> None:
     general, engaged, joiner, enemy = _fight()
     blocker = _unit(2, 5, 85, 100)
     orders, _holding = _orders(general, engaged, joiner, blocker, enemy)
     assert len(orders) == 1
     order = orders[0]
-    assert distance(order.x, order.z, enemy.x, enemy.z) == pytest.approx(STAND_OFF_M)
-    assert distance(order.x, order.z, blocker.x, blocker.z) > 1.0
-    along = (order.x - enemy.x, order.z - enemy.z)
-    toward = (joiner.x - enemy.x, joiner.z - enemy.z)
-    assert along[0] * toward[1] != pytest.approx(along[1] * toward[0])
+    assert order.z == pytest.approx(100.0)
+    assert order.x > 85.0
+    assert order.x <= joiner.x
+    assert distance(order.x, order.z, blocker.x, blocker.z) > 40.0
+
+
+def test_joiners_go_to_the_enemy_mass_on_our_side_of_the_line() -> None:
+    general = _unit(2, 1, 0, -80, kind=UnitType.cav)
+    ours = [
+        _unit(2, 2, -100, 0),
+        _unit(2, 4, -77, 0),
+        _unit(2, 5, -53, 0),
+        _unit(2, 7, -30, 0),
+    ]
+    joiner = _unit(2, 3, 105, 0)
+    enemies = [
+        _unit(1, 1, -100, 140),
+        _unit(1, 2, -77, 140),
+        _unit(1, 3, -53, 140),
+        _unit(1, 4, -30, 140),
+    ]
+    front = LineFront()
+    front.form(0.0, -65.0, 70.0, [2, 4, 5, 7])
+    orders, holding = _orders(general, *ours, joiner, *enemies, front=front)
+    assert holding == {3}
+    assert len(orders) == 1
+    order = orders[0]
+    assert order.unit == 3
+    mass_z = 140.0
+    assert 0.0 < order.z < mass_z
+    assert -100.0 <= order.x <= -30.0
+
+
+def test_a_joining_unit_within_90m_of_enemy_infantry_gets_no_move() -> None:
+    general, engaged, joiner, enemy = _fight()
+    memory: dict[int, JoinTrack] = {}
+    first, holding = _orders(general, engaged, joiner, enemy, memory=memory, now_s=0.0)
+    assert len(first) == 1
+    assert holding == {3}
+    close = joiner.model_copy(update={"x": 0.0, "z": 190.0})
+    assert distance(close.x, close.z, enemy.x, enemy.z) == pytest.approx(90.0)
+    second, still = _orders(
+        general,
+        engaged,
+        close,
+        enemy,
+        memory=memory,
+        now_s=JOIN_RESEND_S + 1,
+    )
+    assert second == []
+    assert still == {3}
+
+
+def test_a_target_that_shifts_10m_gets_no_resend() -> None:
+    general, engaged, joiner, enemy = _fight()
+    memory: dict[int, JoinTrack] = {}
+    first, holding = _orders(general, engaged, joiner, enemy, memory=memory, now_s=0.0)
+    assert len(first) == 1
+    assert holding == {3}
+    shifted = enemy.model_copy(update={"x": 10.0})
+    second, still = _orders(
+        general,
+        engaged,
+        joiner,
+        shifted,
+        memory=memory,
+        now_s=10.0,
+    )
+    assert second == []
+    assert still == {3}
 
 
 def test_a_line_order_leaves_a_joined_unit_out_of_its_slot() -> None:
