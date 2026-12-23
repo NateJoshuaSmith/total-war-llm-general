@@ -34,6 +34,7 @@ def test_scripted_bridge_still_starts(tmp_path: Path) -> None:
     text = (run / "bridge_log.txt").read_text(encoding="utf-8")
     assert "decider=scripted" in text
     assert "display=plan" in text
+    assert (game / "twllm_square_units.txt").read_text(encoding="ascii") == "square=3,5,6\n"
 
 
 def test_commander_bridge_empties_its_folder_on_start(tmp_path: Path) -> None:

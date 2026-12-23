@@ -28,6 +28,7 @@ from tw_general.repositories.state_file import StateFileRepository
 from tw_general.services.order_service import OrderService
 from tw_general.services.order_validator import OrderValidator, RejectedOrder
 from tw_general.services.report import build_report
+from tw_general.services.square_units import SquareUnitsPublisher
 from tw_general.services.state_parser import parse_state
 from tw_general.services.unit_abilities import AbilityBook
 
@@ -58,6 +59,7 @@ class BridgeService:
         display: Literal["plan", "off"] = "plan",
         abilities: AbilityBook | None = None,
         lua_log: AbilityLog | None = None,
+        square_units: SquareUnitsPublisher | None = None,
     ) -> None:
         self._states = states
         self._orders = orders
@@ -70,6 +72,7 @@ class BridgeService:
         self._display = display
         self._abilities = abilities
         self._lua_log = lua_log
+        self._square_units = square_units
         self._validator = OrderValidator(abilities=abilities)
         self._last_text: str | None = None
         self._waiting_logged = False
@@ -85,6 +88,8 @@ class BridgeService:
 
     def _tick(self) -> None:
         self._learn_abilities()
+        if self._square_units is not None:
+            self._square_units.publish()
         text = self._states.read()
         if text is None:
             if not self._waiting_logged:

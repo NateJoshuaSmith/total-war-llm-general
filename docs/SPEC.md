@@ -20,9 +20,10 @@ These come from Phase 0 testing in Napoleon (see `CLAUDE.md`, "Phase 0 findings"
 | --- | --- | --- | --- |
 | `twllm_orders.txt` | Python | Lua | Whenever an order is sent |
 | `twllm_state.txt` | Lua | Python (Phase 1) | Every tick (3 s) |
+| `twllm_square_units.txt` | Python | Lua | Once at battle start, and again only if the unit mapping changes |
 | `twllm_bridge_log.txt` | Lua | People, `test_run` | Load, phase changes, units found, every state write, every order read / applied / FAILED, every cavalry-square reflex, every face-the-enemy reflex, errors |
 
-All three are plain ASCII text, one `key=value` per line, and **last line `end`**. Python writes `\n` line endings; files Lua writes come out as `\r\n` (Windows text mode), so every reader accepts both. A reader treats a file without the `end` line as half-written and tries again next tick.
+The orders, state and log files are plain ASCII text, one `key=value` per line, and **last line `end`**. `twllm_square_units.txt` is one `square=` line and has no `end`. Python writes `\n` line endings; files Lua writes come out as `\r\n` (Windows text mode), so every reader accepts both. A reader treats a file without the `end` line as half-written and tries again next tick.
 
 ### `twllm_orders.txt`
 
@@ -210,6 +211,8 @@ Settings are plain Lua locals at the top of the battle script:
 | `square_infantry_m` | 120 | Do not form square while living enemy infantry is this close, unless charging cavalry is within `square_close_m`. A unit already in square leaves when infantry is this close and no living enemy cavalry is within `square_infantry_cav_m` |
 | `square_infantry_cav_m` | 250 | Cavalry this close blocks the infantry-near leave |
 | `square_min_cav_men` | 25 | Enemy cavalry with fewer living men than this does not trigger square, and does not keep a square |
+
+Only units whose type has `square_formation` in the ability table may be asked to form or leave square. At the start of a battle the bridge writes `twllm_square_units.txt` in the game root, one line: `square=3,5,6` with those unit indexes. `square=` with nothing after it means no unit may square. Lua reads that file in `twllm_read_square_units`, not in the orders parser, and logs `square units: 3,5,6` when the read succeeds. A missing or garbled file is not an error: the reflex keeps today's behaviour and logs `square units: unknown` once. A unit that is not on the list is left alone, both for forming square and for leaving it.
 
 Our side is the Lua alliance named by `TWLLM_OUR_ALLIANCE` (1 or 2), army 1. Their side is the other alliance, army 1. When that setting is missing or not 1 or 2, Lua logs one line and uses today's side: we are alliance 2 and they are alliance 1. The battle file's `our_side` is the XML id, one less than the Lua index. Unit numbers here are stable ids (see "Stable unit ids"). A unit of ours is checked when it is infantry, alive (`men` > 0), not routing and not shattered. If `is_shattered` or `is_routing` is missing or throws, that answer counts as no. Napoleon has no `is_shattered` in this battle, and the state writer already leaves a failed flag empty. An enemy cavalry unit triggers square when it has at least `square_min_cav_men` living men, is not routing, and either is at or inside `square_close_m`, or is at or inside `square_trigger_m` and the straight-line gap has shrunk by at least `charge_closing_m` since the previous tick. The reflex does not form square while any living enemy infantry unit is within `square_infantry_m`, unless a charging cavalry unit is within `square_close_m`. It does not form square when any living enemy unit is within `square_melee_m` (35 m). Our infantry walking toward cavalry that is standing still counts: closing is the change in the gap, not only the cavalry's own move. The first tick has no previous positions, so it never forms square. At exactly 120 m and exactly 15 m of closing, it does. A cavalry unit closing fast at 200 m does not trigger square. Among several cavalry that qualify, the log names the one that closed the most, then the nearest, then the lowest index.
 
