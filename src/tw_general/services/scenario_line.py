@@ -29,19 +29,19 @@ from tw_general.services.line_march import (
 from tw_general.services.line_order import (
     LINE_SLOT_M,
     LineFront,
-    enemy_centroid,
-    line_facing,
     line_moves,
     line_problem,
     skirmish_on_orders,
 )
 from tw_general.services.line_orders import (
     advance_pose,
+    attack_past_infantry_problem,
     attack_pose,
     attack_target_problem,
     enemy_target,
     group_for_pose,
     line_command_problem,
+    line_row_facing,
     shift_pose,
     wheel_pose,
 )
@@ -138,8 +138,7 @@ class ScenarioLine:
         )
         if not line_needs_march(far):
             return [*moves, *rest]
-        enemy = enemy_centroid(state, self._our_alliance)
-        angle = line_facing(line.x_center, line.z, enemy)
+        angle = line_row_facing(state, self._our_alliance, self._front)
         group = group_march(group_ids, line, angle)
         if group is None:
             return [*moves, *rest]
@@ -260,6 +259,8 @@ class ScenarioLine:
         if isinstance(command, LineAttackIntent):
             target = enemy_target(state, self._our_alliance, command.target)
             if attack_target_problem(target, command.target) is not None or target is None:
+                return None
+            if attack_past_infantry_problem(state, self._our_alliance, self._front, target):
                 return None
             pose = attack_pose(self._front, target)
             self._front.attack_target = target.index

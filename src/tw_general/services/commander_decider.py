@@ -92,9 +92,7 @@ from tw_general.services.line_order import (
     LINE_MARK,
     LINE_SLOT_M,
     LineFront,
-    enemy_centroid,
     light_mode_orders,
-    line_facing,
     line_moves,
     line_problem,
     skirmish_on_orders,
@@ -108,6 +106,7 @@ from tw_general.services.line_orders import (
     LINE_WHEEL_MARK,
     REJOIN_MARK,
     advance_pose,
+    attack_past_infantry_problem,
     attack_pose,
     attack_target_problem,
     enemy_target,
@@ -117,6 +116,7 @@ from tw_general.services.line_orders import (
     in_line_reason,
     line_command_problem,
     line_report,
+    line_row_facing,
     shift_pose,
     wheel_pose,
 )
@@ -959,8 +959,7 @@ class CommanderDecider:
             return []
         if not proposed_moves and not rejoined and set(row) == set(self._line_march.units):
             return []
-        enemy = enemy_centroid(state, self._our_alliance)
-        angle = line_facing(line.x_center, line.z, enemy)
+        angle = line_row_facing(state, self._our_alliance, self._line_front)
         group = group_march(row, line, angle)
         if group is None:
             return []
@@ -1290,6 +1289,9 @@ class CommanderDecider:
             problem = attack_target_problem(target, command.target)
             if problem is not None or target is None:
                 return problem or f"target {command.target}: no such unit"
+            past = attack_past_infantry_problem(state, self._our_alliance, self._line_front, target)
+            if past is not None:
+                return past
             pose = attack_pose(self._line_front, target)
             self._line_front.attack_target = target.index
             self._line_front.attack_x = target.x
@@ -1521,8 +1523,7 @@ class CommanderDecider:
             return [*moves, *rest]
         if force_group and len(group_ids) < 2:
             return [*moves, *rest]
-        enemy = enemy_centroid(state, self._our_alliance)
-        angle = line_facing(line.x_center, line.z, enemy)
+        angle = line_row_facing(state, self._our_alliance, self._line_front)
         group = group_march(group_ids, line, angle)
         if group is None:
             return [*moves, *rest]
@@ -1572,9 +1573,12 @@ class CommanderDecider:
                 self._line_march.units = list(remaining)
             else:
                 line = line_from_front(self._line_front)
-                group = (
-                    None if line is None else group_march(remaining, line, self._line_march.angle)
+                angle = (
+                    self._line_march.angle
+                    if line is None
+                    else line_row_facing(state, self._our_alliance, self._line_front)
                 )
+                group = None if line is None else group_march(remaining, line, angle)
                 if group is None:
                     self._line_march.units = list(remaining)
                 else:
@@ -1585,7 +1589,7 @@ class CommanderDecider:
                         x_center=self._line_march.x_center,
                         z=self._line_march.z,
                         spacing=self._line_march.spacing,
-                        angle=self._line_march.angle,
+                        angle=angle,
                     )
         if not proposed:
             return [], []

@@ -5,7 +5,8 @@ import math
 from tw_general.models.battle_state import BattleState, Unit, UnitType
 from tw_general.services.report import distance, facing_side
 
-GUN_GUARD_M = 120.0
+GUN_GUARD_M = 150.0
+GUN_LINE_SLACK_M = 100.0
 WAVER_FRACTION = 0.30
 WAVER_WINDOW_S = 60.0
 FLANK_OPEN_M = 200.0
@@ -44,7 +45,7 @@ def opportunities(
     ours = [unit for unit in state.units if unit.alliance == our_alliance and _fighting(unit)]
     enemies = [unit for unit in state.units if unit.alliance != our_alliance and _fighting(unit)]
     found: list[str] = []
-    found.extend(_unguarded_guns(enemies))
+    found.extend(_unguarded_guns(ours, enemies))
     found.extend(_wavering(enemies, state.tick, history or []))
     flank = _open_flank(ours, enemies)
     if flank is not None:
@@ -65,17 +66,42 @@ def enemy_men_snapshot(state: BattleState, our_alliance: int) -> dict[tuple[int,
     }
 
 
-def _unguarded_guns(enemies: list[Unit]) -> list[str]:
+def _unguarded_guns(ours: list[Unit], enemies: list[Unit]) -> list[str]:
+    """Name a gun only when it is alone and not far off on a flank."""
     infantry = [unit for unit in enemies if unit.type is UnitType.inf]
+    guards = [unit for unit in enemies if unit.type in (UnitType.inf, UnitType.cav)]
+    centre = _line_centre(ours)
+    if centre is None:
+        return []
+    nearest_inf = _nearest_m(centre, infantry)
     lines: list[str] = []
     guns = [unit for unit in enemies if unit.type is UnitType.art]
     guns.sort(key=lambda unit: (unit.alliance, unit.army, unit.index))
     for gun in guns:
-        if _any_within(gun, infantry, GUN_GUARD_M):
+        if _any_within(gun, guards, GUN_GUARD_M):
+            continue
+        gun_m = distance(centre[0], centre[1], gun.x, gun.z)
+        if nearest_inf is not None and gun_m > nearest_inf + GUN_LINE_SLACK_M:
             continue
         ident = _unit_id(gun)
         lines.append(f"gun {ident} unguarded: line_attack {ident}")
     return lines
+
+
+def _line_centre(ours: list[Unit]) -> tuple[float, float] | None:
+    infantry = [unit for unit in ours if unit.type is UnitType.inf]
+    if not infantry:
+        return None
+    return (
+        sum(unit.x for unit in infantry) / len(infantry),
+        sum(unit.z for unit in infantry) / len(infantry),
+    )
+
+
+def _nearest_m(centre: tuple[float, float], units: list[Unit]) -> float | None:
+    if not units:
+        return None
+    return min(distance(centre[0], centre[1], unit.x, unit.z) for unit in units)
 
 
 def _wavering(

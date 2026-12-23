@@ -4,6 +4,7 @@ from tw_general.services.opportunities import (
     FLANK_NEAR_M,
     FLANK_OPEN_M,
     GUN_GUARD_M,
+    GUN_LINE_SLACK_M,
     opportunities,
     opportunities_line,
 )
@@ -48,6 +49,32 @@ def test_unguarded_gun_on_and_off_just_past_the_limit() -> None:
     off = opportunities(_state(ours, gun, near), 2)
     assert any("a1.1.6 unguarded" in line and "line_attack a1.1.6" in line for line in on)
     assert not any("unguarded" in line for line in off)
+    assert GUN_GUARD_M == 150.0
+    assert GUN_LINE_SLACK_M == 100.0
+
+
+def test_gun_with_cavalry_beside_it_gives_no_opening() -> None:
+    gun = _unit(1, 6, 0, 0, kind=UnitType.art)
+    horse = _unit(1, 2, 40, 0, kind=UnitType.cav)
+    ours = _unit(2, 3, 0, 200)
+    found = opportunities(_state(ours, gun, horse), 2)
+    assert not any("unguarded" in line for line in found)
+
+
+def test_far_flank_gun_gives_no_opening() -> None:
+    ours = _unit(2, 3, 0, 200)
+    infantry = _unit(1, 7, 0, 0)
+    gun = _unit(1, 6, -300, 0, kind=UnitType.art)
+    found = opportunities(_state(ours, infantry, gun), 2)
+    assert not any("unguarded" in line for line in found)
+
+
+def test_close_alone_gun_still_gives_an_opening() -> None:
+    ours = _unit(2, 3, 0, 200)
+    infantry = _unit(1, 7, 0, 0)
+    gun = _unit(1, 6, 0, 160, kind=UnitType.art)
+    found = opportunities(_state(ours, infantry, gun), 2)
+    assert any("a1.1.6 unguarded" in line and "line_attack a1.1.6" in line for line in found)
 
 
 def test_wavering_on_and_off_just_past_the_limit() -> None:

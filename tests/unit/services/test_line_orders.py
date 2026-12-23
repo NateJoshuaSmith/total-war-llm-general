@@ -16,7 +16,7 @@ from tw_general.models.decision import (
 )
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.line_march import row_march_width
-from tw_general.services.line_order import LineFront, line_width
+from tw_general.services.line_order import LineFront, line_facing, line_width
 from tw_general.services.line_orders import advance_pose, shift_pose, wheel_pose
 from tw_general.services.overlay_display import describe_staff
 from tw_general.services.unit_abilities import AbilityBook
@@ -297,6 +297,94 @@ def test_line_attack_accepts_guns_and_refuses_cavalry(
     ]
     assert isinstance(rejected, list)
     assert rejected[0]["reason"] == "target 4 is cavalry"
+
+
+def test_line_attack_refuses_a_target_past_their_infantry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    ours = [
+        _unit(2, 3, -70, 200),
+        _unit(2, 5, 0, 200),
+        _unit(2, 6, 70, 200),
+    ]
+    state = _state(
+        *ours,
+        _unit(1, 7, 0, 0),
+        _unit(1, 6, -300, 0, kind=UnitType.art),
+    )
+    book = _book(3, 5, 6)
+    decider = _decider(tmp_path, book)
+    _form(tmp_path, decider, state)
+    _drop(tmp_path, 5, [{"action": "line_attack", "target": "a1.1.6"}])
+    sent = decider.decide(_state(*state.units, tick=5), "ignored")
+    assert _groups(sent.orders) == []
+    rejected = _result(tmp_path)["rejected"]
+    assert isinstance(rejected, list)
+    assert (
+        rejected[0]["reason"]
+        == "a1.1.6 is past their infantry: line_attack the nearest infantry (a1.1.7) first"
+    )
+
+
+def test_active_attack_and_regroup_share_the_attack_facing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    ours = [
+        _unit(2, 3, -70, 200),
+        _unit(2, 5, 0, 200),
+        _unit(2, 6, 70, 200),
+    ]
+    infantry = _unit(1, 7, 0, 500)
+    gun = _unit(1, 6, 250, 350, kind=UnitType.art)
+    state = _state(*ours, infantry, gun)
+    book = _book(3, 5, 6)
+    decider = _decider(tmp_path, book)
+    _form(tmp_path, decider, state)
+    _drop(tmp_path, 5, [{"action": "line_attack", "target": "a1.1.6"}])
+    attacked = decider.decide(_state(*state.units, tick=5), "ignored")
+    attack = _groups(attacked.orders)[0]
+    drifted = _state(
+        _unit(2, 3, -70, 120),
+        _unit(2, 5, 0, 120),
+        _unit(2, 6, 70, 200),
+        infantry,
+        gun,
+        tick=30,
+    )
+    _drop(tmp_path, 30, [])
+    sent = decider.decide(drifted, "ignored")
+    groups = _groups(sent.orders)
+    assert len(groups) == 1
+    assert groups[0].angle == pytest.approx(attack.angle)
+    centroid = line_facing(0.0, 200.0, (125.0, 425.0))
+    assert groups[0].angle != pytest.approx(centroid)
+
+
+def test_line_attack_allows_a_gun_at_the_same_range_as_their_infantry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    ours = [
+        _unit(2, 3, -70, 200),
+        _unit(2, 5, 0, 200),
+        _unit(2, 6, 70, 200),
+    ]
+    state = _state(
+        *ours,
+        _unit(1, 7, 0, 0),
+        _unit(1, 6, 40, 20, kind=UnitType.art),
+    )
+    book = _book(3, 5, 6)
+    decider = _decider(tmp_path, book)
+    _form(tmp_path, decider, state)
+    _drop(tmp_path, 5, [{"action": "line_attack", "target": "a1.1.6"}])
+    sent = decider.decide(_state(*state.units, tick=5), "ignored")
+    group = _groups(sent.orders)[0]
+    assert group.units == [3, 5, 6]
+    rejected = _result(tmp_path)["rejected"]
+    assert rejected == []
 
 
 def test_detach_alone_halts_the_unit_and_leaves_the_rest(
