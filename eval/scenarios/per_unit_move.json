@@ -1,7 +1,7 @@
 {
   "name": "per_unit_move",
   "battle": "test1",
-  "description": "Comparison for the group_move probe: the same four line infantry walk the same two moves as separate per-unit orders, 150 m forward then 120 m to the side and turned 90 degrees, to evenly spaced slots. The same three line checks and limits as group_move run after each move. Screenshots are for Claude Code and Nathan during review.",
+  "description": "Comparison for the group_move probe: the same four line infantry walk the same two moves as separate per-unit orders, 150 m forward then 120 m to the side and turned 90 degrees, to evenly spaced slots. The same line checks, min_gap, and limits as group_move run after each move. Screenshots are for Claude Code and Nathan during review.",
   "steps": [
     {"reflex_face_m": 0},
     {"wait": 6},
@@ -20,6 +20,7 @@
     {"check": "line_slots", "units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"], "x": 0, "z": -210, "angle": 0, "width": 280, "max_m": 25, "since": "before_forward", "within_s": 150},
     {"check": "line_order", "units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"], "angle": 0, "since": "before_forward"},
     {"check": "arrived_together", "units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"], "x": 0, "z": -210, "angle": 0, "width": 280, "max_m": 25, "spread_s": 15, "since": "before_forward", "within_s": 150},
+    {"check": "min_gap", "units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"], "min_m": 60, "since": "before_forward", "within_s": 150},
     {"mark": "before_side"},
     {"orders": [
       {"action": "move", "unit": 5, "x": 120, "z": -70, "run": false, "angle": 90, "width": 70},
@@ -34,6 +35,7 @@
     {"mark": "per_unit_side"},
     {"check": "line_slots", "units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"], "x": 120, "z": -210, "angle": 90, "width": 280, "max_m": 25, "since": "before_side", "within_s": 150},
     {"check": "line_order", "units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"], "angle": 90, "since": "before_side"},
-    {"check": "arrived_together", "units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"], "x": 120, "z": -210, "angle": 90, "width": 280, "max_m": 25, "spread_s": 15, "since": "before_side", "within_s": 150}
+    {"check": "arrived_together", "units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"], "x": 120, "z": -210, "angle": 90, "width": 280, "max_m": 25, "spread_s": 15, "since": "before_side", "within_s": 150},
+    {"check": "min_gap", "units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"], "min_m": 60, "since": "before_side", "within_s": 150}
   ]
 }

@@ -222,6 +222,13 @@ class ArrivedTogetherCheck(_GroupCheck):
     spread_s: float = Field(default=15.0, gt=0)
 
 
+class MinGapCheck(_GroupCheck):
+    """Neighbouring units along the line have centres at least min_m apart."""
+
+    check: Literal["min_gap"]
+    min_m: float = Field(gt=0, allow_inf_nan=False)
+
+
 class PaceCheck(BaseModel):
     """Metres per real second for one unit between two marks.
 
@@ -303,7 +310,8 @@ Step = Annotated[
     | Annotated[ReflexCheck, Tag("reflex")]
     | Annotated[LineSlotsCheck, Tag("line_slots")]
     | Annotated[LineOrderCheck, Tag("line_order")]
-    | Annotated[ArrivedTogetherCheck, Tag("arrived_together")],
+    | Annotated[ArrivedTogetherCheck, Tag("arrived_together")]
+    | Annotated[MinGapCheck, Tag("min_gap")],
     Discriminator(_step_kind),
 ]
 

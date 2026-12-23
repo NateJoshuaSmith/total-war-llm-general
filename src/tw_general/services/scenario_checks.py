@@ -9,6 +9,7 @@ from tw_general.models.scenario import (
     FacingCheck,
     LineOrderCheck,
     LineSlotsCheck,
+    MinGapCheck,
     MovedCheck,
     PaceCheck,
     ReflexCheck,
@@ -123,6 +124,55 @@ def evaluate_line_slots(
     if misses:
         return False, "; ".join(misses)
     return True, f"each unit within {check.max_m:g} m of its slot"
+
+
+def _line_axis(points: list[tuple[float, float]]) -> tuple[float, float]:
+    """Unit vector along the line: the direction of the farthest pair of centres."""
+    best = 0.0
+    axis_x, axis_z = 1.0, 0.0
+    for index, (x1, z1) in enumerate(points):
+        for x2, z2 in points[index + 1 :]:
+            dx, dz = x2 - x1, z2 - z1
+            dist2 = dx * dx + dz * dz
+            if dist2 > best:
+                best = dist2
+                axis_x, axis_z = dx, dz
+    length = math.hypot(axis_x, axis_z)
+    if length == 0:
+        return 1.0, 0.0
+    return axis_x / length, axis_z / length
+
+
+def neighbour_gaps(state: BattleState, unit_ids: list[str]) -> list[tuple[str, str, float]] | str:
+    """Consecutive centre gaps after sorting the units along the line they form."""
+    placed: list[tuple[str, float, float]] = []
+    for unit_id in unit_ids:
+        unit = find_unit(state, unit_id)
+        if unit is None:
+            return f"{unit_id} not in the state file"
+        placed.append((unit_id, unit.x, unit.z))
+    axis_x, axis_z = _line_axis([(x, z) for _unit_id, x, z in placed])
+    placed.sort(key=lambda item: (item[1] * axis_x + item[2] * axis_z, item[0]))
+    gaps: list[tuple[str, str, float]] = []
+    for left, right in zip(placed, placed[1:], strict=False):
+        gap = math.hypot(right[1] - left[1], right[2] - left[2])
+        gaps.append((left[0], right[0], gap))
+    return gaps
+
+
+def evaluate_min_gap(check: MinGapCheck, now: BattleState, before: BattleState) -> tuple[bool, str]:
+    """True when every neighbouring pair is at least min_m apart. Detail has the smallest gap."""
+    for unit_id in check.units:
+        if find_unit(before, unit_id) is None:
+            return False, f"{unit_id} not in the state file"
+    gaps = neighbour_gaps(now, check.units)
+    if isinstance(gaps, str):
+        return False, gaps
+    left, right, smallest = min(gaps, key=lambda item: item[2])
+    detail = f"smallest gap {smallest:.1f} m between {left} and {right} (min {check.min_m:g} m)"
+    if smallest < check.min_m:
+        return False, detail
+    return True, detail
 
 
 def evaluate_line_order(

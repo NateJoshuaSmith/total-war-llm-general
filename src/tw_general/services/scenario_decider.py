@@ -12,6 +12,7 @@ from tw_general.models.scenario import (
     LineOrderCheck,
     LineSlotsCheck,
     MarkStep,
+    MinGapCheck,
     MovedCheck,
     OrdersStep,
     OrderStep,
@@ -33,6 +34,7 @@ from tw_general.services.scenario_checks import (
     evaluate,
     evaluate_line_order,
     evaluate_line_slots,
+    evaluate_min_gap,
     evaluate_pace,
     evaluate_reflex,
     slot_gaps,
@@ -197,13 +199,15 @@ class ScenarioDecider:
                     continue
                 self._fail(step.check, detail)
                 return pending()
-            elif isinstance(step, LineSlotsCheck | LineOrderCheck):
+            elif isinstance(step, LineSlotsCheck | LineOrderCheck | MinGapCheck):
                 marked = self._marks.get(step.since)
                 if marked is None:
                     self._fail(step.check, f"no mark named {step.since!r}")
                     return pending()
                 if isinstance(step, LineSlotsCheck):
                     ok, detail = evaluate_line_slots(step, state, marked[0])
+                elif isinstance(step, MinGapCheck):
+                    ok, detail = evaluate_min_gap(step, state, marked[0])
                 else:
                     ok, detail = evaluate_line_order(step, state, marked[0])
                 if ok:
