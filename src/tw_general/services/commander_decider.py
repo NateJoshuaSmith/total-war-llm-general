@@ -14,12 +14,14 @@ from tw_general.models.decision import (
     AttackIntent,
     CameraIntent,
     Decision,
+    GroupMoveIntent,
     HaltIntent,
     LineIntent,
     MoveIntent,
     OrderIntent,
     ReleaseIntent,
     ToggleIntent,
+    intent_units,
 )
 from tw_general.repositories.commander_files import (
     REQUEST_FILE,
@@ -385,8 +387,9 @@ class CommanderDecider:
                     self._squared.discard(order.unit)
                 else:
                     self._squared.add(order.unit)
-            elif isinstance(order, (MoveIntent, HaltIntent, AttackIntent)):
-                self._squared.discard(order.unit)
+            elif isinstance(order, (MoveIntent, GroupMoveIntent, HaltIntent, AttackIntent)):
+                for unit in intent_units(order):
+                    self._squared.discard(unit)
 
     def _wing_payload(
         self,
@@ -561,7 +564,8 @@ class CommanderDecider:
         self._remember(accepted)
         self._note_square_orders(accepted)
         for order in accepted:
-            self._idle_watch.note_order(order.unit, self._our_alliance)
+            for unit in intent_units(order):
+                self._idle_watch.note_order(unit, self._our_alliance)
         auto_ids = {id(order) for order in auto_accepted}
         join_ids = {id(order) for order in join_accepted}
         line_ids = {id(order) for order in line_accepted}
@@ -804,11 +808,14 @@ class CommanderDecider:
             rejected.append({"order": _order_json(line), "reason": problem})
             return [], rejected
         self._line_front.remember_line(state, self._our_alliance, line, self._abilities)
-        named = {order.unit for order in model_orders if not isinstance(order, LineIntent)}
+        named = {unit for order in model_orders for unit in intent_units(order)}
         placed = {
-            order.unit
+            unit
             for order in model_orders
-            if isinstance(order, (MoveIntent, AttackIntent, HaltIntent, ReleaseIntent))
+            if isinstance(
+                order, (MoveIntent, GroupMoveIntent, AttackIntent, HaltIntent, ReleaseIntent)
+            )
+            for unit in intent_units(order)
         }
         proposed: list[OrderIntent] = [
             move
@@ -878,11 +885,14 @@ class CommanderDecider:
         if problem is not None:
             return [], [{"order": _order_json(line, mark=ADVANCE_MARK), "reason": problem}]
         self._line_front.remember_line(state, self._our_alliance, line, self._abilities)
-        named = {order.unit for order in model_orders if not isinstance(order, LineIntent)}
+        named = {unit for order in model_orders for unit in intent_units(order)}
         placed = {
-            order.unit
+            unit
             for order in model_orders
-            if isinstance(order, (MoveIntent, AttackIntent, HaltIntent, ReleaseIntent))
+            if isinstance(
+                order, (MoveIntent, GroupMoveIntent, AttackIntent, HaltIntent, ReleaseIntent)
+            )
+            for unit in intent_units(order)
         }
         proposed: list[OrderIntent] = [
             move
@@ -976,10 +986,22 @@ class CommanderDecider:
         if self._wing is not None:
             return [], []
         now_s = state.tick * SCRIPT_TICK_S
-        blocked = (MoveIntent, AttackIntent, HaltIntent, ReleaseIntent, AbilityIntent)
-        ordered = {order.unit for order in accepted if isinstance(order, blocked)}
+        blocked = (
+            MoveIntent,
+            GroupMoveIntent,
+            AttackIntent,
+            HaltIntent,
+            ReleaseIntent,
+            AbilityIntent,
+        )
+        ordered = {
+            unit for order in accepted if isinstance(order, blocked) for unit in intent_units(order)
+        }
         displaced = {
-            order.unit for order in accepted if isinstance(order, (MoveIntent, AttackIntent))
+            unit
+            for order in accepted
+            if isinstance(order, (MoveIntent, GroupMoveIntent, AttackIntent))
+            for unit in intent_units(order)
         }
         opened = {
             order.unit
@@ -1030,12 +1052,16 @@ class CommanderDecider:
         """Units this decision already ordered, plus units the gun assault is holding."""
         if movement_only:
             taken = {
-                order.unit
+                unit
                 for order in accepted
-                if isinstance(order, (MoveIntent, HaltIntent, AttackIntent, ReleaseIntent))
+                if isinstance(
+                    order,
+                    (MoveIntent, GroupMoveIntent, HaltIntent, AttackIntent, ReleaseIntent),
+                )
+                for unit in intent_units(order)
             }
         else:
-            taken = {order.unit for order in accepted}
+            taken = {unit for order in accepted for unit in intent_units(order)}
         taken.update(self._assault_holding)
         taken.update(self._join_holding)
         return taken
@@ -1482,7 +1508,7 @@ class CommanderDecider:
             if isinstance(order, ReleaseIntent):
                 self._controlled.discard(order.unit)
             else:
-                self._controlled.add(order.unit)
+                self._controlled.update(intent_units(order))
 
     def _seconds_since(self, request_id: int | None) -> float | None:
         if request_id is None:

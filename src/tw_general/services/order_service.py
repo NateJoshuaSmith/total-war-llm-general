@@ -5,6 +5,7 @@ from tw_general.models.decision import (
     AbilityIntent,
     AttackIntent,
     CameraIntent,
+    GroupMoveIntent,
     HaltIntent,
     MoveIntent,
     OrderIntent,
@@ -16,6 +17,7 @@ from tw_general.models.order import (
     AbilityOrder,
     AttackOrder,
     CameraOrder,
+    GroupMoveOrder,
     HaltOrder,
     MoveOrder,
     Order,
@@ -52,6 +54,16 @@ def _order_for(intent: OrderIntent, seq: int) -> Order:
             run=intent.run,
             angle=intent.angle,
             width=intent.width,
+        )
+    if isinstance(intent, GroupMoveIntent):
+        return GroupMoveOrder(
+            seq=seq,
+            units=tuple(intent.units),
+            x=intent.x,
+            z=intent.z,
+            angle=intent.angle,
+            width=intent.width,
+            run=intent.run,
         )
     raise TypeError(f"no writer for order {intent!r}")
 

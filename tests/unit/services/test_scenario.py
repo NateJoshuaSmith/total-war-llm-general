@@ -17,6 +17,8 @@ from tw_general.models.scenario import (
     CloserCheck,
     CountCheck,
     FacingCheck,
+    LineOrderCheck,
+    LineSlotsCheck,
     MovedCheck,
     OrdersStep,
     OrderStep,
@@ -28,7 +30,12 @@ from tw_general.models.scenario import (
     parse_unit_id,
 )
 from tw_general.repositories.run_files import ScenarioRepository
-from tw_general.services.scenario_checks import evaluate, evaluate_pace
+from tw_general.services.scenario_checks import (
+    evaluate,
+    evaluate_line_order,
+    evaluate_line_slots,
+    evaluate_pace,
+)
 from tw_general.services.scenario_decider import ScenarioDecider
 
 SCENARIOS = Path(__file__).resolve().parents[3] / "eval" / "scenarios"
@@ -660,3 +667,37 @@ def test_progress_round_trips_through_json() -> None:
     progress = ScenarioProgress(name="t", status="passed", total=2)
     assert ScenarioProgress.model_validate_json(progress.model_dump_json()) == progress
     assert json.loads(progress.model_dump_json())["status"] == "passed"
+
+
+def _line_state(positions: dict[int, tuple[float, float]]) -> BattleState:
+    return BattleState(
+        tick=1,
+        units=[
+            Unit(alliance=2, army=1, index=index, x=x, z=z, men=160)
+            for index, (x, z) in positions.items()
+        ],
+    )
+
+
+def test_line_slots_and_order_follow_the_mark_before_the_move() -> None:
+    before = _line_state({3: (-40.0, -360.0), 5: (40.0, -360.0)})
+    now = _line_state({3: (-40.0, -210.0), 5: (40.0, -210.0)})
+    slots = LineSlotsCheck(
+        check="line_slots",
+        units=["a2.1.3", "a2.1.5"],
+        x=0,
+        z=-210,
+        angle=0,
+        width=80,
+        since="start",
+    )
+    order = LineOrderCheck(
+        check="line_order",
+        units=["a2.1.3", "a2.1.5"],
+        angle=0,
+        since="start",
+    )
+    assert evaluate_line_slots(slots, now, before)[0] is True
+    assert evaluate_line_order(order, now, before)[0] is True
+    crossed = _line_state({3: (40.0, -210.0), 5: (-40.0, -210.0)})
+    assert evaluate_line_order(order, crossed, before)[0] is False

@@ -175,6 +175,53 @@ class ReflexCheck(_Step):
         return value
 
 
+class _GroupCheck(_Step):
+    """Checks that look at several of our units as one line."""
+
+    units: list[str] = Field(min_length=2, max_length=8)
+    since: str = "start"
+    within_s: float = Field(default=0.0, ge=0, description="keep trying this long")
+
+    @field_validator("units")
+    @classmethod
+    def _unit_ids(cls, value: list[str]) -> list[str]:
+        for unit_id in value:
+            parse_unit_id(unit_id)
+        if len(set(value)) != len(value):
+            raise ValueError("units must be unique")
+        return value
+
+
+class LineSlotsCheck(_GroupCheck):
+    """Each unit is within max_m of its slot on the line at x, z, angle and width."""
+
+    check: Literal["line_slots"]
+    x: float = Field(allow_inf_nan=False)
+    z: float = Field(allow_inf_nan=False)
+    angle: float = Field(allow_inf_nan=False)
+    width: float = Field(gt=0, allow_inf_nan=False)
+    max_m: float = Field(default=25.0, gt=0)
+
+
+class LineOrderCheck(_GroupCheck):
+    """Left-to-right order across the line matches the order at `since`."""
+
+    check: Literal["line_order"]
+    angle: float = Field(allow_inf_nan=False)
+
+
+class ArrivedTogetherCheck(_GroupCheck):
+    """Each unit reached its slot, and the first and last arrival are within spread_s."""
+
+    check: Literal["arrived_together"]
+    x: float = Field(allow_inf_nan=False)
+    z: float = Field(allow_inf_nan=False)
+    angle: float = Field(allow_inf_nan=False)
+    width: float = Field(gt=0, allow_inf_nan=False)
+    max_m: float = Field(default=25.0, gt=0)
+    spread_s: float = Field(default=15.0, gt=0)
+
+
 class PaceCheck(BaseModel):
     """Metres per real second for one unit between two marks.
 
@@ -253,7 +300,10 @@ Step = Annotated[
     | Annotated[CountCheck, Tag("count")]
     | Annotated[FacingCheck, Tag("facing")]
     | Annotated[PaceCheck, Tag("pace")]
-    | Annotated[ReflexCheck, Tag("reflex")],
+    | Annotated[ReflexCheck, Tag("reflex")]
+    | Annotated[LineSlotsCheck, Tag("line_slots")]
+    | Annotated[LineOrderCheck, Tag("line_order")]
+    | Annotated[ArrivedTogetherCheck, Tag("arrived_together")],
     Discriminator(_step_kind),
 ]
 

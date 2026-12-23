@@ -2,10 +2,13 @@ import math
 
 from tw_general.models.battle_state import BattleState, ReflexKind, Unit
 from tw_general.models.scenario import (
+    ArrivedTogetherCheck,
     Check,
     CloserCheck,
     CountCheck,
     FacingCheck,
+    LineOrderCheck,
+    LineSlotsCheck,
     MovedCheck,
     PaceCheck,
     ReflexCheck,
@@ -66,6 +69,91 @@ def evaluate(check: Check, now: BattleState, before: BattleState) -> tuple[bool,
         return False, f"{check.unit} has no {field} value"
     ok = value_now < value_then if check.expect == "dropped" else value_now == value_then
     return ok, f"{check.unit} {field} {value_then} -> {value_now}"
+
+
+def line_right(angle: float) -> tuple[float, float]:
+    """Unit vector to the right of `angle`. 0 faces +z, clockwise, as bearing."""
+    radians = math.radians(angle)
+    return math.cos(radians), -math.sin(radians)
+
+
+def units_left_to_right(state: BattleState, unit_ids: list[str], angle: float) -> list[str] | str:
+    """Unit ids sorted left to right across a line facing `angle`, or a reason."""
+    right_x, right_z = line_right(angle)
+    ranked: list[tuple[float, int, str]] = []
+    for unit_id in unit_ids:
+        unit = find_unit(state, unit_id)
+        if unit is None:
+            return f"{unit_id} not in the state file"
+        ranked.append((unit.x * right_x + unit.z * right_z, unit.index, unit_id))
+    ranked.sort()
+    return [unit_id for _proj, _index, unit_id in ranked]
+
+
+def expected_slots(
+    ordered_ids: list[str], x: float, z: float, angle: float, width: float
+) -> list[tuple[str, float, float]]:
+    """Slots along the line. The ends sit at ±width/2."""
+    count = len(ordered_ids)
+    spacing = 0.0 if count < 2 else width / (count - 1)
+    right_x, right_z = line_right(angle)
+    slots: list[tuple[str, float, float]] = []
+    for index, unit_id in enumerate(ordered_ids):
+        offset = (index - (count - 1) / 2) * spacing
+        slots.append((unit_id, x + offset * right_x, z + offset * right_z))
+    return slots
+
+
+def evaluate_line_slots(
+    check: LineSlotsCheck, now: BattleState, before: BattleState
+) -> tuple[bool, str]:
+    ordered = units_left_to_right(before, check.units, check.angle)
+    if isinstance(ordered, str):
+        return False, ordered
+    misses: list[str] = []
+    for unit_id, slot_x, slot_z in expected_slots(
+        ordered, check.x, check.z, check.angle, check.width
+    ):
+        unit = find_unit(now, unit_id)
+        if unit is None:
+            return False, f"{unit_id} not in the state file"
+        gap = math.hypot(unit.x - slot_x, unit.z - slot_z)
+        if gap > check.max_m:
+            misses.append(f"{unit_id} is {gap:.1f} m from ({slot_x:.1f}, {slot_z:.1f})")
+    if misses:
+        return False, "; ".join(misses)
+    return True, f"each unit within {check.max_m:g} m of its slot"
+
+
+def evaluate_line_order(
+    check: LineOrderCheck, now: BattleState, before: BattleState
+) -> tuple[bool, str]:
+    before_order = units_left_to_right(before, check.units, check.angle)
+    now_order = units_left_to_right(now, check.units, check.angle)
+    if isinstance(before_order, str):
+        return False, before_order
+    if isinstance(now_order, str):
+        return False, now_order
+    if now_order != before_order:
+        return False, f"order {now_order} (was {before_order})"
+    return True, f"left-to-right order {now_order}"
+
+
+def slot_gaps(
+    check: LineSlotsCheck | ArrivedTogetherCheck, now: BattleState, before: BattleState
+) -> dict[str, float] | str:
+    ordered = units_left_to_right(before, check.units, check.angle)
+    if isinstance(ordered, str):
+        return ordered
+    gaps: dict[str, float] = {}
+    for unit_id, slot_x, slot_z in expected_slots(
+        ordered, check.x, check.z, check.angle, check.width
+    ):
+        unit = find_unit(now, unit_id)
+        if unit is None:
+            return f"{unit_id} not in the state file"
+        gaps[unit_id] = math.hypot(unit.x - slot_x, unit.z - slot_z)
+    return gaps
 
 
 def evaluate_reflex(check: ReflexCheck, state: BattleState) -> tuple[bool, str]:

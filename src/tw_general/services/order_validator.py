@@ -9,11 +9,13 @@ from tw_general.models.decision import (
     AbilityIntent,
     AttackIntent,
     CameraIntent,
+    GroupMoveIntent,
     HaltIntent,
     LineIntent,
     MoveIntent,
     OrderIntent,
     ReleaseIntent,
+    intent_units,
 )
 from tw_general.models.wing import WING_NAME_ERROR, is_owner_name, is_wing_name
 from tw_general.services.unit_abilities import AbilityBook
@@ -52,7 +54,7 @@ ReasonKind = Literal[
 ]
 
 # One of these per unit per batch. Toggles, abilities and camera are not movement.
-_MOVEMENT = (MoveIntent, HaltIntent, AttackIntent, ReleaseIntent)
+_MOVEMENT = (MoveIntent, GroupMoveIntent, HaltIntent, AttackIntent, ReleaseIntent)
 
 
 @dataclass(frozen=True)
@@ -117,18 +119,20 @@ class OrderValidator:
                 rejected.append(RejectedOrder(intent, f"more than {MAX_ORDERS} orders", "too_many"))
                 continue
             problem = self._problem(intent, ours, enemies, owner, owners, square)
-            if problem is None and _is_movement(intent) and intent.unit in moved:
-                problem = RejectedOrder(
-                    intent,
-                    f"unit {intent.unit}: already has a movement order",
-                    "second_movement",
-                )
+            if problem is None and _is_movement(intent):
+                clash = next((unit for unit in intent_units(intent) if unit in moved), None)
+                if clash is not None:
+                    problem = RejectedOrder(
+                        intent,
+                        f"unit {clash}: already has a movement order",
+                        "second_movement",
+                    )
             if problem is not None:
                 rejected.append(problem)
                 continue
             accepted.append(intent)
             if _is_movement(intent):
-                moved.add(intent.unit)
+                moved.update(intent_units(intent))
 
         return OrderValidation(tuple(accepted), tuple(rejected))
 
@@ -176,6 +180,8 @@ class OrderValidator:
     ) -> RejectedOrder | None:
         if isinstance(intent, LineIntent):
             return RejectedOrder(intent, "line is expanded into moves", "line")
+        if isinstance(intent, GroupMoveIntent):
+            return self._group_move_problem(intent, ours, enemies, owner, owners, squared)
         unit = ours.get(intent.unit)
         if unit is None:
             reason = f"unit {intent.unit}: no such unit (we have {len(ours)})"
@@ -213,6 +219,72 @@ class OrderValidator:
             if gun is not None:
                 return gun
             return _general_exposed_problem(intent, unit, ours, enemies)
+        return None
+
+    def _group_move_problem(
+        self,
+        intent: GroupMoveIntent,
+        ours: dict[int, Unit],
+        enemies: dict[int, Unit],
+        owner: str | None,
+        owners: Mapping[int, str] | None,
+        squared: Collection[int] | None,
+    ) -> RejectedOrder | None:
+        if len(intent.units) != len(set(intent.units)):
+            return RejectedOrder(intent, "units must be unique", "no_such_unit")
+        for unit_id in intent.units:
+            unit = ours.get(unit_id)
+            if unit is None:
+                reason = f"unit {unit_id}: no such unit (we have {len(ours)})"
+                return RejectedOrder(intent, reason, "no_such_unit")
+            if unit.gone:
+                return RejectedOrder(intent, f"unit {unit_id}: gone", "gone")
+            if owner not in (None, "general"):
+                actual = (owners or {}).get(unit_id, "general")
+                if actual != owner:
+                    return RejectedOrder(intent, _owned_by(unit_id, actual), "not_owner")
+            if unit.men <= 0:
+                return RejectedOrder(intent, f"unit {unit_id}: dead", "dead")
+            if unit.shattered:
+                return RejectedOrder(intent, f"unit {unit_id}: shattered", "shattered")
+            if unit.routing:
+                return RejectedOrder(intent, self._routing_reason(unit_id), "routing")
+            square = _in_square_problem(
+                MoveIntent(unit=unit_id, x=intent.x, z=intent.z),
+                unit,
+                enemies,
+                squared,
+            )
+            if square is not None:
+                return square
+            gun = _gun_forward_problem(
+                MoveIntent(unit=unit_id, x=intent.x, z=intent.z),
+                unit,
+                ours,
+                enemies,
+            )
+            if gun is not None:
+                return gun
+            exposed = _general_exposed_problem(
+                MoveIntent(unit=unit_id, x=intent.x, z=intent.z),
+                unit,
+                ours,
+                enemies,
+            )
+            if exposed is not None:
+                return exposed
+        return self._group_target_problem(intent)
+
+    def _group_target_problem(self, intent: GroupMoveIntent) -> RejectedOrder | None:
+        limit = self._max_coord
+        x_out = abs(intent.x) > limit
+        z_out = abs(intent.z) > limit
+        if x_out or z_out:
+            fake = MoveIntent(unit=intent.units[0], x=intent.x, z=intent.z)
+            return RejectedOrder(intent, _off_map_reason(fake, limit, x_out, z_out), "off_map")
+        if not MIN_WIDTH_M <= intent.width <= MAX_WIDTH_M:
+            reason = f"width {_num(intent.width)} is outside 10 to 400 m"
+            return RejectedOrder(intent, reason, "bad_width")
         return None
 
     def _move_problem(self, intent: MoveIntent) -> RejectedOrder | None:

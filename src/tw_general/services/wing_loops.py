@@ -8,10 +8,12 @@ from tw_general.models.decision import (
     AttackIntent,
     CameraIntent,
     Decision,
+    GroupMoveIntent,
     HaltIntent,
     MoveIntent,
     OrderIntent,
     ReleaseIntent,
+    intent_units,
 )
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.line_order import LineFront
@@ -21,7 +23,7 @@ from tw_general.services.unit_abilities import AbilityBook
 from tw_general.services.wing_roster import HandoverNotes, WingRosterService
 
 # Same set the validator treats as movement: one of these per unit in the merged file.
-_MOVEMENT = (MoveIntent, HaltIntent, AttackIntent, ReleaseIntent)
+_MOVEMENT = (MoveIntent, GroupMoveIntent, HaltIntent, AttackIntent, ReleaseIntent)
 
 
 class WingLoops:
@@ -146,21 +148,22 @@ def _merge(
     overflow = list(general.orders[MAX_ORDERS:])
     if overflow:
         general_loop.note_dropped(overflow)
-    claimed = {order.unit for order in kept if _claims(order)}
-    moved = {order.unit for order in kept if _is_movement(order)}
+    claimed = {unit for order in kept if _claims(order) for unit in intent_units(order)}
+    moved = {unit for order in kept if _is_movement(order) for unit in intent_units(order)}
     extra: list[OrderIntent] = []
     for decider, decision in wings:
         dropped: list[OrderIntent] = []
         for order in decision.orders:
-            if _claims(order) and order.unit in claimed:
+            units = intent_units(order)
+            if _claims(order) and any(unit in claimed for unit in units):
                 continue
-            if _is_movement(order) and order.unit in moved:
+            if _is_movement(order) and any(unit in moved for unit in units):
                 continue
             if len(kept) + len(extra) >= MAX_ORDERS:
                 dropped.append(order)
                 continue
             if _is_movement(order):
-                moved.add(order.unit)
+                moved.update(units)
             extra.append(order)
         if dropped:
             decider.note_dropped(dropped)

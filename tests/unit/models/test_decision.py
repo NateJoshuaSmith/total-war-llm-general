@@ -3,7 +3,13 @@ import math
 import pytest
 from pydantic import ValidationError
 
-from tw_general.models.decision import AbilityIntent, Decision, LineIntent, MoveIntent
+from tw_general.models.decision import (
+    AbilityIntent,
+    Decision,
+    GroupMoveIntent,
+    LineIntent,
+    MoveIntent,
+)
 
 
 def test_move_intent_with_angle_and_width() -> None:
@@ -37,6 +43,33 @@ def test_move_intent_rejects_non_finite_facing(bad: float) -> None:
         MoveIntent(unit=1, x=0.0, z=0.0, angle=bad, width=80.0)
     with pytest.raises(ValidationError):
         MoveIntent(unit=1, x=0.0, z=0.0, angle=0.0, width=bad)
+
+
+def test_group_move_intent_round_trip() -> None:
+    decision = Decision.model_validate(
+        {
+            "orders": [
+                {
+                    "action": "group_move",
+                    "units": [3, 5, 6, 7],
+                    "x": 0,
+                    "z": -210,
+                    "angle": 0,
+                    "width": 280,
+                    "run": False,
+                }
+            ]
+        }
+    )
+    assert decision.orders == [
+        GroupMoveIntent(units=[3, 5, 6, 7], x=0, z=-210, angle=0, width=280, run=False)
+    ]
+
+
+@pytest.mark.parametrize("units", [[3], [3, 4, 5, 6, 7, 8, 9, 10, 11], [3, 3]])
+def test_group_move_intent_rejects_bad_unit_lists(units: list[int]) -> None:
+    with pytest.raises(ValidationError):
+        GroupMoveIntent(units=units, x=0, z=0, angle=0, width=80)
 
 
 def test_line_intent_defaults() -> None:

@@ -8,6 +8,7 @@ from tw_general.models.order import (
     AbilityOrder,
     AttackOrder,
     CameraOrder,
+    GroupMoveOrder,
     HaltOrder,
     MoveOrder,
     ReleaseOrder,
@@ -93,6 +94,25 @@ def test_rejects_non_finite_coordinates(field: str, bad: float) -> None:
     values[field] = bad
     with pytest.raises(ValidationError):
         MoveOrder(**values)
+
+
+def test_group_move_order() -> None:
+    order = GroupMoveOrder(
+        seq=1, units=(3, 5, 6, 7), x=0.0, z=-210.0, angle=0.0, width=280.0, run=False
+    )
+    assert order.units == (3, 5, 6, 7)
+    assert order.run is False
+
+
+@pytest.mark.parametrize("units", [(3,), (3, 4, 5, 6, 7, 8, 9, 10, 11)])
+def test_group_move_rejects_one_or_nine_units(units: tuple[int, ...]) -> None:
+    with pytest.raises(ValidationError):
+        GroupMoveOrder(seq=1, units=units, x=0.0, z=0.0, angle=0.0, width=80.0, run=False)
+
+
+def test_group_move_rejects_duplicate_units() -> None:
+    with pytest.raises(ValidationError):
+        GroupMoveOrder(seq=1, units=(3, 5, 3), x=0.0, z=0.0, angle=0.0, width=80.0, run=False)
 
 
 def test_release_order() -> None:
