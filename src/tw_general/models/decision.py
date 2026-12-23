@@ -12,7 +12,7 @@ from pydantic import (
 
 from tw_general.models.order import AbilityName
 
-LINE_SPACING_DEFAULT = 70.0
+LINE_SPACING_DEFAULT = 82.0
 LINE_SPACING_MIN = 50.0
 LINE_SPACING_MAX = 140.0
 

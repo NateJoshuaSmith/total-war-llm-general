@@ -75,7 +75,7 @@ def test_group_move_intent_rejects_bad_unit_lists(units: list[int]) -> None:
 def test_line_intent_defaults() -> None:
     intent = LineIntent(z=200)
     assert intent.x_center == 0
-    assert intent.spacing == 70
+    assert intent.spacing == 82
     decision = Decision.model_validate({"orders": [{"action": "line", "z": 200}]})
     assert decision.orders == [LineIntent(z=200)]
 

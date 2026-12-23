@@ -10,6 +10,7 @@ from tw_general.services.line_order import (
     ahead_sign,
     enemy_centroid,
     facing_enemy,
+    skirmish_gap_x,
     skirmishers,
 )
 from tw_general.services.report import distance
@@ -31,12 +32,15 @@ def withdraw_orders(
     *,
     owned: Collection[int] | None = None,
 ) -> list[MoveIntent]:
-    """Run each threatened skirmisher to 15 m behind the last line.
+    """Run each threatened skirmisher to 15 m behind a gap in the last line.
 
     A skirmisher is light infantry kept out of the row. Living enemy infantry
-    within 120 m, or cavalry within 250 m, triggers the fall-back. A unit the
-    model already moved this decision is left alone. After falling back the
-    unit stays behind the line until the next line order.
+    within 120 m, or cavalry within 250 m, triggers the fall-back. The point
+    sits at the gap between the two row slots nearest the skirmisher. With one
+    row unit, it sits beside that unit, half a spacing away. A unit the model
+    already moved this decision is left alone. After falling back the unit
+    stays behind the line until the next line order. If a withdrawn unit is
+    walked back, that walk uses the same gap point.
     """
     if front.z is None:
         return []
@@ -61,11 +65,12 @@ def withdraw_orders(
             continue
         if allowed is not None and unit.index not in allowed:
             continue
+        dest_x = withdraw_gap_x(front, unit.x)
         if unit.index in front.withdrawn and _behind(unit, front.z, sign):
             continue
         if not threatened(unit, foes):
             continue
-        if distance(unit.x, unit.z, unit.x, dest_z) <= WITHDRAW_SLOT_M and _behind(
+        if distance(unit.x, unit.z, dest_x, dest_z) <= WITHDRAW_SLOT_M and _behind(
             unit, front.z, sign
         ):
             front.withdrawn.add(unit.index)
@@ -73,14 +78,19 @@ def withdraw_orders(
         orders.append(
             MoveIntent(
                 unit=unit.index,
-                x=unit.x,
+                x=dest_x,
                 z=dest_z,
                 run=True,
-                angle=facing_enemy(unit.x, dest_z, enemy),
+                angle=facing_enemy(dest_x, dest_z, enemy),
                 width=SKIRMISH_WIDTH_M,
             )
         )
     return orders
+
+
+def withdraw_gap_x(front: LineFront, skirmisher_x: float) -> float:
+    """X of the withdraw point: a gap midpoint, or beside a lone row unit."""
+    return skirmish_gap_x(front.slot_xs(), front.spacing, skirmisher_x)
 
 
 def threatened(unit: Unit, foes: list[Unit]) -> bool:

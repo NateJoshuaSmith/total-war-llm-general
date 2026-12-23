@@ -2,10 +2,12 @@ import json
 import math
 from pathlib import Path
 
+import pytest
+
 from tw_general.models.battle_state import BattleState, Unit, UnitType
 from tw_general.models.decision import LineIntent, MoveIntent
 from tw_general.services.commander_decider import CommanderDecider
-from tw_general.services.line_order import LineFront, facing_enemy
+from tw_general.services.line_order import LineFront, line_facing
 from tw_general.services.line_regroup import regroup_orders
 from tw_general.services.state_parser import parse_state
 from tw_general.services.unit_abilities import AbilityBook
@@ -102,6 +104,7 @@ def test_a_unit_far_from_its_slot_walks_there_even_when_facing_is_off() -> None:
     assert moved[0].x == slot[0]
     assert moved[0].z == slot[1]
     assert math.hypot(moved[0].x - 200.0, moved[0].z - 0.0) > 30.0
+    assert moved[0].angle == line_facing(0.0, 0.0, (0.0, 380.0))
 
 
 def test_a_unit_near_its_slot_and_facing_off_turns_in_place() -> None:
@@ -117,7 +120,7 @@ def test_a_unit_near_its_slot_and_facing_off_turns_in_place() -> None:
     assert moved[0].z == 0.0
     assert moved[0].run is False
     enemy = (0.0, 380.0)
-    assert moved[0].angle == facing_enemy(10.0, 0.0, enemy)
+    assert moved[0].angle == line_facing(0.0, 0.0, enemy)
 
 
 def test_a_unit_facing_away_gets_a_facing_only_order() -> None:
@@ -135,8 +138,48 @@ def test_a_unit_facing_away_gets_a_facing_only_order() -> None:
     assert order.x == unit.x
     assert order.z == unit.z
     assert order.run is False
-    assert order.width == 70
+    assert order.width == 58
     assert order.angle == 0.0
+
+
+def test_regroup_slot_walks_share_the_line_facing() -> None:
+    state, book = _healthy()
+    front = _front(state, book)
+    shifted = []
+    for unit in state.units:
+        if unit.alliance == 1:
+            shifted.append(unit.model_copy(update={"x": 80.0}))
+        elif unit.alliance == 2 and unit.index in {3, 5, 6}:
+            shifted.append(unit.model_copy(update={"x": unit.x + 40.0, "bearing": 90.0}))
+        else:
+            shifted.append(unit)
+    orders = regroup_orders(_state(*shifted), 2, abilities=book, front=front)
+    walked = [order for order in orders if order.unit in {3, 5, 6}]
+    assert len(walked) >= 2
+    shared = line_facing(0.0, 0.0, (80.0, 380.0))
+    assert {order.angle for order in walked} == {shared}
+
+
+def test_turn_in_place_uses_the_shared_line_facing() -> None:
+    state, book = _healthy()
+    front = _front(state, book)
+    shifted = []
+    for unit in state.units:
+        if unit.alliance == 1:
+            shifted.append(unit.model_copy(update={"x": 80.0}))
+        elif unit.index == 3:
+            shifted.append(unit.model_copy(update={"x": -60.0, "z": 0.0, "bearing": 90.0}))
+        else:
+            shifted.append(unit)
+    orders = regroup_orders(_state(*shifted), 2, abilities=book, front=front)
+    moved = [order for order in orders if order.unit == 3]
+    assert len(moved) == 1
+    assert moved[0].x == -60.0
+    assert moved[0].z == 0.0
+    shared = line_facing(0.0, 0.0, (80.0, 380.0))
+    own = math.degrees(math.atan2(80.0 - (-60.0), 380.0 - 0.0))
+    assert moved[0].angle == pytest.approx(shared)
+    assert moved[0].angle != pytest.approx(own)
 
 
 def test_a_drifted_unit_gets_a_slot_move() -> None:

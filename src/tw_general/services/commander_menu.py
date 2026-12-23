@@ -74,7 +74,7 @@ def menu_text(*, for_general: bool = True) -> str:
         if action == "line":
             lines.append(
                 "  note: places living infantry in a row; cavalry and guns stay out; "
-                "units that can form square take the ends"
+                "units keep their left-to-right order"
             )
         if action == "group_move":
             lines.append("  note: 2 to 8 of our units, moved as one group")

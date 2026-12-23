@@ -7,8 +7,8 @@ from tw_general.models.decision import MoveIntent
 from tw_general.services.line_order import (
     LineFront,
     enemy_centroid,
-    facing_enemy,
     is_light_infantry,
+    line_facing,
     line_width,
 )
 from tw_general.services.report import distance
@@ -64,6 +64,9 @@ def regroup_orders(
     foes = _living_enemies(state, our_alliance)
     enemy_inf = [unit for unit in foes if unit.type is UnitType.inf]
     width = line_width(front.spacing)
+    if front.z is None:
+        return []
+    angle = line_facing(front.x_center, front.z, enemy)
     orders: list[MoveIntent] = []
     for unit in sorted(line, key=lambda item: item.index):
         if not _eligible(unit, square, busy, allowed, cooling, hurt, foes, now_s):
@@ -71,7 +74,7 @@ def regroup_orders(
         slot = front.slot_of(unit.index)
         if slot is None:
             continue
-        move = _fix(unit, slot, enemy, enemy_inf, width)
+        move = _fix(unit, slot, enemy, enemy_inf, width, angle)
         if move is not None:
             orders.append(move)
     return orders
@@ -103,20 +106,20 @@ def _fix(
     enemy: tuple[float, float] | None,
     enemy_inf: list[Unit],
     width: float,
+    angle: float,
 ) -> MoveIntent | None:
     slot_x, slot_z = slot
     if distance(unit.x, unit.z, slot_x, slot_z) <= REGROUP_SLOT_M:
-        wanted = facing_enemy(unit.x, unit.z, enemy)
-        if unit.bearing is None or _off_by(unit.bearing, wanted) <= REGROUP_FACE_DEG:
+        if unit.bearing is None or _off_by(unit.bearing, angle) <= REGROUP_FACE_DEG:
             return None
         if _too_close(unit.x, unit.z, enemy_inf):
             return None
-        return _walk(unit.index, unit.x, unit.z, wanted, width)
+        return _walk(unit.index, unit.x, unit.z, angle, width)
     if _too_close(slot_x, slot_z, enemy_inf):
         return None
     if _backs_up(unit, slot_x, slot_z, enemy):
         return None
-    return _walk(unit.index, slot_x, slot_z, facing_enemy(slot_x, slot_z, enemy), width)
+    return _walk(unit.index, slot_x, slot_z, angle, width)
 
 
 def _walk(unit: int, x: float, z: float, angle: float, width: float) -> MoveIntent:

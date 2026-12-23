@@ -15,11 +15,13 @@ from tw_general.services.commander_tool import EXIT_BAD_DECISION, EXIT_OK, Comma
 from tw_general.services.line_order import (
     LineFront,
     light_mode_orders,
+    line_facing,
     line_moves,
+    line_width,
     skirmish_on_orders,
     slot_units,
 )
-from tw_general.services.skirmish_withdraw import withdraw_orders
+from tw_general.services.skirmish_withdraw import withdraw_gap_x, withdraw_orders
 from tw_general.services.unit_abilities import AbilityBook
 
 
@@ -87,29 +89,59 @@ def test_five_units_take_even_slots_on_the_row() -> None:
     state, book = _five()
     moves = line_moves(state, 2, LineIntent(z=200), book)
     row = [move for move in moves if move.unit != 4]
-    assert [move.unit for move in row] == [3, 7, 5]
-    assert [move.x for move in row] == [-70.0, 0.0, 70.0]
+    assert [move.unit for move in row] == [3, 6, 7]
+    assert [move.x for move in row] == [-82.0, 0.0, 82.0]
     assert all(move.z == 200 for move in row)
     assert all(move.run is False for move in moves)
     assert all(move.width == 70 for move in row)
-    for move in row:
-        wanted = math.degrees(math.atan2(0 - move.x, 400 - move.z))
-        if wanted < 0:
-            wanted += 360
-        assert move.angle == pytest.approx(wanted)
+    shared = line_facing(0.0, 200.0, (0.0, 400.0))
+    assert all(move.angle == pytest.approx(shared) for move in row)
 
 
-def test_units_without_square_stand_in_the_middle() -> None:
-    state, book = _five()
-    ordered = slot_units(
-        [unit for unit in state.units if unit.alliance == 2 and unit.index != 4],
-        lambda unit: book.allows(unit.index, "square_formation"),
-    )
-    middle = {unit.index for unit in ordered[1:-1]}
-    assert 7 in middle
-    assert 4 not in {unit.index for unit in ordered}
-    assert ordered[0].index == 3
-    assert ordered[-1].index == 5
+def test_three_slots_164_m_wide_share_one_facing() -> None:
+    ours = [
+        _unit(2, 3, -82, 0, men=120),
+        _unit(2, 5, 0, 0, men=100),
+        _unit(2, 6, 82, 0, men=90),
+    ]
+    enemy = (40.0, 400.0)
+    state = _state(*ours, _unit(1, 1, enemy[0], enemy[1]))
+    book = _book({3: _LINE, 5: _LINE, 6: _LINE}, _TABLE)
+    moves = [move for move in line_moves(state, 2, LineIntent(z=200), book) if move.z == 200]
+    assert [move.x for move in moves] == [-82.0, 0.0, 82.0]
+    assert moves[-1].x - moves[0].x == 164.0
+    shared = line_facing(0.0, 200.0, enemy)
+    assert {move.angle for move in moves} == {shared}
+    left_own = math.degrees(math.atan2(enemy[0] - (-82.0), enemy[1] - 200.0))
+    if left_own < 0:
+        left_own += 360
+    assert moves[0].angle != pytest.approx(left_own)
+
+
+def test_row_facing_is_straight_ahead_when_no_enemy_is_known() -> None:
+    ours = [
+        _unit(2, 3, -82, 360, men=120),
+        _unit(2, 5, 0, 360, men=100),
+        _unit(2, 6, 82, 360, men=90),
+    ]
+    book = _book({3: _LINE, 5: _LINE, 6: _LINE}, _TABLE)
+    north = [move for move in line_moves(_state(*ours), 2, LineIntent(z=200), book)]
+    south_units = [
+        _unit(2, 3, -82, -360, men=120),
+        _unit(2, 5, 0, -360, men=100),
+        _unit(2, 6, 82, -360, men=90),
+    ]
+    south = [move for move in line_moves(_state(*south_units), 2, LineIntent(z=-200), book)]
+    assert north
+    assert south
+    assert all(move.angle == 180.0 for move in north)
+    assert all(move.angle == 0.0 for move in south)
+
+
+def test_slots_follow_current_left_to_right_order() -> None:
+    state, _unused = _five()
+    ordered = slot_units([unit for unit in state.units if unit.alliance == 2 and unit.index != 4])
+    assert [unit.index for unit in ordered] == [3, 5, 6, 7]
 
 
 def test_ties_keep_the_lower_unit_index() -> None:
@@ -118,14 +150,109 @@ def test_ties_keep_the_lower_unit_index() -> None:
         _unit(2, 3, 0, 0, men=100),
         _unit(2, 4, 0, 0, men=80),
     ]
-    ordered = slot_units(units, lambda _unit: True)
+    ordered = slot_units(units)
     assert [unit.index for unit in ordered] == [3, 4, 5]
+
+
+def test_a_line_keeps_units_on_the_side_where_they_stand() -> None:
+    units = [
+        _unit(2, 1, -30, 0, men=120),
+        _unit(2, 2, -10, 0, men=80),
+        _unit(2, 3, 10, 0, men=90),
+        _unit(2, 4, 30, 0, men=110),
+    ]
+    ordered = slot_units(units)
+    assert [unit.index for unit in ordered] == [1, 2, 3, 4]
+
+
+def test_swapped_ends_take_the_side_where_they_stand() -> None:
+    units = [
+        _unit(2, 4, -30, 0, men=110),
+        _unit(2, 2, -10, 0, men=80),
+        _unit(2, 3, 10, 0, men=90),
+        _unit(2, 1, 30, 0, men=120),
+    ]
+    ordered = slot_units(units)
+    assert [unit.index for unit in ordered] == [4, 2, 3, 1]
+
+
+def test_a_militia_on_the_far_right_takes_the_right_end() -> None:
+    units = [
+        _unit(2, 3, -120, 0, men=100),
+        _unit(2, 5, 0, 0, men=90),
+        _unit(2, 6, 120, 0, men=110),
+        _unit(2, 7, 240, 0, men=80),
+    ]
+    ordered = slot_units(units)
+    assert [unit.index for unit in ordered] == [3, 5, 6, 7]
+
+
+def test_a_stronger_middle_unit_does_not_take_an_end() -> None:
+    units = [
+        _unit(2, 3, -120, 0, men=80),
+        _unit(2, 5, 0, 0, men=140),
+        _unit(2, 7, 240, 0, men=90),
+    ]
+    ordered = slot_units(units)
+    assert [unit.index for unit in ordered] == [3, 5, 7]
+
+
+def test_the_review_start_keeps_three_left_seven_right_and_six_in_the_middle() -> None:
+    ours = [
+        _unit(2, 3, -120, 0, men=100),
+        _unit(2, 4, -240, 10, men=80),
+        _unit(2, 5, 0, 0, men=110),
+        _unit(2, 6, 120, 0, men=90),
+        _unit(2, 7, 240, 0, men=80),
+    ]
+    book = _book({3: _LINE, 4: _LIGHT, 5: _LINE, 6: _LINE, 7: _MILITIA}, _TABLE)
+    state = _state(*ours, _unit(1, 1, 0, 400))
+    front = LineFront()
+    front.remember_line(state, 2, LineIntent(z=200), book)
+    assert front.reserve == 5
+    assert front.slots == [3, 6, 7]
+    moves = [move for move in line_moves(state, 2, LineIntent(z=200), book) if move.z == 200]
+    by_unit = {move.unit: move.x for move in moves}
+    assert by_unit[3] == -82.0
+    assert by_unit[6] == 0.0
+    assert by_unit[7] == 82.0
+    assert 5 not in by_unit
+    assert 4 not in by_unit
+
+
+def test_middle_units_keep_their_current_order_not_men() -> None:
+    units = [
+        _unit(2, 1, -30, 0, men=120),
+        _unit(2, 3, -10, 0, men=80),
+        _unit(2, 2, 10, 0, men=110),
+        _unit(2, 4, 30, 0, men=100),
+    ]
+    ordered = slot_units(units)
+    assert [unit.index for unit in ordered] == [1, 3, 2, 4]
+
+
+def test_the_line_template_uses_the_same_slot_rules() -> None:
+    ours = [
+        _unit(2, 1, -30, 0, men=120),
+        _unit(2, 2, -10, 0, men=80),
+        _unit(2, 3, 10, 0, men=90),
+        _unit(2, 4, 30, 0, men=110),
+        _unit(2, 5, 0, -20, men=200),
+    ]
+    book = _book(
+        {1: _LINE, 2: _MILITIA, 3: _MILITIA, 4: _LINE, 5: _MILITIA},
+        _TABLE,
+    )
+    front = LineFront()
+    front.remember_line(_state(*ours, _unit(1, 1, 0, 400)), 2, LineIntent(z=200), book)
+    assert front.reserve == 5
+    assert front.slots == [1, 2, 3, 4]
 
 
 def test_line_skips_a_squared_unit() -> None:
     state, book = _five()
     moves = line_moves(state, 2, LineIntent(z=200), book, squared={3})
-    assert [move.unit for move in moves] == [7, 5, 4]
+    assert [move.unit for move in moves] == [6, 7, 4]
 
 
 def test_line_skips_a_unit_already_in_its_slot() -> None:
@@ -133,13 +260,13 @@ def test_line_skips_a_unit_already_in_its_slot() -> None:
     placed = []
     for unit in state.units:
         if unit.alliance == 2 and unit.index == 3:
-            placed.append(unit.model_copy(update={"x": -70.0, "z": 200.0}))
+            placed.append(unit.model_copy(update={"x": -82.0, "z": 200.0}))
         else:
             placed.append(unit)
     moves = line_moves(_state(*placed), 2, LineIntent(z=200), book)
     assert 3 not in [move.unit for move in moves]
-    assert {4, 5, 7} <= {move.unit for move in moves}
-    assert 6 not in {move.unit for move in moves}
+    assert {4, 6, 7} <= {move.unit for move in moves}
+    assert 5 not in {move.unit for move in moves}
 
 
 def test_line_still_moves_a_unit_just_outside_its_slot() -> None:
@@ -147,7 +274,7 @@ def test_line_still_moves_a_unit_just_outside_its_slot() -> None:
     placed = []
     for unit in state.units:
         if unit.alliance == 2 and unit.index == 3:
-            placed.append(unit.model_copy(update={"x": -70.0, "z": 184.0}))
+            placed.append(unit.model_copy(update={"x": -82.0, "z": 184.0}))
         else:
             placed.append(unit)
     moves = line_moves(_state(*placed), 2, LineIntent(z=200), book)
@@ -182,12 +309,18 @@ def test_a_bad_spacing_is_rejected_with_a_plain_reason(spacing: float) -> None:
         LineIntent(z=200, spacing=spacing)
 
 
-@pytest.mark.parametrize("spacing", [50, 70, 140])
+@pytest.mark.parametrize("spacing", [50, 82, 140])
 def test_a_spacing_in_range_is_accepted(spacing: float) -> None:
     assert LineIntent(z=200, spacing=spacing).spacing == spacing
 
 
-def test_row_width_follows_spacing_and_never_goes_above_90() -> None:
+def test_line_width_leaves_a_gap_and_stays_between_30_and_90() -> None:
+    assert line_width(82) == 70
+    assert line_width(40) == 30
+    assert line_width(200) == 90
+
+
+def test_row_width_follows_spacing_minus_the_gap() -> None:
     state, book = _five()
     tight = [
         move for move in line_moves(state, 2, LineIntent(z=200, spacing=50), book) if move.z == 200
@@ -197,7 +330,7 @@ def test_row_width_follows_spacing_and_never_goes_above_90() -> None:
     ]
     assert tight
     assert wide
-    assert all(move.width == 50 for move in tight)
+    assert all(move.width == 38 for move in tight)
     assert all(move.width == 90 for move in wide)
 
 
@@ -241,7 +374,7 @@ def test_the_model_order_for_a_unit_overrides_its_line_slot(
     accepted = _result(tmp_path)["accepted"]
     assert isinstance(accepted, list)
     marked = [item for item in accepted if isinstance(item, dict) and item.get("mark") == "line"]
-    assert {item["unit"] for item in marked} == {3, 5, 7}
+    assert {item["unit"] for item in marked} == {3, 6, 7}
 
 
 def _square_battle(cavalry_x: float | None) -> BattleState:
@@ -331,7 +464,7 @@ def test_send_accepts_a_line_order(tmp_path: Path) -> None:
     assert code == EXIT_OK
     assert "sent: 1 orders" in text
     saved = json.loads((folder / "decision.json").read_text(encoding="utf-8"))
-    assert saved["orders"] == [{"action": "line", "z": 200, "x_center": 0.0, "spacing": 70.0}]
+    assert saved["orders"] == [{"action": "line", "z": 200, "x_center": 0.0, "spacing": 82.0}]
 
 
 def test_send_rejects_a_bad_spacing(tmp_path: Path) -> None:
@@ -353,28 +486,88 @@ def test_light_infantry_skirmish_ahead_of_the_line() -> None:
     state, book = _five()
     moves = line_moves(state, 2, LineIntent(z=200), book)
     light = next(move for move in moves if move.unit == 4)
-    assert light.x == 0.0
+    front = _formed_front(state, book)
+    assert light.x == withdraw_gap_x(front, -20.0)
+    assert light.x == -41.0
     assert light.z == 208.0
     assert light.run is False
     assert light.width == 80
-    assert light.angle == 0
+    angle = math.degrees(math.atan2(0 - (-41.0), 400 - 208.0))
+    assert light.angle == pytest.approx(angle)
     assert 4 not in {move.unit for move in moves if move.z == 200}
+    for slot_unit in front.slots:
+        slot = front.slot_of(slot_unit)
+        assert slot is not None
+        assert abs(light.x - slot[0]) >= 30.0
 
 
-def test_two_skirmishers_stand_eighty_metres_apart() -> None:
+def test_a_skirmish_spot_sits_in_a_gap_not_on_a_slot() -> None:
     ours = [
-        _unit(2, 3, -40, 0, men=120),
+        _unit(2, 3, -120, 0, men=120),
+        _unit(2, 4, -240, 10, men=80),
+        _unit(2, 5, 0, 0, men=100),
+        _unit(2, 6, 120, 5, men=90),
+        _unit(2, 7, 240, 0, men=70),
+    ]
+    state = _state(*ours, _unit(1, 1, 0, 400))
+    book = _book({3: _LINE, 4: _LIGHT, 5: _LINE, 6: _LINE, 7: _MILITIA}, _TABLE)
+    moves = line_moves(state, 2, LineIntent(z=200), book)
+    light = next(move for move in moves if move.unit == 4)
+    front = _formed_front(state, book)
+    assert [move.unit for move in moves if move.z == 200] == [3, 6, 7]
+    assert light.x == withdraw_gap_x(front, -240.0)
+    assert light.x == -41.0
+    assert light.x != 0.0
+    for slot_unit in front.slots:
+        slot = front.slot_of(slot_unit)
+        assert slot is not None
+        assert abs(light.x - slot[0]) >= 30.0
+
+
+def test_two_skirmishers_stand_in_the_gaps() -> None:
+    ours = [
+        _unit(2, 3, -80, 0, men=120),
         _unit(2, 4, -20, 10, men=80),
         _unit(2, 5, 0, 0, men=100),
+        _unit(2, 6, 80, 0, men=90),
         _unit(2, 8, 40, 0, men=70),
     ]
     state = _state(*ours, _unit(1, 1, 0, 400))
-    book = _book({3: _LINE, 4: _LIGHT, 5: _LINE, 8: _LIGHT}, _TABLE)
+    book = _book({3: _LINE, 4: _LIGHT, 5: _LINE, 6: _LINE, 8: _LIGHT}, _TABLE)
     moves = [move for move in line_moves(state, 2, LineIntent(z=200), book) if move.unit in {4, 8}]
     assert [move.unit for move in moves] == [4, 8]
-    assert [move.x for move in moves] == [-40.0, 40.0]
+    assert [move.x for move in moves] == [-41.0, 41.0]
     assert all(move.z == 208 for move in moves)
     assert all(move.width == 80 for move in moves)
+    left = math.degrees(math.atan2(0 - (-41.0), 400 - 208.0))
+    right = math.degrees(math.atan2(0 - 41.0, 400 - 208.0))
+    if right < 0:
+        right += 360
+    assert moves[0].angle == pytest.approx(left)
+    assert moves[1].angle == pytest.approx(right)
+    assert moves[0].angle != moves[1].angle
+    front = _formed_front(state, book)
+    for move in moves:
+        for slot_unit in front.slots:
+            slot = front.slot_of(slot_unit)
+            assert slot is not None
+            assert abs(move.x - slot[0]) >= 30.0
+
+
+def test_one_row_unit_puts_the_skirmisher_beside_it() -> None:
+    ours = [
+        _unit(2, 3, 0, 0, men=100),
+        _unit(2, 4, 10, 10, men=80),
+    ]
+    book = _book({3: _LINE, 4: _LIGHT}, _TABLE)
+    state = _state(*ours, _unit(1, 1, 0, 400))
+    light = next(move for move in line_moves(state, 2, LineIntent(z=200), book) if move.unit == 4)
+    front = _formed_front(state, book)
+    assert light.x == withdraw_gap_x(front, 10.0)
+    assert light.x == 41.0
+    slot = front.slot_of(3)
+    assert slot is not None
+    assert abs(light.x - slot[0]) >= 30.0
 
 
 def test_skirmishers_stand_ahead_when_the_enemy_is_south() -> None:
@@ -386,6 +579,7 @@ def test_skirmishers_stand_ahead_when_the_enemy_is_south() -> None:
     light = next(
         move for move in line_moves(flipped, 2, LineIntent(z=-200), book) if move.unit == 4
     )
+    assert light.x == -41.0
     assert light.z == -208.0
 
 
@@ -399,20 +593,20 @@ def test_no_light_infantry_keeps_the_old_row() -> None:
     state = _state(*ours, _unit(1, 1, 0, 400))
     book = _book({3: _LINE, 5: _LINE, 6: _LINE, 7: _MILITIA}, _TABLE)
     moves = line_moves(state, 2, LineIntent(z=200), book)
-    assert [move.unit for move in moves] == [3, 7, 5]
-    assert [move.x for move in moves] == [-70.0, 0.0, 70.0]
+    assert [move.unit for move in moves] == [3, 6, 7]
+    assert [move.x for move in moves] == [-82.0, 0.0, 82.0]
     assert all(move.z == 200 for move in moves)
     assert skirmish_on_orders(state, 2, book) == []
     assert light_mode_orders(state, 2, book) == []
 
 
-def test_militia_stays_in_the_middle_of_the_row() -> None:
+def test_militia_keeps_the_slot_on_the_side_where_it_stands() -> None:
     state, book = _five()
     moves = line_moves(state, 2, LineIntent(z=200), book)
     row = [move.unit for move in moves if move.z == 200]
-    assert row == [3, 7, 5]
+    assert row == [3, 6, 7]
     assert 4 not in row
-    assert 6 not in row
+    assert 5 not in row
 
 
 def test_the_first_decision_turns_skirmish_on_for_light_infantry(
@@ -527,22 +721,68 @@ def _ahead(state: BattleState) -> BattleState:
     return _state(*placed)
 
 
+def _formed_front(state: BattleState, book: AbilityBook) -> LineFront:
+    front = LineFront()
+    front.remember_line(state, 2, LineIntent(z=200), book)
+    return front
+
+
 def test_a_close_enemy_makes_the_skirmisher_withdraw() -> None:
     state, book = _five()
-    front = LineFront()
-    front.form(200, 0)
+    front = _formed_front(state, book)
     orders = withdraw_orders(_ahead(state), 2, front, moved=set(), abilities=book)
     assert len(orders) == 1
     assert orders[0].unit == 4
+    assert orders[0].x == -41.0
     assert orders[0].z == 185.0
     assert orders[0].run is True
     assert orders[0].width == 80
 
 
+def test_the_withdraw_point_sits_in_a_gap_away_from_every_row_slot() -> None:
+    state, book = _five()
+    front = _formed_front(state, book)
+    dest_x = withdraw_gap_x(front, 0.0)
+    slots = [front.slot_of(unit) for unit in front.slots]
+    assert dest_x in {-41.0, 41.0}
+    for slot in slots:
+        assert slot is not None
+        assert abs(dest_x - slot[0]) >= 30.0
+    orders = withdraw_orders(_ahead(state), 2, front, moved=set(), abilities=book)
+    assert orders[0].x == dest_x
+    for slot in slots:
+        assert slot is not None
+        assert abs(orders[0].x - slot[0]) >= 30.0
+
+
+def test_one_row_unit_withdraws_the_skirmisher_beside_it() -> None:
+    ours = [
+        _unit(2, 3, 0, 0, men=100),
+        _unit(2, 4, 10, 10, men=80),
+    ]
+    book = _book({3: _LINE, 4: _LIGHT}, _TABLE)
+    state = _state(*ours, _unit(1, 1, 0, 400))
+    front = _formed_front(state, book)
+    assert front.slots == [3]
+    dest_x = withdraw_gap_x(front, 10.0)
+    assert dest_x == 41.0
+    threatened = _state(
+        _unit(2, 3, 0, 0, men=100),
+        _unit(2, 4, 10, 300, men=80),
+        _unit(1, 1, 0, 400),
+    )
+    orders = withdraw_orders(threatened, 2, front, moved=set(), abilities=book)
+    assert len(orders) == 1
+    assert orders[0].x == 41.0
+    assert orders[0].z == 185.0
+    slot = front.slot_of(3)
+    assert slot is not None
+    assert abs(orders[0].x - slot[0]) >= 30.0
+
+
 def test_cavalry_within_250_m_makes_the_skirmisher_withdraw() -> None:
     state, book = _five()
-    front = LineFront()
-    front.form(200, 0)
+    front = _formed_front(state, book)
     close = _state(
         *[unit for unit in _ahead(state).units if unit.alliance == 2],
         _unit(1, 2, 0, 50, kind=UnitType.cav),
@@ -553,8 +793,7 @@ def test_cavalry_within_250_m_makes_the_skirmisher_withdraw() -> None:
 
 def test_a_far_enemy_does_not_withdraw_the_skirmisher() -> None:
     state, book = _five()
-    front = LineFront()
-    front.form(200, 0)
+    front = _formed_front(state, book)
     orders = withdraw_orders(state, 2, front, moved=set(), abilities=book)
     assert orders == []
 
@@ -576,6 +815,7 @@ def test_withdraw_is_logged_and_the_next_line_sends_them_forward(
     sent = decider.decide(threatened, "ignored")
     pulled = [order for order in sent.orders if isinstance(order, MoveIntent) and order.unit == 4]
     assert len(pulled) == 1
+    assert pulled[0].x == -41.0
     assert pulled[0].z == 185.0
     assert pulled[0].run is True
     accepted = _result(tmp_path)["accepted"]
@@ -599,6 +839,7 @@ def test_withdraw_is_logged_and_the_next_line_sends_them_forward(
     again = decider.decide(behind, "ignored")
     forward = [order for order in again.orders if isinstance(order, MoveIntent) and order.unit == 4]
     assert len(forward) == 1
+    assert forward[0].x == -41.0
     assert forward[0].z == 208.0
 
 
