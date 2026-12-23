@@ -251,6 +251,26 @@ def test_memory_keeps_the_last_trigger(tmp_path: Path) -> None:
     _write_request(folder, 1)
     assert auto.run() == EXIT_BATTLE_OVER
     memory = auto.memory_text()
+    assert "trigger: (none)" in memory
+    assert "waiting for their cavalry to commit" not in memory
+    assert len(memory) <= MEMORY_LIMIT
+
+
+def test_memory_replaces_the_trigger_when_the_plan_names_one(tmp_path: Path) -> None:
+    clock = _Clock()
+    wait = _ok(
+        '{"plan": "waiting for their cavalry to commit, then line_attack a1.1.4", "orders": []}'
+    )
+    client = _FakeClient([wait])
+    auto, folder = _loop(tmp_path, client, clock, every_s=0.0)
+
+    def on_ask(count: int) -> None:
+        _write_request(folder, 2, battle_over=True)
+
+    client.on_ask = on_ask
+    _write_request(folder, 1)
+    assert auto.run() == EXIT_BATTLE_OVER
+    memory = auto.memory_text()
     assert "trigger: waiting for their cavalry to commit, then line_attack a1.1.4" in memory
     assert len(memory) <= MEMORY_LIMIT
 

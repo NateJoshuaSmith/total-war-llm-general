@@ -125,7 +125,7 @@ def test_no_roster_matches_todays_files(tmp_path: Path) -> None:
             state,
             advance="off",
             situation=situation_line(state, 2),
-            opportunities=opportunities_line(state, 2),
+            opportunities=opportunities_line(state, 2, situation=situation_line(state, 2)),
         ),
         "report: full",
     )
@@ -158,7 +158,7 @@ def test_a_wing_request_has_its_own_units_and_the_edges(
             only_units=owned,
             include_enemies=False,
             situation=situation_line(state, 2),
-            opportunities=opportunities_line(state, 2),
+            opportunities=opportunities_line(state, 2, situation=situation_line(state, 2)),
         ),
         "report: full",
     )
@@ -186,7 +186,7 @@ def test_a_wing_request_has_its_own_units_and_the_edges(
             abilities=book,
             advance="off",
             situation=situation_line(state, 2),
-            opportunities=opportunities_line(state, 2),
+            opportunities=opportunities_line(state, 2, situation=situation_line(state, 2)),
         ),
         "report: full",
     )

@@ -19,6 +19,7 @@ class BridgeProcess:
         max_decision_age_s: float | None = None,
         silence_s: float | None = None,
         battle: str | None = None,
+        max_minutes: float | None = None,
     ) -> None:
         self._run_dir = Path(run_dir)
         self._game_dir = Path(game_dir)
@@ -28,6 +29,7 @@ class BridgeProcess:
         self._max_decision_age_s = max_decision_age_s
         self._silence_s = silence_s
         self._battle = battle
+        self._max_minutes = max_minutes
         self._process: subprocess.Popen[bytes] | None = None
 
     def start(self) -> None:
@@ -64,6 +66,8 @@ class BridgeProcess:
             command += ["--silence-s", str(self._silence_s)]
         if self._battle:
             command += ["--battle", self._battle]
+        if self._max_minutes is not None:
+            command += ["--max-minutes", str(self._max_minutes)]
         return command
 
     def is_running(self) -> bool:

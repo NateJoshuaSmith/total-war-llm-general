@@ -127,6 +127,8 @@ def test_test_run_commander_settings_reach_the_bridge(
             "30",
             "--max-decision-age-s",
             "10",
+            "--max-minutes",
+            "6",
         ]
     )
     process = test_run._bridge(args, tmp_path / "run", tmp_path / "game")
@@ -137,6 +139,7 @@ def test_test_run_commander_settings_reach_the_bridge(
     assert command[command.index("--silence-s") + 1] == "30.0"
     assert command[command.index("--max-decision-age-s") + 1] == "10.0"
     assert command[command.index("--battle") + 1] == "test1"
+    assert command[command.index("--max-minutes") + 1] == "6.0"
     assert "--scenario" not in command
     process.stop()
 
@@ -254,6 +257,42 @@ def test_commander_request_uses_the_battle_file_side(tmp_path: Path) -> None:
     assert request["our_units"] == [1, 2]
     assert request["enemy_units"] == [1]
     assert "ours a1 " in request["report"]
+
+
+def test_commander_situation_uses_the_bridge_time_cap(tmp_path: Path) -> None:
+    game = tmp_path / "game"
+    game.mkdir()
+    (game / "twllm_state.txt").write_text(
+        "tick=1\nu=1,1,1,0,0,100,100,0,inf,0,0,10\nu=2,1,1,2,0,80,80,0,inf,0,0,10\nend\n",
+        encoding="ascii",
+    )
+    run = tmp_path / "run"
+    commander = tmp_path / "commander"
+    bridge.main(
+        [
+            "--run-dir",
+            str(run),
+            "--game-dir",
+            str(game),
+            "--decider",
+            "commander",
+            "--commander-dir",
+            str(commander),
+            "--battle",
+            "test5",
+            "--max-minutes",
+            "6",
+            "--max-seconds",
+            "2",
+            "--interval",
+            "0.1",
+        ]
+    )
+    request = json.loads((commander / "request.json").read_text(encoding="utf-8"))
+    report = str(request["report"])
+    assert "waiting does not win" in report
+    # tick 1 is 3 s of battle, so a 6-minute cap leaves 5:57.
+    assert "5:57 left" in report
 
 
 def test_test_run_uses_the_battle_file_side(

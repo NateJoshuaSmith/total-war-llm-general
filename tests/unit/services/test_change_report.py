@@ -190,7 +190,7 @@ def test_the_first_request_is_full_and_the_next_is_changes(tmp_path: Path) -> No
             previous,
             advance="off",
             situation=situation_line(previous, 2),
-            opportunities=opportunities_line(previous, 2),
+            opportunities=opportunities_line(previous, 2, situation=situation_line(previous, 2)),
         ),
         "report: full",
     )

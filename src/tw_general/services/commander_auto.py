@@ -211,9 +211,7 @@ class CommanderAuto:
         plan = payload.get("plan")
         if isinstance(plan, str):
             self._plan = plan
-            found = _trigger_from_plan(plan)
-            if found:
-                self._trigger = found
+            self._trigger = _trigger_from_plan(plan)
         orders = payload.get("orders")
         dumped = json.dumps(orders if isinstance(orders, list) else [], ensure_ascii=False)
         self._recent.append(dumped)

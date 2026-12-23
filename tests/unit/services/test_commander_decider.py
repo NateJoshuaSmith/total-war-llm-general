@@ -108,7 +108,7 @@ def _full(state: BattleState) -> str:
             state,
             advance="off",
             situation=situation_line(state, 2),
-            opportunities=opportunities_line(state, 2),
+            opportunities=opportunities_line(state, 2, situation=situation_line(state, 2)),
         ),
         "report: full",
     )

@@ -247,7 +247,7 @@ def test_two_wings_merge_into_one_orders_file(tmp_path: Path) -> None:
             only_units={3, 4},
             include_enemies=False,
             situation=situation_line(state, 2),
-            opportunities=opportunities_line(state, 2),
+            opportunities=opportunities_line(state, 2, situation=situation_line(state, 2)),
         ),
         "report: full",
     )

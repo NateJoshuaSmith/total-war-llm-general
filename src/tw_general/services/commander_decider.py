@@ -364,7 +364,9 @@ class CommanderDecider:
             our_side=self._our_side,
             time_cap_s=self._time_cap_s,
         )
-        opportunities = opportunities_line(state, self._our_alliance, self._enemy_men)
+        opportunities = opportunities_line(
+            state, self._our_alliance, self._enemy_men, situation=situation
+        )
         self._enemy_men.append((state.tick, enemy_men_snapshot(state, self._our_alliance)))
         self._enemy_men = [item for item in self._enemy_men if state.tick - item[0] <= 40]
         if full or self._last_state is None or self._last_request_id is None:

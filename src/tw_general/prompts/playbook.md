@@ -15,7 +15,7 @@ Keep a solid line: one infantry row firing is how we win. Prefer `line_advance`,
 1. First decision only: send `line` once, `{"action":"line","z":Z}`, Z about 160 m ahead of where we deployed. The bridge puts every infantry unit that is not light infantry in the row and faces them at the enemy. The line marches as one block; detach units to flank. Never send it again unless step 4 or 6 says so.
 2. `cav300` lists enemy cavalry: do nothing new. The game squares units itself. Do not advance.
 3. Every unit that is not `art` and not the general: `fire_at_will` on, once. A later repeat is dropped. Never `attack` enemy infantry with infantry.
-4. When no infantry unit of ours has an enemy in `within150`, do not move single units. When `situation` says the clock favours the enemy, or `opportunities` names a target, or the enemy holds still, use `line_advance` or `line_attack`. Don't just hold. In a battle where we defend, wait only with a named trigger. The bridge moves the guns up behind the row.
+4. When no infantry unit of ours has an enemy in `within150`, do not move single units. When `situation` says waiting does not win, or `opportunities` names a target, or the enemy holds still, use `line_advance` or `line_attack`. Don't just hold. Wait only with a named trigger. The bridge moves the guns up behind the row.
 5. When at least one of our infantry units has an enemy in `within150`, `line_attack` that enemy, or `detach` an end unit to flank. A unit still in the line cannot take a single `move`, `attack` or `halt`. Idle line units join the fight on their own.
 6. `battle` reads `winning`, `cav300` is none: `line_advance` about 60 m, then wait 3 minutes. If `battle` is level, advance once after the lines have held 3 minutes. If enemy infantry is marching at us, hold and let it close, and name that trigger. Use `line_shift` or `line_wheel` to face a flank. `rejoin` puts a detached unit back.
 7. An enemy unit listed routing or under 35%, and one of ours has at least twice its men: `attack` it with that unit. Otherwise never melee.
@@ -23,7 +23,7 @@ Keep a solid line: one infantry row firing is how we win. Prefer `line_advance`,
 
 ## How to win when the clock is against you
 
-When `situation` says waiting loses, advance the line in steps with `line_advance`, attack the weakest enemy unit with `line_attack`, and use cavalry on exposed guns or flanks. Read `opportunities` and act on the first one that fits.
+When `situation` says waiting does not win, advance the line in steps with `line_advance`, attack the weakest enemy unit with `line_attack`, and use cavalry on exposed guns or flanks. Read `opportunities` and act on the first one that fits.
 
 ## Guns
 
