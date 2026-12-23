@@ -486,35 +486,88 @@ def test_light_infantry_skirmish_ahead_of_the_line() -> None:
     state, book = _five()
     moves = line_moves(state, 2, LineIntent(z=200), book)
     light = next(move for move in moves if move.unit == 4)
-    assert light.x == 0.0
+    front = _formed_front(state, book)
+    assert light.x == withdraw_gap_x(front, -20.0)
+    assert light.x == -41.0
     assert light.z == 208.0
     assert light.run is False
     assert light.width == 80
-    assert light.angle == 0
+    angle = math.degrees(math.atan2(0 - (-41.0), 400 - 208.0))
+    assert light.angle == pytest.approx(angle)
     assert 4 not in {move.unit for move in moves if move.z == 200}
+    for slot_unit in front.slots:
+        slot = front.slot_of(slot_unit)
+        assert slot is not None
+        assert abs(light.x - slot[0]) >= 30.0
 
 
-def test_two_skirmishers_stand_eighty_metres_apart() -> None:
+def test_a_skirmish_spot_sits_in_a_gap_not_on_a_slot() -> None:
     ours = [
-        _unit(2, 3, -40, 0, men=120),
+        _unit(2, 3, -120, 0, men=120),
+        _unit(2, 4, -240, 10, men=80),
+        _unit(2, 5, 0, 0, men=100),
+        _unit(2, 6, 120, 5, men=90),
+        _unit(2, 7, 240, 0, men=70),
+    ]
+    state = _state(*ours, _unit(1, 1, 0, 400))
+    book = _book({3: _LINE, 4: _LIGHT, 5: _LINE, 6: _LINE, 7: _MILITIA}, _TABLE)
+    moves = line_moves(state, 2, LineIntent(z=200), book)
+    light = next(move for move in moves if move.unit == 4)
+    front = _formed_front(state, book)
+    assert [move.unit for move in moves if move.z == 200] == [3, 6, 7]
+    assert light.x == withdraw_gap_x(front, -240.0)
+    assert light.x == -41.0
+    assert light.x != 0.0
+    for slot_unit in front.slots:
+        slot = front.slot_of(slot_unit)
+        assert slot is not None
+        assert abs(light.x - slot[0]) >= 30.0
+
+
+def test_two_skirmishers_stand_in_the_gaps() -> None:
+    ours = [
+        _unit(2, 3, -80, 0, men=120),
         _unit(2, 4, -20, 10, men=80),
         _unit(2, 5, 0, 0, men=100),
+        _unit(2, 6, 80, 0, men=90),
         _unit(2, 8, 40, 0, men=70),
     ]
     state = _state(*ours, _unit(1, 1, 0, 400))
-    book = _book({3: _LINE, 4: _LIGHT, 5: _LINE, 8: _LIGHT}, _TABLE)
+    book = _book({3: _LINE, 4: _LIGHT, 5: _LINE, 6: _LINE, 8: _LIGHT}, _TABLE)
     moves = [move for move in line_moves(state, 2, LineIntent(z=200), book) if move.unit in {4, 8}]
     assert [move.unit for move in moves] == [4, 8]
-    assert [move.x for move in moves] == [-40.0, 40.0]
+    assert [move.x for move in moves] == [-41.0, 41.0]
     assert all(move.z == 208 for move in moves)
     assert all(move.width == 80 for move in moves)
-    left = math.degrees(math.atan2(0 - (-40.0), 400 - 208.0))
-    right = math.degrees(math.atan2(0 - 40.0, 400 - 208.0))
+    left = math.degrees(math.atan2(0 - (-41.0), 400 - 208.0))
+    right = math.degrees(math.atan2(0 - 41.0, 400 - 208.0))
     if right < 0:
         right += 360
     assert moves[0].angle == pytest.approx(left)
     assert moves[1].angle == pytest.approx(right)
     assert moves[0].angle != moves[1].angle
+    front = _formed_front(state, book)
+    for move in moves:
+        for slot_unit in front.slots:
+            slot = front.slot_of(slot_unit)
+            assert slot is not None
+            assert abs(move.x - slot[0]) >= 30.0
+
+
+def test_one_row_unit_puts_the_skirmisher_beside_it() -> None:
+    ours = [
+        _unit(2, 3, 0, 0, men=100),
+        _unit(2, 4, 10, 10, men=80),
+    ]
+    book = _book({3: _LINE, 4: _LIGHT}, _TABLE)
+    state = _state(*ours, _unit(1, 1, 0, 400))
+    light = next(move for move in line_moves(state, 2, LineIntent(z=200), book) if move.unit == 4)
+    front = _formed_front(state, book)
+    assert light.x == withdraw_gap_x(front, 10.0)
+    assert light.x == 41.0
+    slot = front.slot_of(3)
+    assert slot is not None
+    assert abs(light.x - slot[0]) >= 30.0
 
 
 def test_skirmishers_stand_ahead_when_the_enemy_is_south() -> None:
@@ -526,6 +579,7 @@ def test_skirmishers_stand_ahead_when_the_enemy_is_south() -> None:
     light = next(
         move for move in line_moves(flipped, 2, LineIntent(z=-200), book) if move.unit == 4
     )
+    assert light.x == -41.0
     assert light.z == -208.0
 
 
@@ -785,6 +839,7 @@ def test_withdraw_is_logged_and_the_next_line_sends_them_forward(
     again = decider.decide(behind, "ignored")
     forward = [order for order in again.orders if isinstance(order, MoveIntent) and order.unit == 4]
     assert len(forward) == 1
+    assert forward[0].x == -41.0
     assert forward[0].z == 208.0
 
 

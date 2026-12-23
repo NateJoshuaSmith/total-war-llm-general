@@ -21,7 +21,6 @@ LINE_GAP_M = 12.0
 LINE_SLOT_M = 15.0
 LIGHT_PREFIX = "Inf_Light_"
 SKIRMISH_AHEAD_M = 8.0
-SKIRMISH_SPACING_M = 80.0
 SKIRMISH_WIDTH_M = 80.0
 LIGHT_MODE: AbilityName = "light_infantry_behaviour"
 GAP_HOLD_DECISIONS = 2
@@ -108,9 +107,13 @@ class LineFront:
         if self.z is None or unit not in self.slots:
             return None
         index = self.slots.index(unit)
-        count = len(self.slots)
-        x = self.x_center + (index - (count - 1) / 2) * self.spacing
-        return (x, self.z)
+        xs = row_slot_xs(self.x_center, self.spacing, len(self.slots))
+        return (xs[index], self.z)
+
+    def slot_xs(self) -> list[float]:
+        """Left-to-right x of each row slot, or the line centre when the row is empty."""
+        xs = row_slot_xs(self.x_center, self.spacing, len(self.slots))
+        return xs if xs else [self.x_center]
 
     def upkeep(
         self,
@@ -177,7 +180,8 @@ def line_moves(
     held = set() if skip is None else set(skip)
     square.update(held)
     moves = _row_moves(row, line, enemy, square)
-    moves.extend(_skirmish_moves(lights, line, enemy, square))
+    slot_xs = row_slot_xs(line.x_center, line.spacing, len(slot_units(row)))
+    moves.extend(_skirmish_moves(lights, line, enemy, square, slot_xs))
     return moves
 
 
@@ -275,6 +279,63 @@ def facing_enemy(x: float, z: float, enemy: tuple[float, float] | None) -> float
     return _facing(x, z, enemy)
 
 
+def row_slot_xs(x_center: float, spacing: float, count: int) -> list[float]:
+    """Left-to-right x of each slot on a row of ``count`` units."""
+    if count <= 0:
+        return []
+    return [x_center + (index - (count - 1) / 2) * spacing for index in range(count)]
+
+
+def skirmish_gap_x(
+    slot_xs: list[float],
+    spacing: float,
+    skirmisher_x: float,
+    taken: Collection[float] = (),
+) -> float:
+    """X of a skirmish or withdraw point: a free gap, or beside a lone row unit.
+
+    The gap is midway between two neighbouring slot centres, nearest the
+    skirmisher. A tie keeps the left gap. With one row unit, the point is
+    half a spacing beside it on the skirmisher's side. Spots already in
+    ``taken`` are skipped. When every gap is taken, the point sits half a
+    spacing outside an end slot.
+    """
+    busy = set(taken)
+    xs = slot_xs if slot_xs else [0.0]
+    if len(xs) == 1:
+        side = -1.0 if skirmisher_x < xs[0] else 1.0
+        preferred = xs[0] + side * (spacing / 2.0)
+        if preferred not in busy:
+            return preferred
+        other = xs[0] - side * (spacing / 2.0)
+        if other not in busy:
+            return other
+        return _outer_skirmish_x(xs, spacing, skirmisher_x, busy)
+    gaps = [(xs[index] + xs[index + 1]) / 2.0 for index in range(len(xs) - 1)]
+    free = [gap for gap in gaps if gap not in busy]
+    if free:
+        return min(free, key=lambda gap: (abs(gap - skirmisher_x), gap))
+    return _outer_skirmish_x(xs, spacing, skirmisher_x, busy)
+
+
+def assign_skirmish_xs(
+    units: list[Unit],
+    slot_xs: list[float],
+    spacing: float,
+    x_center: float,
+) -> dict[int, float]:
+    """Give each skirmisher a gap x, nearest first, without sharing a spot."""
+    xs = slot_xs if slot_xs else [x_center]
+    ordered = sorted(units, key=lambda unit: (unit.x, unit.index))
+    taken: set[float] = set()
+    assigned: dict[int, float] = {}
+    for unit in ordered:
+        spot = skirmish_gap_x(xs, spacing, unit.x, taken)
+        assigned[unit.index] = spot
+        taken.add(spot)
+    return assigned
+
+
 def line_facing(x_center: float, z: float, enemy: tuple[float, float] | None) -> float:
     """Shared row facing: from the line centre to the enemy, or straight ahead.
 
@@ -322,20 +383,17 @@ def _skirmish_moves(
     line: LineIntent,
     enemy: tuple[float, float] | None,
     square: set[int],
+    slot_xs: list[float],
 ) -> list[MoveIntent]:
     if not units:
         return []
-    ordered = sorted(units, key=lambda unit: (unit.x, unit.index))
     z = line.z + SKIRMISH_AHEAD_M * ahead_sign(line.z, enemy)
-    count = len(ordered)
+    spots = assign_skirmish_xs(units, slot_xs, line.spacing, line.x_center)
     moves: list[MoveIntent] = []
-    for index, unit in enumerate(ordered):
+    for unit in sorted(units, key=lambda item: (item.x, item.index)):
         if unit.index in square:
             continue
-        if count == 1:
-            x = line.x_center
-        else:
-            x = line.x_center + (index - (count - 1) / 2) * SKIRMISH_SPACING_M
+        x = spots[unit.index]
         if math.hypot(unit.x - x, unit.z - z) <= LINE_SLOT_M:
             continue
         moves.append(
@@ -349,6 +407,24 @@ def _skirmish_moves(
             )
         )
     return moves
+
+
+def _outer_skirmish_x(
+    slot_xs: list[float],
+    spacing: float,
+    skirmisher_x: float,
+    taken: set[float],
+) -> float:
+    """Half a spacing outside an end slot, stepping further out when needed."""
+    half = spacing / 2.0
+    step = 1
+    while True:
+        left = slot_xs[0] - step * half
+        right = slot_xs[-1] + step * half
+        free = [spot for spot in (left, right) if spot not in taken]
+        if free:
+            return min(free, key=lambda spot: (abs(spot - skirmisher_x), spot))
+        step += 1
 
 
 def _line_units(state: BattleState, our_alliance: int) -> list[Unit]:

@@ -10,6 +10,7 @@ from tw_general.services.line_order import (
     ahead_sign,
     enemy_centroid,
     facing_enemy,
+    skirmish_gap_x,
     skirmishers,
 )
 from tw_general.services.report import distance
@@ -89,23 +90,7 @@ def withdraw_orders(
 
 def withdraw_gap_x(front: LineFront, skirmisher_x: float) -> float:
     """X of the withdraw point: a gap midpoint, or beside a lone row unit."""
-    xs = _row_slot_xs(front)
-    if len(xs) == 1:
-        side = -1.0 if skirmisher_x < xs[0] else 1.0
-        return xs[0] + side * (front.spacing / 2.0)
-    gaps = [(xs[index] + xs[index + 1]) / 2.0 for index in range(len(xs) - 1)]
-    return min(gaps, key=lambda gap: (abs(gap - skirmisher_x), gap))
-
-
-def _row_slot_xs(front: LineFront) -> list[float]:
-    xs: list[float] = []
-    for index in front.slots:
-        slot = front.slot_of(index)
-        if slot is not None:
-            xs.append(slot[0])
-    if xs:
-        return xs
-    return [front.x_center]
+    return skirmish_gap_x(front.slot_xs(), front.spacing, skirmisher_x)
 
 
 def threatened(unit: Unit, foes: list[Unit]) -> bool:

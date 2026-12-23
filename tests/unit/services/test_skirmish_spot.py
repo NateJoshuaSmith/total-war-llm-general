@@ -6,6 +6,7 @@ from tw_general.models.decision import LineIntent, MoveIntent
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.line_order import LineFront
 from tw_general.services.skirmish_spot import skirmish_spot_orders
+from tw_general.services.skirmish_withdraw import withdraw_gap_x
 from tw_general.services.unit_abilities import AbilityBook
 
 _LINE = "Inf_Line_Austrian_German_Fusiliers"
@@ -71,17 +72,22 @@ def test_a_skirmisher_165_m_behind_gets_the_walk() -> None:
     assert len(orders) == 1
     order = orders[0]
     assert order.unit == 4
-    assert order.x == 0.0
+    assert order.x == withdraw_gap_x(front, 0.0)
+    assert order.x == -41.0
     assert order.z == 208.0
     assert order.run is False
     assert order.width == 80
-    assert order.angle == 0.0
+    assert order.angle != 0.0
+    for slot_unit in front.slots:
+        slot = front.slot_of(slot_unit)
+        assert slot is not None
+        assert abs(order.x - slot[0]) >= 30.0
 
 
 def test_no_order_when_the_skirmisher_is_within_30_m() -> None:
     state, book, front = _formed()
     close = [
-        unit.model_copy(update={"x": 0.0, "z": 208.0}) if unit.index == 4 else unit
+        unit.model_copy(update={"x": -41.0, "z": 208.0}) if unit.index == 4 else unit
         for unit in state.units
     ]
     assert skirmish_spot_orders(_state(*close), 2, front, abilities=book) == []
@@ -129,7 +135,7 @@ def test_no_orders_before_any_line_exists() -> None:
     assert skirmish_spot_orders(state, 2, LineFront(), abilities=book) == []
 
 
-def test_two_skirmishers_keep_the_same_spots_across_two_decisions() -> None:
+def test_two_skirmishers_stand_in_the_gaps() -> None:
     ours = [
         _unit(2, 3, -70, 200),
         _unit(2, 4, 40, 43),
@@ -143,19 +149,13 @@ def test_two_skirmishers_keep_the_same_spots_across_two_decisions() -> None:
     front = LineFront()
     front.remember_line(formed, 2, LineIntent(z=200), book)
     first = skirmish_spot_orders(formed, 2, front, abilities=book)
-    swapped = [
-        unit.model_copy(update={"x": -80.0})
-        if unit.index == 4
-        else unit.model_copy(update={"x": 80.0})
-        if unit.index == 8
-        else unit
-        for unit in formed.units
-    ]
-    second = skirmish_spot_orders(_state(*swapped, tick=5), 2, front, abilities=book)
     first_spots = {order.unit: (order.x, order.z) for order in first}
-    second_spots = {order.unit: (order.x, order.z) for order in second}
-    assert first_spots == {4: (-40.0, 208.0), 8: (40.0, 208.0)}
-    assert second_spots == first_spots
+    assert first_spots == {4: (41.0, 208.0), 8: (-41.0, 208.0)}
+    for order in first:
+        for slot_unit in front.slots:
+            slot = front.slot_of(slot_unit)
+            assert slot is not None
+            assert abs(order.x - slot[0]) >= 30.0
 
 
 def test_a_commander_hold_marks_skirmish_spot(tmp_path: Path) -> None:
@@ -176,6 +176,7 @@ def test_a_commander_hold_marks_skirmish_spot(tmp_path: Path) -> None:
     sent = decider.decide(later, "ignored")
     walked = [order for order in sent.orders if isinstance(order, MoveIntent) and order.unit == 4]
     assert len(walked) == 1
+    assert walked[0].x == -41.0
     assert walked[0].z == 208.0
     assert walked[0].run is False
     accepted = json.loads((tmp_path / "commander" / "result.json").read_text(encoding="utf-8"))
