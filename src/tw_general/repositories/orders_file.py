@@ -8,6 +8,7 @@ from tw_general.models.order import (
     AttackOrder,
     BattleSpeed,
     CameraOrder,
+    GroupMoveOrder,
     HaltOrder,
     Order,
     ReleaseOrder,
@@ -34,6 +35,13 @@ def _pairs(order: Order) -> str:
         return f"action=camera;unit={order.unit}"
     if isinstance(order, AbilityOrder):
         return f"action=ability;unit={order.unit};name={order.name}"
+    if isinstance(order, GroupMoveOrder):
+        units = ",".join(str(unit) for unit in order.units)
+        run = 1 if order.run else 0
+        return (
+            f"action=group_move;units={units};x={order.x};z={order.z};"
+            f"angle={order.angle};width={order.width};run={run}"
+        )
     parts = [
         "action=move",
         f"unit={order.unit}",
@@ -168,6 +176,16 @@ def _body(order: Order) -> list[str]:
         return [f"unit={order.unit}", "action=camera"]
     if isinstance(order, AbilityOrder):
         return [f"unit={order.unit}", "action=ability", f"name={order.name}"]
+    if isinstance(order, GroupMoveOrder):
+        return [
+            "action=group_move",
+            "units=" + ",".join(str(unit) for unit in order.units),
+            f"x={order.x}",
+            f"z={order.z}",
+            f"angle={order.angle}",
+            f"width={order.width}",
+            f"run={1 if order.run else 0}",
+        ]
     parts = [
         f"unit={order.unit}",
         f"x={order.x}",

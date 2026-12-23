@@ -11,6 +11,7 @@ from tw_general.models.order import (
     AbilityOrder,
     AttackOrder,
     CameraOrder,
+    GroupMoveOrder,
     HaltOrder,
     MoveOrder,
     ReleaseOrder,
@@ -318,6 +319,7 @@ class BridgeService:
 
 def _describe(
     order: MoveOrder
+    | GroupMoveOrder
     | ReleaseOrder
     | HaltOrder
     | AttackOrder
@@ -338,6 +340,12 @@ def _describe(
         return f"camera on unit {order.unit}"
     if isinstance(order, AbilityOrder):
         return f"unit {order.unit} ability={order.name}"
+    if isinstance(order, GroupMoveOrder):
+        units = ",".join(str(unit) for unit in order.units)
+        return (
+            f"group_move units={units} -> ({order.x:.1f}, {order.z:.1f}) "
+            f"angle={order.angle:.1f} width={order.width:.1f} run={order.run}"
+        )
     text = f"unit {order.unit} -> ({order.x:.1f}, {order.z:.1f}) run={order.run}"
     if order.angle is not None and order.width is not None:
         text += f" angle={order.angle:.1f} width={order.width:.1f}"

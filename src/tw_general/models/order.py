@@ -34,6 +34,28 @@ class MoveOrder(BaseModel):
         return self
 
 
+class GroupMoveOrder(BaseModel):
+    """Move several of our units as one group, like a player's drag."""
+
+    model_config = ConfigDict(frozen=True)
+
+    seq: int = Field(gt=0)
+    units: tuple[int, ...] = Field(min_length=2, max_length=8)
+    x: float = Field(allow_inf_nan=False)
+    z: float = Field(allow_inf_nan=False)
+    angle: float = Field(allow_inf_nan=False)
+    width: float = Field(gt=0, allow_inf_nan=False)
+    run: bool
+
+    @model_validator(mode="after")
+    def _units_are_ours_and_unique(self) -> "GroupMoveOrder":
+        if any(unit < 1 for unit in self.units):
+            raise ValueError("each unit id must be >= 1")
+        if len(set(self.units)) != len(self.units):
+            raise ValueError("units must be unique")
+        return self
+
+
 class ReleaseOrder(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -88,7 +110,14 @@ class AbilityOrder(BaseModel):
 
 
 Order = (
-    MoveOrder | ReleaseOrder | HaltOrder | AttackOrder | ToggleOrder | CameraOrder | AbilityOrder
+    MoveOrder
+    | GroupMoveOrder
+    | ReleaseOrder
+    | HaltOrder
+    | AttackOrder
+    | ToggleOrder
+    | CameraOrder
+    | AbilityOrder
 )
 
 

@@ -228,6 +228,13 @@ def _wings_cell(result: RunResult) -> str:
     return format_wing_metrics(stats)
 
 
+def scenario_time_limit(total_seconds: float, time_limit_s: float | None) -> float:
+    """A scenario may ask for longer than the default run limit."""
+    if time_limit_s is None:
+        return total_seconds
+    return max(total_seconds, time_limit_s)
+
+
 def _bridge(args: argparse.Namespace, run_dir: Path, game_dir: Path) -> BridgeProcess:
     if args.scenario:
         return BridgeProcess(run_dir, game_dir, "scenario", args.scenario, battle=args.battle)
@@ -298,7 +305,11 @@ def main(argv: list[str] | None = None) -> None:
         read_scenario = None
     bridge = _bridge(args, run_dir, game_dir)
     metrics = MetricsRepository(run_dir / "metrics.json")
-    timeouts = Timeouts(total_s=args.total_seconds)
+    timeouts = Timeouts(
+        total_s=scenario_time_limit(
+            args.total_seconds, None if scenario is None else scenario.time_limit_s
+        )
+    )
     if args.full_battle:
         timeouts.max_battle_s = args.max_minutes * 60
         # Loading and deployment come on top of the battle itself.

@@ -10,6 +10,7 @@ from tw_general.models.order import (
     AbilityOrder,
     AttackOrder,
     CameraOrder,
+    GroupMoveOrder,
     HaltOrder,
     MoveOrder,
     ReleaseOrder,
@@ -166,6 +167,50 @@ def test_batch_renders_byte_for_byte(tmp_path: Path) -> None:
         b"end\n"
     )
     assert not Path(str(destination) + ".tmp").exists()
+
+
+def test_group_move_writes_units_as_a_comma_list(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    order = GroupMoveOrder(
+        seq=11, units=(3, 5, 6, 7), x=0.0, z=-210.0, angle=0.0, width=280.0, run=False
+    )
+    OrdersFileRepository(destination).write(order)
+    assert destination.read_bytes() == (
+        b"seq=11\n"
+        b"action=group_move\n"
+        b"units=3,5,6,7\n"
+        b"x=0.0\n"
+        b"z=-210.0\n"
+        b"angle=0.0\n"
+        b"width=280.0\n"
+        b"run=0\n"
+        b"end\n"
+    )
+
+
+def test_group_move_batch_line(tmp_path: Path) -> None:
+    destination = tmp_path / "twllm_orders.txt"
+    OrdersFileRepository(destination).write_batch(
+        12,
+        [
+            GroupMoveOrder(
+                seq=12,
+                units=(3, 5, 6, 7),
+                x=0.0,
+                z=-210.0,
+                angle=0.0,
+                width=280.0,
+                run=False,
+            ),
+            MoveOrder(seq=12, unit=3, x=10.0, z=-200.0, run=False),
+        ],
+    )
+    assert destination.read_bytes() == (
+        b"seq=12\n"
+        b"o=action=group_move;units=3,5,6,7;x=0.0;z=-210.0;angle=0.0;width=280.0;run=0\n"
+        b"o=action=move;unit=3;x=10.0;z=-200.0;run=0\n"
+        b"end\n"
+    )
 
 
 def test_plan_is_ascii_one_line_and_at_most_120(tmp_path: Path) -> None:

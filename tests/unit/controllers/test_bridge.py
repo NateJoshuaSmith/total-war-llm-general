@@ -93,6 +93,12 @@ def test_test_run_refuses_scenario_and_commander_together() -> None:
     assert caught.value.code == 2
 
 
+def test_scenario_time_limit_can_raise_the_run_limit() -> None:
+    assert test_run.scenario_time_limit(420.0, None) == 420.0
+    assert test_run.scenario_time_limit(420.0, 600.0) == 600.0
+    assert test_run.scenario_time_limit(900.0, 600.0) == 900.0
+
+
 def test_test_run_commander_settings_reach_the_bridge(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

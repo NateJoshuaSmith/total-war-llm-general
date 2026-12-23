@@ -8,15 +8,20 @@ from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit
 from tw_general.models.decision import (
     AttackIntent,
     CameraIntent,
+    GroupMoveIntent,
     HaltIntent,
     MoveIntent,
     ReleaseIntent,
     ToggleIntent,
 )
 from tw_general.models.scenario import (
+    ArrivedTogetherCheck,
     CloserCheck,
     CountCheck,
     FacingCheck,
+    LineOrderCheck,
+    LineSlotsCheck,
+    MinGapCheck,
     MovedCheck,
     OrdersStep,
     OrderStep,
@@ -28,7 +33,15 @@ from tw_general.models.scenario import (
     parse_unit_id,
 )
 from tw_general.repositories.run_files import ScenarioRepository
-from tw_general.services.scenario_checks import evaluate, evaluate_pace
+from tw_general.services.scenario_checks import (
+    evaluate,
+    evaluate_line_order,
+    evaluate_line_slots,
+    evaluate_min_gap,
+    evaluate_pace,
+    expected_slots,
+    slot_gaps,
+)
 from tw_general.services.scenario_decider import ScenarioDecider
 
 SCENARIOS = Path(__file__).resolve().parents[3] / "eval" / "scenarios"
@@ -68,6 +81,10 @@ def test_unknown_step_or_order_is_rejected() -> None:
         Scenario.model_validate({"name": "x", "steps": [{"order": {"action": "fly", "unit": 1}}]})
     with pytest.raises(ValidationError):
         Scenario.model_validate({"name": "x", "steps": [{"check": "moved", "unit": "general"}]})
+    with pytest.raises(ValidationError):
+        Scenario.model_validate(
+            {"name": "x", "steps": [{"check": "min_gap", "units": ["a2.1.3", "a2.1.5"]}]}
+        )
 
 
 def test_order_without_action_is_a_move() -> None:
@@ -660,3 +677,360 @@ def test_progress_round_trips_through_json() -> None:
     progress = ScenarioProgress(name="t", status="passed", total=2)
     assert ScenarioProgress.model_validate_json(progress.model_dump_json()) == progress
     assert json.loads(progress.model_dump_json())["status"] == "passed"
+
+
+def _line_state(positions: dict[int, tuple[float, float]]) -> BattleState:
+    return BattleState(
+        tick=1,
+        units=[
+            Unit(alliance=2, army=1, index=index, x=x, z=z, men=160)
+            for index, (x, z) in positions.items()
+        ],
+    )
+
+
+def test_line_slots_and_order_follow_the_mark_before_the_move() -> None:
+    before = _line_state({3: (-20.0, -360.0), 5: (20.0, -360.0)})
+    now = _line_state({3: (-20.0, -210.0), 5: (20.0, -210.0)})
+    slots = LineSlotsCheck(
+        check="line_slots",
+        units=["a2.1.3", "a2.1.5"],
+        x=0,
+        z=-210,
+        angle=0,
+        width=80,
+        since="start",
+    )
+    order = LineOrderCheck(
+        check="line_order",
+        units=["a2.1.3", "a2.1.5"],
+        angle=0,
+        since="start",
+    )
+    assert evaluate_line_slots(slots, now, before)[0] is True
+    assert evaluate_line_order(order, now, before)[0] is True
+    crossed = _line_state({3: (20.0, -210.0), 5: (-20.0, -210.0)})
+    assert evaluate_line_order(order, crossed, before)[0] is False
+    listed = LineOrderCheck(
+        check="line_order",
+        units=["a2.1.5", "a2.1.3"],
+        angle=0,
+        since="start",
+    )
+    assert evaluate_line_order(listed, crossed, before)[0] is True
+
+
+def test_expected_slots_put_each_unit_in_the_middle_of_its_share() -> None:
+    ids = ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"]
+    forward = expected_slots(ids, 0.0, -210.0, 0.0, 280.0)
+    assert [(unit_id, x, z) for unit_id, x, z in forward] == [
+        ("a2.1.3", -105.0, -210.0),
+        ("a2.1.5", -35.0, -210.0),
+        ("a2.1.6", 35.0, -210.0),
+        ("a2.1.7", 105.0, -210.0),
+    ]
+    turned = expected_slots(ids, 120.0, -210.0, 90.0, 280.0)
+    assert [unit_id for unit_id, _x, _z in turned] == ids
+    assert [x for _unit_id, x, _z in turned] == pytest.approx([120.0, 120.0, 120.0, 120.0])
+    assert [z for _unit_id, _x, z in turned] == pytest.approx([-105.0, -175.0, -245.0, -315.0])
+
+
+def test_line_slots_match_the_in_game_group_line() -> None:
+    before = _line_state(
+        {3: (-106.0, -360.0), 5: (-35.0, -360.0), 6: (36.0, -360.0), 7: (105.0, -360.0)}
+    )
+    now = _line_state(
+        {3: (-106.0, -211.0), 5: (-35.0, -211.0), 6: (36.0, -211.0), 7: (105.0, -211.0)}
+    )
+    slots = LineSlotsCheck(
+        check="line_slots",
+        units=["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"],
+        x=0,
+        z=-210,
+        angle=0,
+        width=280,
+        max_m=25,
+        since="start",
+    )
+    arrived = ArrivedTogetherCheck(
+        check="arrived_together",
+        units=["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"],
+        x=0,
+        z=-210,
+        angle=0,
+        width=280,
+        max_m=25,
+        since="start",
+    )
+    assert evaluate_line_slots(slots, now, before)[0] is True
+    gaps = slot_gaps(arrived, now, before)
+    assert isinstance(gaps, dict)
+    assert all(gap <= 25 for gap in gaps.values())
+    edges = _line_state(
+        {3: (-140.0, -210.0), 5: (-47.0, -210.0), 6: (47.0, -210.0), 7: (140.0, -210.0)}
+    )
+    ok, detail = evaluate_line_slots(slots, edges, before)
+    assert ok is False
+    assert "from (-105.0, -210.0)" in detail
+    edge_gaps = slot_gaps(arrived, edges, before)
+    assert isinstance(edge_gaps, dict)
+    assert edge_gaps["a2.1.3"] > 25
+    assert edge_gaps["a2.1.7"] > 25
+
+
+def test_line_slots_follow_the_listed_unit_order() -> None:
+    before = _line_state(
+        {3: (-120.0, -360.0), 5: (0.0, -380.0), 6: (120.0, -360.0), 7: (240.0, -360.0)}
+    )
+    arrived = _line_state(
+        {3: (35.0, -210.9), 5: (-105.0, -210.9), 6: (-35.0, -210.9), 7: (105.1, -211.9)}
+    )
+    slots = LineSlotsCheck(
+        check="line_slots",
+        units=["a2.1.5", "a2.1.6", "a2.1.3", "a2.1.7"],
+        x=0,
+        z=-210,
+        angle=0,
+        width=280,
+        max_m=25,
+        since="start",
+    )
+    arrived_together = ArrivedTogetherCheck(
+        check="arrived_together",
+        units=["a2.1.5", "a2.1.6", "a2.1.3", "a2.1.7"],
+        x=0,
+        z=-210,
+        angle=0,
+        width=280,
+        max_m=25,
+        since="start",
+    )
+    assert evaluate_line_slots(slots, arrived, before)[0] is True
+    gaps = slot_gaps(arrived_together, arrived, before)
+    assert isinstance(gaps, dict)
+    assert all(gap <= 25 for gap in gaps.values())
+    start_order = slots.model_copy(update={"units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"]})
+    ok, detail = evaluate_line_slots(start_order, arrived, before)
+    assert ok is False
+    assert "a2.1.3 is 140.0 m from (-105.0, -210.0)" in detail
+
+
+def test_arrived_together_uses_the_centre_of_each_share() -> None:
+    clock = _Clock()
+    decider, saved = _decider(
+        [
+            {"mark": "before_forward"},
+            {
+                "check": "arrived_together",
+                "units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"],
+                "x": 0,
+                "z": -210,
+                "angle": 0,
+                "width": 280,
+                "max_m": 25,
+                "spread_s": 15,
+                "since": "before_forward",
+                "within_s": 10,
+            },
+        ],
+        clock,
+    )
+    start = _line_state(
+        {3: (-106.0, -360.0), 5: (-35.0, -360.0), 6: (36.0, -360.0), 7: (105.0, -360.0)}
+    )
+    edges = _line_state(
+        {3: (-140.0, -210.0), 5: (-47.0, -210.0), 6: (47.0, -210.0), 7: (140.0, -210.0)}
+    )
+    arrived = _line_state(
+        {3: (-106.0, -211.0), 5: (-35.0, -211.0), 6: (36.0, -211.0), 7: (105.0, -211.0)}
+    )
+    decider.decide(start, "")
+    clock.now = 3
+    decider.decide(edges, "")
+    assert saved[-1].status == "running"
+    clock.now = 6
+    decider.decide(arrived, "")
+    assert saved[-1].status == "passed"
+    assert "all arrived" in saved[-1].results[-1].detail
+
+
+def test_min_gap_records_the_smallest_neighbour_gap() -> None:
+    before = _line_state({3: (-140.0, -360.0), 5: (-47.0, -360.0), 6: (47.0, -360.0)})
+    spaced = _line_state({3: (-140.0, -210.0), 5: (-47.0, -210.0), 6: (47.0, -210.0)})
+    bunched = _line_state({3: (-140.0, -210.0), 5: (-100.0, -210.0), 6: (47.0, -210.0)})
+    turned = _line_state({3: (120.0, -70.0), 5: (120.0, -163.0), 6: (120.0, -350.0)})
+    check = MinGapCheck(
+        check="min_gap",
+        units=["a2.1.3", "a2.1.5", "a2.1.6"],
+        min_m=60,
+        since="start",
+    )
+    ok, detail = evaluate_min_gap(check, spaced, before)
+    assert ok is True
+    assert "smallest gap 93.0 m" in detail
+    ok, detail = evaluate_min_gap(check, bunched, before)
+    assert ok is False
+    assert "smallest gap 40.0 m" in detail
+    ok, detail = evaluate_min_gap(check, turned, before)
+    assert ok is True
+    assert "smallest gap 93.0 m" in detail
+    missing = _line_state({3: (-140.0, -210.0), 5: (-47.0, -210.0)})
+    ok, detail = evaluate_min_gap(check, missing, before)
+    assert ok is False
+    assert "not in the state file" in detail
+
+
+def test_min_gap_retries_until_neighbours_are_far_enough_apart() -> None:
+    clock = _Clock()
+    decider, saved = _decider(
+        [
+            {"mark": "before_forward"},
+            {
+                "check": "min_gap",
+                "units": ["a2.1.3", "a2.1.5"],
+                "min_m": 60,
+                "since": "before_forward",
+                "within_s": 10,
+            },
+        ],
+        clock,
+    )
+    bunched = _line_state({3: (-15.0, -210.0), 5: (15.0, -210.0)})
+    decider.decide(bunched, "")
+    clock.now = 3
+    decider.decide(bunched, "")
+    assert saved[-1].status == "running"
+    clock.now = 6
+    decider.decide(_line_state({3: (-40.0, -210.0), 5: (40.0, -210.0)}), "")
+    assert saved[-1].status == "passed"
+    assert "smallest gap 80.0 m" in saved[-1].results[-1].detail
+
+
+def test_min_gap_fails_when_neighbours_stay_too_close() -> None:
+    clock = _Clock()
+    decider, saved = _decider(
+        [
+            {
+                "check": "min_gap",
+                "units": ["a2.1.3", "a2.1.5"],
+                "min_m": 60,
+                "within_s": 5,
+            },
+        ],
+        clock,
+    )
+    bunched = _line_state({3: (-15.0, -210.0), 5: (15.0, -210.0)})
+    decider.decide(bunched, "")
+    clock.now = 6
+    decider.decide(bunched, "")
+    assert saved[-1].status == "failed"
+    assert "smallest gap 30.0 m" in saved[-1].results[-1].detail
+
+
+_LINE_UNITS = ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"]
+_PER_UNIT_LINE_UNITS = ["a2.1.5", "a2.1.6", "a2.1.3", "a2.1.7"]
+_FORWARD = {"x": 0.0, "z": -210.0, "angle": 0.0, "width": 280.0}
+_SIDE = {"x": 120.0, "z": -210.0, "angle": 90.0, "width": 280.0}
+
+
+def _line_checks(
+    scenario: Scenario,
+) -> list[LineSlotsCheck | LineOrderCheck | ArrivedTogetherCheck | MinGapCheck]:
+    return [
+        step
+        for step in scenario.steps
+        if isinstance(step, (LineSlotsCheck, LineOrderCheck, ArrivedTogetherCheck, MinGapCheck))
+    ]
+
+
+def _assert_line_move_checks(
+    checks: list[LineSlotsCheck | LineOrderCheck | ArrivedTogetherCheck | MinGapCheck],
+    line: dict[str, float],
+    since: str,
+    units: list[str] = _LINE_UNITS,
+) -> None:
+    assert [type(step) for step in checks] == [
+        LineSlotsCheck,
+        LineOrderCheck,
+        ArrivedTogetherCheck,
+        MinGapCheck,
+    ]
+    for step in checks:
+        assert step.units == units
+        assert step.since == since
+        if isinstance(step, LineOrderCheck):
+            assert step.angle == line["angle"]
+        elif isinstance(step, MinGapCheck):
+            assert step.min_m == 60
+            assert step.within_s == 150
+        else:
+            assert (step.x, step.z, step.angle, step.width) == (
+                line["x"],
+                line["z"],
+                line["angle"],
+                line["width"],
+            )
+            assert step.max_m == 25
+            assert step.within_s == 150
+            if isinstance(step, ArrivedTogetherCheck):
+                assert step.spread_s == 15
+
+
+def _assert_same_line_checks(scenario: Scenario, units: list[str] = _LINE_UNITS) -> None:
+    checks = _line_checks(scenario)
+    _assert_line_move_checks(checks[:4], _FORWARD, "before_forward", units)
+    _assert_line_move_checks(checks[4:], _SIDE, "before_side", units)
+
+
+def test_group_move_scenario_keeps_the_group_steps_and_the_single_move() -> None:
+    scenario = ScenarioRepository(SCENARIOS).read("group_move")
+    assert scenario.battle == "test1"
+    assert scenario.time_limit_s == 600
+    group_moves = [
+        step.order
+        for step in scenario.steps
+        if isinstance(step, OrderStep) and isinstance(step.order, GroupMoveIntent)
+    ]
+    assert [(order.units, order.x, order.z, order.angle, order.width) for order in group_moves] == [
+        ([3, 5, 6, 7], 0.0, -210.0, 0.0, 280.0),
+        ([3, 5, 6, 7], 120.0, -210.0, 90.0, 280.0),
+    ]
+    assert not any(isinstance(step, OrdersStep) for step in scenario.steps)
+    single = [
+        step.order
+        for step in scenario.steps
+        if isinstance(step, OrderStep) and isinstance(step.order, MoveIntent)
+    ]
+    assert single == [MoveIntent(unit=3, x=120.0, z=-180.0, run=False, angle=90.0, width=70.0)]
+    _assert_same_line_checks(scenario)
+
+
+def test_per_unit_move_scenario_repeats_the_same_moves_and_checks() -> None:
+    scenario = ScenarioRepository(SCENARIOS).read("per_unit_move")
+    group = ScenarioRepository(SCENARIOS).read("group_move")
+    assert scenario.battle == "test1"
+    assert scenario.time_limit_s == 600
+    assert not any(
+        isinstance(step, OrderStep) and isinstance(step.order, GroupMoveIntent)
+        for step in scenario.steps
+    )
+    batches = [step.orders for step in scenario.steps if isinstance(step, OrdersStep)]
+    assert len(batches) == 2
+    for batch, line in zip(batches, (_FORWARD, _SIDE), strict=True):
+        assert all(isinstance(order, MoveIntent) for order in batch)
+        assert sorted(order.unit for order in batch) == [3, 5, 6, 7]
+        assert all(order.run is False and order.width == 70.0 for order in batch)
+        assert all(order.angle == line["angle"] for order in batch)
+        by_unit = {order.unit: order for order in batch}
+        if line is _FORWARD:
+            assert [by_unit[unit].x for unit in (5, 6, 3, 7)] == [-105.0, -35.0, 35.0, 105.0]
+        else:
+            assert [by_unit[unit].z for unit in (5, 6, 3, 7)] == [-105.0, -175.0, -245.0, -315.0]
+    _assert_same_line_checks(scenario, _PER_UNIT_LINE_UNITS)
+    assert [
+        (step.check, getattr(step, "within_s", None), getattr(step, "max_m", None))
+        for step in _line_checks(scenario)
+    ] == [
+        (step.check, getattr(step, "within_s", None), getattr(step, "max_m", None))
+        for step in _line_checks(group)
+    ]

@@ -38,6 +38,29 @@ class MoveIntent(BaseModel):
         return self
 
 
+class GroupMoveIntent(BaseModel):
+    """Move 2 to 8 of our units as one group. The bridge writes one group_move order."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: Literal["group_move"] = "group_move"
+    units: list[int] = Field(min_length=2, max_length=8)
+    x: float = Field(allow_inf_nan=False)
+    z: float = Field(allow_inf_nan=False)
+    angle: float = Field(allow_inf_nan=False)
+    width: float = Field(gt=0, allow_inf_nan=False)
+    run: bool = False
+
+    @field_validator("units")
+    @classmethod
+    def _units_are_ours_and_unique(cls, value: list[int]) -> list[int]:
+        if any(unit < 1 for unit in value):
+            raise ValueError("each unit id must be >= 1")
+        if len(set(value)) != len(value):
+            raise ValueError("units must be unique")
+        return value
+
+
 class ReleaseIntent(BaseModel):
     """Hand a unit back to the game's AI."""
 
@@ -135,7 +158,8 @@ OrderIntent = Annotated[
     | Annotated[ToggleIntent, Tag("melee")]
     | Annotated[CameraIntent, Tag("camera")]
     | Annotated[AbilityIntent, Tag("ability")]
-    | Annotated[LineIntent, Tag("line")],
+    | Annotated[LineIntent, Tag("line")]
+    | Annotated[GroupMoveIntent, Tag("group_move")],
     Discriminator(_action_of),
 ]
 
@@ -155,6 +179,16 @@ class Decision(BaseModel):
     # Test setting for how far the face reflex looks. 0 turns it off. None leaves it alone.
     reflex_face_m: float | None = Field(default=None, ge=0, le=300, allow_inf_nan=False)
     note: str = ""
+
+
+def intent_units(order: OrderIntent) -> tuple[int, ...]:
+    """Unit ids this order names. A line order names none until it is expanded."""
+    if isinstance(order, GroupMoveIntent):
+        return tuple(order.units)
+    unit = getattr(order, "unit", None)
+    if isinstance(unit, int):
+        return (unit,)
+    return ()
 
 
 class BridgeMetrics(BaseModel):

@@ -7,6 +7,7 @@ from tw_general.models.decision import (
     AbilityIntent,
     AttackIntent,
     CameraIntent,
+    GroupMoveIntent,
     HaltIntent,
     LineIntent,
     MoveIntent,
@@ -616,3 +617,52 @@ def test_abilities_and_camera_are_accepted_for_the_general() -> None:
     result = _check(orders, state)
     assert result.accepted == tuple(orders)
     assert result.rejected == ()
+
+
+def _group(**overrides: object) -> GroupMoveIntent:
+    data: dict[str, object] = {
+        "units": [1, 2],
+        "x": 0,
+        "z": 0,
+        "angle": 0,
+        "width": 80,
+        "run": False,
+    }
+    data.update(overrides)
+    return GroupMoveIntent.model_validate(data)
+
+
+def test_a_good_group_move_is_accepted() -> None:
+    state = _state(_unit(2, 1), _unit(2, 2), _unit(1, 1, men=80))
+    order = _group()
+    result = _check([order], state)
+    assert result.accepted == (order,)
+    assert result.rejected == ()
+
+
+def test_group_move_rejects_unknown_dead_and_enemy_units() -> None:
+    state = _state(_unit(2, 1), _unit(2, 2, men=0), _unit(1, 4, men=80))
+    unknown = _check([_group(units=[1, 9])], state)
+    dead = _check([_group(units=[1, 2])], state)
+    enemy = _check([_group(units=[1, 4])], state)
+    assert unknown.rejected[0].kind == "no_such_unit"
+    assert dead.rejected[0].kind == "dead"
+    assert enemy.rejected[0].kind == "no_such_unit"
+
+
+def test_group_move_counts_as_each_units_movement_order() -> None:
+    state = _state(_unit(2, 1), _unit(2, 2), _unit(1, 1, men=80))
+    group = _group()
+    later = MoveIntent(unit=2, x=10, z=0)
+    result = _check([group, later], state)
+    assert result.accepted == (group,)
+    assert result.rejected[0].kind == "second_movement"
+    assert result.rejected[0].reason == "unit 2: already has a movement order"
+
+
+def test_group_move_uses_the_same_map_and_width_checks_as_move() -> None:
+    state = _state(_unit(2, 1), _unit(2, 2), _unit(1, 1, men=80))
+    off_map = _check([_group(x=2000)], state)
+    bad_width = _check([_group(width=5)], state)
+    assert off_map.rejected[0].kind == "off_map"
+    assert bad_width.rejected[0].kind == "bad_width"

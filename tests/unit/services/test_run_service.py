@@ -395,6 +395,20 @@ def test_scenario_counts_batch_applied_lines() -> None:
     assert result.step == "scenario_passed"
 
 
+def test_scenario_counts_group_move_applied_lines() -> None:
+    clock = _Clock()
+    progress = ScenarioProgress(name="group_move", status="passed")
+    metrics = BridgeMetrics(orders_sent=2)
+    lines = [
+        *_STARTED,
+        "group_move units=3,5,6,7 -> (0.0, -210.0) angle=0 width=280 applied",
+        "order seq=2 applied",
+    ]
+    result = _scenario_service(lines, progress, metrics, clock).run()
+    assert result.passed
+    assert result.step == "scenario_passed"
+
+
 def test_batch_ids_still_count_as_the_order_applied() -> None:
     clock = _Clock()
     game = _Game()

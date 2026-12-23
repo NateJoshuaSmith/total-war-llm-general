@@ -36,6 +36,13 @@ def _unsupported_failure(line: str) -> bool:
     return " FAILED" in line and "does not support" in line
 
 
+def _order_applied(line: str) -> bool:
+    """A single order, a batch line, or a group_move that the game applied."""
+    if " applied" not in line:
+        return False
+    return "order seq=" in line or "group_move " in line
+
+
 def _fatal_line(line: str, record_unsupported: bool, full_battle: bool = False) -> bool:
     """Probe and full battles keep going after a tick error. A refusal can cause one."""
     if "tick ERR" in line and (record_unsupported or full_battle):
@@ -311,7 +318,7 @@ class RunService:
         # Pass only once Lua has applied every order the bridge sent.
         metrics = self._read_metrics()
         sent = metrics.orders_sent if metrics else 0
-        applied = sum(1 for line in self.lua_lines if "order seq=" in line and " applied" in line)
+        applied = sum(1 for line in self.lua_lines if _order_applied(line))
         # A refused ability logs FAILED, not applied. The probe counts that as handled.
         if applied + self._unsupported < sent:
             return False

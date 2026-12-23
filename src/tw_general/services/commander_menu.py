@@ -31,6 +31,7 @@ _EXAMPLE_VALUES: dict[str, object] = {
     "on": True,
     "angle": 90,
     "width": 40,
+    "units": [3, 4],
 }
 
 
@@ -75,6 +76,8 @@ def menu_text(*, for_general: bool = True) -> str:
                 "  note: places living infantry in a row; cavalry and guns stay out; "
                 "units that can form square take the ends"
             )
+        if action == "group_move":
+            lines.append("  note: 2 to 8 of our units, moved as one group")
         lines.append(f"  example: {json.dumps(example, ensure_ascii=False)}")
     if for_general:
         lines.extend(_command_lines())
@@ -168,6 +171,8 @@ def _sample(name: str, field: FieldInfo) -> object:
         return _int_sample(field)
     if core is float:
         return _float_sample(field)
+    if get_origin(core) is list:
+        return [3, 4]
     raise RuntimeError(f"no example value for {name}")
 
 
@@ -256,6 +261,8 @@ def _type_name(annotation: object) -> str:
         return "text"
     if get_origin(annotation) is Literal:
         return "choice"
+    if get_origin(annotation) is list:
+        return "integers"
     return "value"
 
 

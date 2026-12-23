@@ -218,6 +218,14 @@ def describe_order(order: object) -> str:
     if action == "line":
         z = _number(order.get("z"))
         return f"Line at z {z}" if z is not None else "Line"
+    if action == "group_move":
+        units = order.get("units")
+        x = _number(order.get("x"))
+        z = _number(order.get("z"))
+        if isinstance(units, list) and x is not None and z is not None:
+            named = ", ".join(str(unit) for unit in units)
+            return f"Units {named}: group move to ({x}, {z})"
+        return "group move"
     unit = order.get("unit")
     if not isinstance(unit, int) or isinstance(unit, bool):
         return action.replace("_", " ")

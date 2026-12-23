@@ -5,10 +5,14 @@ from pathlib import Path
 from tw_general.models.battle_state import BattleState
 from tw_general.models.decision import Decision, OrderIntent
 from tw_general.models.scenario import (
+    ArrivedTogetherCheck,
     CloserCheck,
     CountCheck,
     FacingCheck,
+    LineOrderCheck,
+    LineSlotsCheck,
     MarkStep,
+    MinGapCheck,
     MovedCheck,
     OrdersStep,
     OrderStep,
@@ -25,7 +29,16 @@ from tw_general.models.scenario import (
     StepResult,
     WaitStep,
 )
-from tw_general.services.scenario_checks import MarkBook, evaluate, evaluate_pace, evaluate_reflex
+from tw_general.services.scenario_checks import (
+    MarkBook,
+    evaluate,
+    evaluate_line_order,
+    evaluate_line_slots,
+    evaluate_min_gap,
+    evaluate_pace,
+    evaluate_reflex,
+    slot_gaps,
+)
 
 
 class ScenarioDecider:
@@ -53,6 +66,7 @@ class ScenarioDecider:
         self._index = 0
         self._wait_until: float | None = None
         self._check_started: float | None = None
+        self._arrivals: dict[str, float] = {}
         self.progress = ScenarioProgress(name=scenario.name, total=len(scenario.steps))
 
     def decide(self, state: BattleState, report: str) -> Decision:
@@ -184,6 +198,62 @@ class ScenarioDecider:
                     self._done(step.check, True, detail)
                     continue
                 self._fail(step.check, detail)
+                return pending()
+            elif isinstance(step, LineSlotsCheck | LineOrderCheck | MinGapCheck):
+                marked = self._marks.get(step.since)
+                if marked is None:
+                    self._fail(step.check, f"no mark named {step.since!r}")
+                    return pending()
+                if isinstance(step, LineSlotsCheck):
+                    ok, detail = evaluate_line_slots(step, state, marked[0])
+                elif isinstance(step, MinGapCheck):
+                    ok, detail = evaluate_min_gap(step, state, marked[0])
+                else:
+                    ok, detail = evaluate_line_order(step, state, marked[0])
+                if ok:
+                    self._check_started = None
+                    self._done(step.check, True, detail)
+                    continue
+                if self._check_started is None:
+                    self._check_started = now
+                if now - self._check_started >= step.within_s:
+                    self._fail(step.check, detail)
+                return pending()
+            elif isinstance(step, ArrivedTogetherCheck):
+                marked = self._marks.get(step.since)
+                if marked is None:
+                    self._fail(step.check, f"no mark named {step.since!r}")
+                    return pending()
+                gaps = slot_gaps(step, state, marked[0])
+                if isinstance(gaps, str):
+                    self._fail(step.check, gaps)
+                    return pending()
+                for unit_id, gap in gaps.items():
+                    if gap <= step.max_m and unit_id not in self._arrivals:
+                        self._arrivals[unit_id] = now
+                if len(self._arrivals) == len(step.units):
+                    times = [self._arrivals[unit_id] for unit_id in step.units]
+                    spread = max(times) - min(times)
+                    self._arrivals = {}
+                    if spread <= step.spread_s:
+                        self._check_started = None
+                        self._done(
+                            step.check,
+                            True,
+                            f"all arrived within {spread:.1f} s of each other",
+                        )
+                        continue
+                    self._fail(
+                        step.check,
+                        f"arrivals spread {spread:.1f} s, more than {step.spread_s:g} s",
+                    )
+                    return pending()
+                if self._check_started is None:
+                    self._check_started = now
+                if now - self._check_started >= step.within_s:
+                    missing = [unit_id for unit_id in step.units if unit_id not in self._arrivals]
+                    self._arrivals = {}
+                    self._fail(step.check, "not arrived: " + ", ".join(missing))
                 return pending()
             elif isinstance(step, ReflexCheck):
                 ok, detail = evaluate_reflex(step, state)

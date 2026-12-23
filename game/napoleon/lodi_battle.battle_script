@@ -48,6 +48,8 @@ local last_seq_text, tick_count, last_reason, last_tick_error = nil, 0, nil, nil
 local last_plan_text = nil
 local shattered_logged = false
 local controllers = {}
+-- Group moves keep one controller per units string, e.g. "3,5,6,7".
+local group_controllers = {}
 -- Per army: stable id -> the unit that had that list place at the first scan.
 local rosters = {}
 
@@ -149,6 +151,7 @@ function twllm_test_reset()
   last_plan_text = nil
   shattered_logged = false
   controllers = {}
+  group_controllers = {}
   rosters = {}
   test_lines = {}
   square_trigger_m = 120
@@ -238,11 +241,13 @@ local ACTION_KEYS = {
   melee = { "seq", "unit", "on" },
   camera = { "seq", "unit" },
   ability = { "seq", "unit", "name" },
+  group_move = { "seq", "units", "x", "z", "angle", "width", "run" },
 }
 
 -- name is text. Every other required key is a number.
 local STRING_KEYS = {
   name = true,
+  units = true,
 }
 
 local TOGGLE_ACTIONS = {
@@ -263,6 +268,7 @@ local SINGLE_ORDER_KEYS = {
   name = true,
   angle = true,
   width = true,
+  units = true,
 }
 
 local function trim(text)
@@ -283,6 +289,26 @@ local function split_lines(text)
     if line ~= "" then lines[#lines + 1] = line end
   end
   return lines
+end
+
+-- units=3,4,5,6. Own function so twllm_parse_orders stays as it is.
+function twllm_parse_units(text)
+  if text == nil then return nil, "missing units" end
+  local raw = trim(tostring(text))
+  if raw == "" then return nil, "missing units" end
+  local ids = {}
+  local seen = {}
+  for token in (raw .. ","):gmatch("(.-),") do
+    token = trim(token)
+    if token == "" then return nil, "bad units" end
+    local n = finite_number(token)
+    if n == nil or n % 1 ~= 0 or n < 1 then return nil, "bad units" end
+    if seen[n] then return nil, "duplicate units" end
+    seen[n] = true
+    ids[#ids + 1] = n
+  end
+  if #ids < 2 or #ids > 8 then return nil, "bad units" end
+  return ids
 end
 
 -- One order's keys. values includes seq. Same rules as a single-order file.
@@ -306,11 +332,19 @@ local function parse_order_values(values)
     end
   end
   if parsed.seq % 1 ~= 0 or parsed.seq < 1 then return nil, "bad seq" end
-  if parsed.unit % 1 ~= 0 or parsed.unit < 1 then return nil, "bad unit" end
+  local group_ids = nil
+  if action == "group_move" then
+    local ids, units_reason = twllm_parse_units(parsed.units)
+    if ids == nil then return nil, units_reason end
+    group_ids = ids
+  elseif parsed.unit % 1 ~= 0 or parsed.unit < 1 then
+    return nil, "bad unit"
+  end
   if action == "attack" and (parsed.target % 1 ~= 0 or parsed.target < 1) then
     return nil, "bad target"
   end
-  if (action == "move" or action == "attack") and parsed.run ~= 0 and parsed.run ~= 1 then
+  if (action == "move" or action == "attack" or action == "group_move")
+      and parsed.run ~= 0 and parsed.run ~= 1 then
     return nil, "bad run"
   end
   if TOGGLE_ACTIONS[action] and parsed.on ~= 0 and parsed.on ~= 1 then
@@ -319,6 +353,12 @@ local function parse_order_values(values)
   -- Lua does not keep the ability list. Python does. Letters and underscores only.
   if action == "ability" and parsed.name:match("^[%a_]+$") == nil then
     return nil, "bad name"
+  end
+  if action == "group_move" then
+    parsed.angle = finite_number(values.angle)
+    if parsed.angle == nil then return nil, "bad angle" end
+    parsed.width = finite_number(values.width)
+    if parsed.width == nil or parsed.width <= 0 then return nil, "bad width" end
   end
   -- angle and width are optional on a move, and only as a pair. width is metres.
   if action == "move" and (values.angle ~= nil or values.width ~= nil) then
@@ -335,7 +375,15 @@ local function parse_order_values(values)
     unit = parsed.unit,
     action = action,
   }
-  if action == "move" then
+  if action == "group_move" then
+    order.units = group_ids
+    order.units_text = table.concat(group_ids, ",")
+    order.x = parsed.x
+    order.z = parsed.z
+    order.angle = parsed.angle
+    order.width = parsed.width
+    order.run = (parsed.run == 1)
+  elseif action == "move" then
     order.x = parsed.x
     order.z = parsed.z
     order.run = (parsed.run == 1)
@@ -1176,7 +1224,32 @@ end
 
 -- Reuse the controller a previous order or the square reflex already took.
 -- A later order for this unit finds the same one and does not take control again.
+local function group_holds(index)
+  for key, held in pairs(group_controllers) do
+    for i = 1, #held.units do
+      if held.units[i] == index then return key, held end
+    end
+  end
+  return nil, nil
+end
+
+local function release_group(key, held)
+  local ok, err = pcall(function() held.controller:release_control() end)
+  group_controllers[key] = nil
+  if ok then
+    log("released group " .. key)
+  else
+    log("release group " .. key .. " FAILED: " .. tostring(err))
+  end
+end
+
+local function drop_group_holding(index)
+  local key, held = group_holds(index)
+  if key ~= nil then release_group(key, held) end
+end
+
 local function command_unit(index, unit)
+  drop_group_holding(index)
   local controller = controllers[index]
   if controller ~= nil then return controller end
   controller = our_army():create_unit_controller()
@@ -1185,6 +1258,61 @@ local function command_unit(index, unit)
   controllers[index] = controller
   log("took control of unit " .. index)
   return controller
+end
+
+-- One controller for the whole group. Single-unit controllers are released first.
+local function apply_group_move(order)
+  log("order seq=" .. order_label(order) .. " read: group_move units=" .. order.units_text)
+  local units = {}
+  for i = 1, #order.units do
+    local index = order.units[i]
+    local rec, why = roster_record(our_index(), 1, index)
+    if why == "gone" then
+      log("order seq=" .. order_label(order) .. " unit " .. index .. " is gone")
+      return
+    end
+    local unit = nil
+    if rec ~= nil then unit = rec.unit end
+    if unit == nil then
+      local list = our_army():units()
+      if index > list:count() then
+        log("order seq=" .. order_label(order) .. " unit " .. index
+          .. " is out of range (" .. tostring(list:count()) .. " units)")
+        return
+      end
+      unit = list:item(index)
+    end
+    units[i] = unit
+  end
+  for i = 1, #order.units do
+    local index = order.units[i]
+    drop_group_holding(index)
+    local single = controllers[index]
+    if single ~= nil then
+      local ok, err = pcall(function() single:release_control() end)
+      controllers[index] = nil
+      if ok then
+        log("released unit " .. index .. " before group_move")
+      else
+        log("release unit " .. index .. " FAILED: " .. tostring(err))
+      end
+    end
+  end
+  local key = order.units_text
+  local previous = group_controllers[key]
+  if previous ~= nil then release_group(key, previous) end
+  local controller = our_army():create_unit_controller()
+  for i = 1, #units do
+    controller:add_units(units[i])
+  end
+  controller:take_control()
+  local target = battle_vector:new()
+  target:set(order.x, 0, order.z)
+  controller:goto_location_angle_width(target, order.angle, order.width, order.run)
+  group_controllers[key] = { controller = controller, units = order.units }
+  log("group_move units=" .. order.units_text
+    .. string.format(" -> (%.1f, %.1f) angle=%s width=%s applied",
+      order.x, order.z, tostring(order.angle), tostring(order.width)))
 end
 
 local function clear_pending_after_square(unit)
@@ -1196,6 +1324,10 @@ end
 -- Its own pcall, so one order failing does not stop the next.
 -- from_pending is a held move, attack or halt running after the unit left square.
 local function apply_one(order, from_pending)
+  if order.action == "group_move" then
+    apply_group_move(order)
+    return
+  end
   if not from_pending then
     log("order seq=" .. order_label(order) .. " read: " .. order.action .. " unit " .. order.unit)
   end
