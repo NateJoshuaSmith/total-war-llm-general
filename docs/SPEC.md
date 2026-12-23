@@ -478,6 +478,8 @@ Steps run in order. An `order` step is one order per bridge tick (about 3 s), st
 | `{"check": "line_order", "units", "angle", "since"?, "within_s"?}` | Left-to-right order across the line facing `angle` matches the order at `since`. |
 | `{"check": "arrived_together", "units", "x", "z", "angle", "width", "max_m"?, "spread_s"?, "since"?, "within_s"?}` | Each unit reached its slot, and the first and last arrival are within `spread_s` (default 15). |
 
+`eval/scenarios/group_move.json` walks test1's four line infantry as one group 150 m forward, then 120 m to the side and turned 90 degrees, then gives one of them a single `move`. After each group move it checks `line_slots` (within 25 m), `line_order`, and `arrived_together` (spread 15 s), with `within_s` 150 on the slot and arrival checks. `eval/scenarios/per_unit_move.json` walks the same four units through the same two moves as separate per-unit orders to evenly spaced slots, and runs those same three checks with the same limits. A failed check in one scenario does not fail the other.
+
 A pace check runs once. A missing mark, a unit missing from either state, or no time between the marks fails it. A baseline pace of 0 fails a `max_ratio` check.
 
 Units in checks use the report's IDs: `a2.1.3` = alliance 2, army 1, unit 3. A check with `within_s` is retried on every state until it passes or the time is up; without it, it's checked once. A failed check stops the scenario and reports the values it saw.

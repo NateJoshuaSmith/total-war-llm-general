@@ -4,7 +4,7 @@ What broke, why, and how we fixed it. Newest first. Open follow-ups are listed f
 
 ## Group move probe (#227)
 
-Probe, not yet run in game. `group_move` asks Napoleon to move 2 to 8 of our units as one group, the way a player's drag does. Scenario `eval/scenarios/group_move.json` walks test1's four line infantry 150 m forward, then 120 m to the side and turned 90 degrees, then gives one of them a single `move`. A later stretch repeats the two moves as separate per-unit orders. Claude Code will fill in the in-game results: whether the group keeps order, pace and a line better than per-unit moves, and whether a single-unit order still works afterwards.
+Probe, not yet run in game. `group_move` asks Napoleon to move 2 to 8 of our units as one group, the way a player's drag does. Scenario `eval/scenarios/group_move.json` walks test1's four line infantry 150 m forward, then 120 m to the side and turned 90 degrees, then gives one of them a single `move`. Scenario `eval/scenarios/per_unit_move.json` walks the same four units through the same two moves as separate per-unit orders, with the same three line checks and limits. Claude Code will fill in the in-game results: whether the group keeps order, pace and a line better than per-unit moves, and whether a single-unit order still works afterwards.
 
 ## 2026-12-18: early game crashes (#113)
 

@@ -8,12 +8,14 @@ from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit
 from tw_general.models.decision import (
     AttackIntent,
     CameraIntent,
+    GroupMoveIntent,
     HaltIntent,
     MoveIntent,
     ReleaseIntent,
     ToggleIntent,
 )
 from tw_general.models.scenario import (
+    ArrivedTogetherCheck,
     CloserCheck,
     CountCheck,
     FacingCheck,
@@ -701,3 +703,111 @@ def test_line_slots_and_order_follow_the_mark_before_the_move() -> None:
     assert evaluate_line_order(order, now, before)[0] is True
     crossed = _line_state({3: (40.0, -210.0), 5: (-40.0, -210.0)})
     assert evaluate_line_order(order, crossed, before)[0] is False
+
+
+_LINE_UNITS = ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"]
+_FORWARD = {"x": 0.0, "z": -210.0, "angle": 0.0, "width": 280.0}
+_SIDE = {"x": 120.0, "z": -210.0, "angle": 90.0, "width": 280.0}
+
+
+def _line_checks(
+    scenario: Scenario,
+) -> list[LineSlotsCheck | LineOrderCheck | ArrivedTogetherCheck]:
+    return [
+        step
+        for step in scenario.steps
+        if isinstance(step, (LineSlotsCheck, LineOrderCheck, ArrivedTogetherCheck))
+    ]
+
+
+def _assert_same_line_checks(scenario: Scenario) -> None:
+    checks = _line_checks(scenario)
+    assert [type(step) for step in checks] == [
+        LineSlotsCheck,
+        LineOrderCheck,
+        ArrivedTogetherCheck,
+        LineSlotsCheck,
+        LineOrderCheck,
+        ArrivedTogetherCheck,
+    ]
+    for step, line in zip(checks[:3], (_FORWARD, _FORWARD, _FORWARD), strict=True):
+        assert step.units == _LINE_UNITS
+        if isinstance(step, LineOrderCheck):
+            assert step.angle == line["angle"]
+            assert step.since == "before_forward"
+        else:
+            assert (step.x, step.z, step.angle, step.width) == (
+                line["x"],
+                line["z"],
+                line["angle"],
+                line["width"],
+            )
+            assert step.max_m == 25
+            assert step.within_s == 150
+            assert step.since == "before_forward"
+            if isinstance(step, ArrivedTogetherCheck):
+                assert step.spread_s == 15
+    for step, line in zip(checks[3:], (_SIDE, _SIDE, _SIDE), strict=True):
+        assert step.units == _LINE_UNITS
+        if isinstance(step, LineOrderCheck):
+            assert step.angle == line["angle"]
+            assert step.since == "before_side"
+        else:
+            assert (step.x, step.z, step.angle, step.width) == (
+                line["x"],
+                line["z"],
+                line["angle"],
+                line["width"],
+            )
+            assert step.max_m == 25
+            assert step.within_s == 150
+            assert step.since == "before_side"
+            if isinstance(step, ArrivedTogetherCheck):
+                assert step.spread_s == 15
+
+
+def test_group_move_scenario_keeps_the_group_steps_and_the_single_move() -> None:
+    scenario = ScenarioRepository(SCENARIOS).read("group_move")
+    assert scenario.battle == "test1"
+    group_moves = [
+        step.order
+        for step in scenario.steps
+        if isinstance(step, OrderStep) and isinstance(step.order, GroupMoveIntent)
+    ]
+    assert [(order.units, order.x, order.z, order.angle, order.width) for order in group_moves] == [
+        ([3, 5, 6, 7], 0.0, -210.0, 0.0, 280.0),
+        ([3, 5, 6, 7], 120.0, -210.0, 90.0, 280.0),
+    ]
+    assert not any(isinstance(step, OrdersStep) for step in scenario.steps)
+    single = [
+        step.order
+        for step in scenario.steps
+        if isinstance(step, OrderStep) and isinstance(step.order, MoveIntent)
+    ]
+    assert single == [MoveIntent(unit=3, x=120.0, z=-180.0, run=False, angle=90.0, width=70.0)]
+    _assert_same_line_checks(scenario)
+
+
+def test_per_unit_move_scenario_repeats_the_same_moves_and_checks() -> None:
+    scenario = ScenarioRepository(SCENARIOS).read("per_unit_move")
+    group = ScenarioRepository(SCENARIOS).read("group_move")
+    assert scenario.battle == "test1"
+    assert not any(
+        isinstance(step, OrderStep) and isinstance(step.order, GroupMoveIntent)
+        for step in scenario.steps
+    )
+    batches = [step.orders for step in scenario.steps if isinstance(step, OrdersStep)]
+    assert len(batches) == 2
+    for batch, line in zip(batches, (_FORWARD, _SIDE), strict=True):
+        assert all(isinstance(order, MoveIntent) for order in batch)
+        assert sorted(order.unit for order in batch) == [3, 5, 6, 7]
+        assert all(order.run is False and order.width == 70.0 for order in batch)
+        assert all(order.angle == line["angle"] for order in batch)
+    _assert_same_line_checks(scenario)
+    assert [
+        (step.check, getattr(step, "within_s", None), getattr(step, "max_m", None))
+        for step in _line_checks(scenario)
+    ] == [
+        (step.check, getattr(step, "within_s", None), getattr(step, "max_m", None))
+        for step in _line_checks(group)
+    ]
