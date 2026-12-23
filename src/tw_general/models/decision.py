@@ -15,6 +15,10 @@ from tw_general.models.order import AbilityName
 LINE_SPACING_DEFAULT = 82.0
 LINE_SPACING_MIN = 50.0
 LINE_SPACING_MAX = 140.0
+LINE_ADVANCE_MIN = 20.0
+LINE_ADVANCE_MAX = 200.0
+LINE_SHIFT_MAX = 200.0
+LINE_WHEEL_MAX = 60.0
 
 
 class MoveIntent(BaseModel):
@@ -140,6 +144,100 @@ class LineIntent(BaseModel):
         return value
 
 
+class LineAdvanceIntent(BaseModel):
+    """Move the formed line forward or back. The bridge turns this into one group_move."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: Literal["line_advance"] = "line_advance"
+    distance: float = Field(allow_inf_nan=False)
+
+    @field_validator("distance")
+    @classmethod
+    def _distance_range(cls, value: float) -> float:
+        if LINE_ADVANCE_MIN <= abs(value) <= LINE_ADVANCE_MAX:
+            return value
+        shown = str(int(value)) if value == int(value) else f"{value:g}"
+        raise ValueError(
+            f"distance {shown} is outside {LINE_ADVANCE_MIN:g} to {LINE_ADVANCE_MAX:g} m, "
+            f"or -{LINE_ADVANCE_MAX:g} to -{LINE_ADVANCE_MIN:g} m to step back"
+        )
+
+
+class LineAttackIntent(BaseModel):
+    """March the formed line to 85 m from one enemy unit. Expanded into one group_move."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: Literal["line_attack"] = "line_attack"
+    target: int = Field(ge=1)
+
+    @field_validator("target", mode="before")
+    @classmethod
+    def _target_id(cls, value: object) -> object:
+        if isinstance(value, str):
+            parts = value.split(".")
+            if len(parts) == 3 and parts[2].isdigit() and int(parts[2]) >= 1:
+                return int(parts[2])
+            raise ValueError("target must be an enemy unit id such as a1.1.4")
+        return value
+
+
+class LineShiftIntent(BaseModel):
+    """Slide the formed line sideways. The bridge turns this into one group_move."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: Literal["line_shift"] = "line_shift"
+    dx: float = Field(allow_inf_nan=False)
+
+    @field_validator("dx")
+    @classmethod
+    def _dx_range(cls, value: float) -> float:
+        if value == 0.0 or abs(value) > LINE_SHIFT_MAX:
+            shown = str(int(value)) if value == int(value) else f"{value:g}"
+            raise ValueError(f"dx {shown} is outside -{LINE_SHIFT_MAX:g} to {LINE_SHIFT_MAX:g} m")
+        return value
+
+
+class LineWheelIntent(BaseModel):
+    """Swing one end of the formed line. The bridge turns this into one group_move."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: Literal["line_wheel"] = "line_wheel"
+    end: Literal["left", "right"]
+    angle: float = Field(allow_inf_nan=False)
+
+    @field_validator("angle")
+    @classmethod
+    def _angle_range(cls, value: float) -> float:
+        if value == 0.0 or abs(value) > LINE_WHEEL_MAX:
+            shown = str(int(value)) if value == int(value) else f"{value:g}"
+            raise ValueError(
+                f"angle {shown} is outside -{LINE_WHEEL_MAX:g} to {LINE_WHEEL_MAX:g} degrees"
+            )
+        return value
+
+
+class DetachIntent(BaseModel):
+    """Take one unit out of the formed line so it can be ordered on its own."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: Literal["detach"] = "detach"
+    unit: int = Field(ge=1)
+
+
+class RejoinIntent(BaseModel):
+    """Put a detached unit back into the formed line."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: Literal["rejoin"] = "rejoin"
+    unit: int = Field(ge=1)
+
+
 def _action_of(value: Any) -> str:
     if isinstance(value, dict):
         return str(value.get("action", "move"))
@@ -159,9 +257,37 @@ OrderIntent = Annotated[
     | Annotated[CameraIntent, Tag("camera")]
     | Annotated[AbilityIntent, Tag("ability")]
     | Annotated[LineIntent, Tag("line")]
+    | Annotated[LineAdvanceIntent, Tag("line_advance")]
+    | Annotated[LineAttackIntent, Tag("line_attack")]
+    | Annotated[LineShiftIntent, Tag("line_shift")]
+    | Annotated[LineWheelIntent, Tag("line_wheel")]
+    | Annotated[DetachIntent, Tag("detach")]
+    | Annotated[RejoinIntent, Tag("rejoin")]
     | Annotated[GroupMoveIntent, Tag("group_move")],
     Discriminator(_action_of),
 ]
+
+
+LINE_COMMANDS = (
+    LineIntent,
+    LineAdvanceIntent,
+    LineAttackIntent,
+    LineShiftIntent,
+    LineWheelIntent,
+    DetachIntent,
+    RejoinIntent,
+)
+LINE_COMMAND_ACTIONS = frozenset(
+    {
+        "line",
+        "line_advance",
+        "line_attack",
+        "line_shift",
+        "line_wheel",
+        "detach",
+        "rejoin",
+    }
+)
 
 
 class Decision(BaseModel):

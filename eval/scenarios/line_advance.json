@@ -1,0 +1,30 @@
+{
+  "name": "line_advance",
+  "battle": "test1",
+  "time_limit_s": 720,
+  "description": "Form test1's four line infantry with line, wait until the row is formed, then advance the whole line 60 m. After each line order it checks the group slots, left-to-right order, and the smallest gap.",
+  "steps": [
+    {"reflex_face_m": 0},
+    {"wait": 6},
+    {"mark": "before_form"},
+    {"order": {"action": "line", "z": -210}},
+    {"wait": 60},
+    {"order": {"action": "camera", "unit": 5}},
+    {"wait": 3},
+    {"screenshot": "line_formed"},
+    {"mark": "formed"},
+    {"check": "line_slots", "units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"], "x": 0, "z": -210, "angle": 0, "width": 280, "max_m": 25, "since": "before_form", "within_s": 150},
+    {"check": "line_order", "units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"], "angle": 0, "since": "before_form"},
+    {"check": "min_gap", "units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"], "min_m": 60, "since": "before_form", "within_s": 150},
+    {"mark": "before_advance"},
+    {"order": {"action": "line_advance", "distance": 60}},
+    {"wait": 60},
+    {"order": {"action": "camera", "unit": 5}},
+    {"wait": 3},
+    {"screenshot": "line_advanced"},
+    {"mark": "advanced"},
+    {"check": "line_slots", "units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"], "x": 0, "z": -150, "angle": 0, "width": 280, "max_m": 25, "since": "before_advance", "within_s": 150},
+    {"check": "line_order", "units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"], "angle": 0, "since": "before_advance"},
+    {"check": "min_gap", "units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"], "min_m": 60, "since": "before_advance", "within_s": 150}
+  ]
+}

@@ -166,7 +166,7 @@ def eligible_row_units(
 ) -> list[int]:
     """Slot-order ids of living row units that can stay in the group."""
     square = set(squared)
-    held = set(skip)
+    held = set(skip) | set(front.detached)
     present = _our_units(state, our_alliance)
     found: list[int] = []
     for index in front.slots:

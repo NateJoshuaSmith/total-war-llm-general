@@ -460,7 +460,14 @@ def test_a_commander_hold_marks_join_and_skips_regroup(
     _drop(tmp_path, 4, [{"action": "line", "z": 0}])
     decider.decide(state, "ignored")
     later = _state(general, engaged, joiner, extra, enemy, tick=5)
-    _drop(tmp_path, 5, [{"action": "move", "unit": 3, "x": 160, "z": 100, "run": False}])
+    _drop(
+        tmp_path,
+        5,
+        [
+            {"action": "detach", "unit": 3},
+            {"action": "move", "unit": 3, "x": 160, "z": 100, "run": False},
+        ],
+    )
     decider.decide(later, "ignored")
     hold = _state(general, engaged, joiner, extra, enemy, tick=6)
     _drop(tmp_path, 6, [])

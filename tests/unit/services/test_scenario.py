@@ -4,13 +4,18 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit
+from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit, UnitType
 from tw_general.models.decision import (
     AttackIntent,
     CameraIntent,
+    DetachIntent,
     GroupMoveIntent,
     HaltIntent,
+    LineAdvanceIntent,
+    LineIntent,
+    LineWheelIntent,
     MoveIntent,
+    RejoinIntent,
     ReleaseIntent,
     ToggleIntent,
 )
@@ -43,6 +48,7 @@ from tw_general.services.scenario_checks import (
     slot_gaps,
 )
 from tw_general.services.scenario_decider import ScenarioDecider
+from tw_general.services.unit_abilities import AbilityBook
 
 SCENARIOS = Path(__file__).resolve().parents[3] / "eval" / "scenarios"
 
@@ -1060,3 +1066,141 @@ def test_per_unit_move_scenario_repeats_the_same_moves_and_checks() -> None:
         (step.check, getattr(step, "within_s", None), getattr(step, "max_m", None))
         for step in _line_checks(group)
     ]
+
+
+_LINE_UNITS_TEST1 = ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"]
+
+
+def _line_order_steps(scenario: Scenario) -> list[object]:
+    return [
+        step.order
+        for step in scenario.steps
+        if isinstance(step, OrderStep)
+        and isinstance(
+            step.order,
+            (LineIntent, LineAdvanceIntent, LineWheelIntent, DetachIntent, RejoinIntent),
+        )
+    ]
+
+
+def _line_checks_for(
+    scenario: Scenario, since: str
+) -> list[LineSlotsCheck | LineOrderCheck | MinGapCheck]:
+    return [
+        step
+        for step in scenario.steps
+        if isinstance(step, (LineSlotsCheck, LineOrderCheck, MinGapCheck)) and step.since == since
+    ]
+
+
+def test_line_advance_scenario_forms_then_advances_the_group() -> None:
+    scenario = ScenarioRepository(SCENARIOS).read("line_advance")
+    assert scenario.battle == "test1"
+    assert scenario.time_limit_s == 720
+    orders = _line_order_steps(scenario)
+    assert orders[0] == LineIntent(z=-210)
+    assert orders[1] == LineAdvanceIntent(distance=60)
+    formed = _line_checks_for(scenario, "before_form")
+    advanced = _line_checks_for(scenario, "before_advance")
+    assert [type(step) for step in formed] == [LineSlotsCheck, LineOrderCheck, MinGapCheck]
+    assert [type(step) for step in advanced] == [LineSlotsCheck, LineOrderCheck, MinGapCheck]
+    assert formed[0].units == _LINE_UNITS_TEST1
+    assert (formed[0].x, formed[0].z, formed[0].angle, formed[0].width) == (0.0, -210.0, 0.0, 280.0)
+    assert (advanced[0].x, advanced[0].z, advanced[0].angle, advanced[0].width) == (
+        0.0,
+        -150.0,
+        0.0,
+        280.0,
+    )
+    assert all(step.min_m == 60 for step in (*formed, *advanced) if isinstance(step, MinGapCheck))
+
+
+def test_line_wheel_scenario_forms_then_wheels_the_left_end() -> None:
+    scenario = ScenarioRepository(SCENARIOS).read("line_wheel")
+    assert scenario.battle == "test1"
+    assert scenario.time_limit_s == 720
+    orders = _line_order_steps(scenario)
+    assert orders[0] == LineIntent(z=-210)
+    assert orders[1] == LineWheelIntent(end="left", angle=30)
+    wheeled = _line_checks_for(scenario, "before_wheel")
+    assert [type(step) for step in wheeled] == [LineSlotsCheck, LineOrderCheck, MinGapCheck]
+    assert wheeled[0].units == _LINE_UNITS_TEST1
+    assert wheeled[0].z == pytest.approx(-157.5)
+    assert wheeled[0].angle == 30
+    assert wheeled[0].width == 280
+    assert wheeled[0].x == pytest.approx(14.067)
+    assert wheeled[2].min_m == 60
+
+
+def test_detach_rejoin_scenario_moves_unit_7_aside_then_puts_it_back() -> None:
+    scenario = ScenarioRepository(SCENARIOS).read("detach_rejoin")
+    assert scenario.battle == "test1"
+    assert scenario.time_limit_s == 720
+    orders = _line_order_steps(scenario)
+    assert orders[0] == LineIntent(z=-210)
+    assert orders[1] == DetachIntent(unit=7)
+    assert orders[2] == RejoinIntent(unit=7)
+    moved = [
+        step.order
+        for step in scenario.steps
+        if isinstance(step, OrderStep) and isinstance(step.order, MoveIntent)
+    ]
+    assert moved == [MoveIntent(unit=7, x=205.0, z=-210.0, run=False, angle=0.0, width=70.0)]
+    held = [
+        step
+        for step in scenario.steps
+        if isinstance(step, MovedCheck) and step.max_m == 20 and step.since == "detached"
+    ]
+    assert [step.unit for step in held] == ["a2.1.3", "a2.1.5", "a2.1.6"]
+    rejoined = _line_checks_for(scenario, "before_rejoin")
+    assert [type(step) for step in rejoined] == [LineSlotsCheck, LineOrderCheck, MinGapCheck]
+    assert (rejoined[0].x, rejoined[0].z, rejoined[0].angle, rejoined[0].width) == (
+        0.0,
+        -210.0,
+        0.0,
+        280.0,
+    )
+
+
+def test_scenario_decider_expands_a_line_order_into_one_group_move() -> None:
+    clock = _Clock()
+    saved: list[ScenarioProgress] = []
+    scenario = Scenario.model_validate(
+        {"name": "t", "steps": [{"order": {"action": "line", "z": -210}}]}
+    )
+    book = AbilityBook(
+        {},
+        {
+            3: "Inf_Line_Austrian_German_Fusiliers",
+            4: "Inf_Light_Austrian_Grenzers",
+            5: "Inf_Line_Austrian_German_Fusiliers",
+            6: "Inf_Gren_Austrian_German_Grenadiers",
+            7: "Inf_Militia_Austrian_Landwehr",
+        },
+    )
+    decider = ScenarioDecider(
+        scenario,
+        lambda p: saved.append(p.model_copy(deep=True)),
+        lambda label: Path(f"{label}.png"),
+        clock=clock,
+        abilities=book,
+    )
+    state = BattleState(
+        tick=4,
+        units=[
+            Unit(alliance=2, army=1, index=3, x=-120, z=-360, men=100, type=UnitType.inf),
+            Unit(alliance=2, army=1, index=4, x=-240, z=-360, men=100, type=UnitType.inf),
+            Unit(alliance=2, army=1, index=5, x=0, z=-380, men=100, type=UnitType.inf),
+            Unit(alliance=2, army=1, index=6, x=120, z=-360, men=100, type=UnitType.inf),
+            Unit(alliance=2, army=1, index=7, x=240, z=-360, men=100, type=UnitType.inf),
+            Unit(alliance=1, army=1, index=4, x=0, z=360, men=100, type=UnitType.inf),
+        ],
+    )
+    sent = decider.decide(state, "")
+    groups = [order for order in sent.orders if isinstance(order, GroupMoveIntent)]
+    assert len(groups) == 1
+    assert groups[0].units == [3, 5, 6, 7]
+    assert groups[0].z == pytest.approx(-210.0)
+    assert groups[0].width == 280.0
+    assert 4 not in groups[0].units
+    assert not any(isinstance(order, LineIntent) for order in sent.orders)

@@ -102,7 +102,7 @@ def plan_advance(
 
 def general_holds_infantry(
     orders: Collection[OrderIntent],
-    line_orders: Collection[LineIntent],
+    line_orders: Collection[object],
     state: BattleState,
     our_alliance: int,
 ) -> bool:

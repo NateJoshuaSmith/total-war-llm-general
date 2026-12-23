@@ -6,12 +6,12 @@ from typing import Literal
 from tw_general.models.battle_state import BattleState, Unit, UnitType
 from tw_general.models.commander import AssignOrder, IntentOrder
 from tw_general.models.decision import (
+    LINE_COMMANDS,
     AbilityIntent,
     AttackIntent,
     CameraIntent,
     GroupMoveIntent,
     HaltIntent,
-    LineIntent,
     MoveIntent,
     OrderIntent,
     ReleaseIntent,
@@ -178,7 +178,7 @@ class OrderValidator:
         owners: Mapping[int, str] | None = None,
         squared: Collection[int] | None = None,
     ) -> RejectedOrder | None:
-        if isinstance(intent, LineIntent):
+        if isinstance(intent, LINE_COMMANDS):
             return RejectedOrder(intent, "line is expanded into moves", "line")
         if isinstance(intent, GroupMoveIntent):
             return self._group_move_problem(intent, ours, enemies, owner, owners, squared)
