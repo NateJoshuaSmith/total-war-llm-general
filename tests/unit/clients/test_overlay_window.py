@@ -6,10 +6,15 @@ import pytest
 from tw_general.clients.overlay_window import (
     OVERLAY_WIDTH,
     TK_DEFAULT_FONT,
+    WINDOW_ALPHA,
     ensure_tcl_library,
     overlay_box,
     pick_font_family,
 )
+
+
+def test_overlay_alpha_is_almost_opaque() -> None:
+    assert WINDOW_ALPHA == 0.97
 
 
 def test_font_picker_falls_back_when_palatino_linotype_is_missing() -> None:

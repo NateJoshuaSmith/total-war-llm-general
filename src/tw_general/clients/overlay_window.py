@@ -25,7 +25,7 @@ PARCHMENT_TOP = "#efe3c2"
 PARCHMENT_BOTTOM = "#dcc89a"
 PARCHMENT_EDGE = "#c4ae78"
 TRANSPARENT = "magenta"
-WINDOW_ALPHA = 0.92
+WINDOW_ALPHA = 0.97
 FONT_CHOICES = ("Palatino Linotype", "Georgia")
 TK_DEFAULT_FONT = "TkDefaultFont"
 CORNER = 7
@@ -54,6 +54,7 @@ class OverlayContent:
     orders: tuple[str, ...]
     rejected: tuple[str, ...]
     status: str
+    studying: str
 
 
 class OverlayStartError(Exception):
@@ -229,6 +230,10 @@ class OverlayWindow:
             if content.status:
                 y = self._draw_text(
                     PANEL_PADX, y + 8, content.status, self._font(8, "italic"), wrap, INK
+                )
+            if content.studying:
+                y = self._draw_text(
+                    PANEL_PADX, y + 2, content.studying, self._font(8, "italic"), wrap, INK
                 )
         height = min(max(y + PANEL_PADY + 4, 1), max_height)
         self._paint_panel(width, height)

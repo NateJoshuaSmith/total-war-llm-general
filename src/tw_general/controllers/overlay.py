@@ -36,6 +36,7 @@ def _paint(view: OverlayView) -> OverlayContent:
         orders=view.orders,
         rejected=view.rejected,
         status=view.status,
+        studying=view.studying,
     )
 
 

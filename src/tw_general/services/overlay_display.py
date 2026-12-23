@@ -26,6 +26,7 @@ class OverlayView:
     orders: tuple[str, ...]
     rejected: tuple[str, ...]
     status: str
+    studying: str
 
     def lines(self) -> tuple[str, ...]:
         shown = [self.header, self.subtitle]
@@ -39,6 +40,8 @@ class OverlayView:
         shown.extend(self.rejected)
         if self.status:
             shown.append(self.status)
+        if self.studying:
+            shown.append(self.studying)
         return tuple(shown)
 
 
@@ -48,8 +51,9 @@ def format_decisions(text: str) -> OverlayView:
     Orders are the last 5 accepted orders across decisions, so a later decision
     with no orders keeps the previous list. An empty file, a file with only
     requests, or a half-written last line that leaves no complete decision
-    shows the surveying message. A request newer than the latest decision
-    shows that Claude is studying the field.
+    shows the surveying message. Once there is a decision the status is
+    `Decided in N s`. `Claude is studying the field…` is a second line only
+    when the newest request id is at least 2 higher than the latest decision id.
     """
     records = _complete_records(text)
     decisions = [record for record in records if _is_general(record, "decision")]
@@ -64,6 +68,7 @@ def format_decisions(text: str) -> OverlayView:
             (),
             (),
             SURVEYING,
+            "",
         )
     latest = decisions[-1]
     plan = latest.get("plan")
@@ -73,6 +78,7 @@ def format_decisions(text: str) -> OverlayView:
         orders.extend(_order_lines(decision.get("accepted")))
     rejected = _rejected_lines(latest.get("rejected"))
     quoted = _quoted_plan(plan_text)
+    status, studying = _status(records, latest)
     return OverlayView(
         False,
         HEADER,
@@ -82,7 +88,8 @@ def format_decisions(text: str) -> OverlayView:
         ORDERS_HEADING,
         tuple(orders[-_LAST_ORDERS:]),
         tuple(rejected),
-        _status(records, latest),
+        status,
+        studying,
     )
 
 
@@ -108,20 +115,32 @@ def _is_general(record: dict[str, object], kind: str) -> bool:
     return wing in (None, "general")
 
 
-def _status(records: list[dict[str, object]], latest: dict[str, object]) -> str:
-    last_decision = -1
-    last_request = -1
-    for index, record in enumerate(records):
-        if _is_general(record, "decision"):
-            last_decision = index
-        elif _is_general(record, "request"):
-            last_request = index
-    if last_request > last_decision:
-        return STUDYING
+def _status(records: list[dict[str, object]], latest: dict[str, object]) -> tuple[str, str]:
     seconds = _seconds_value(latest.get("seconds"))
-    if seconds is None:
-        return ""
-    return f"Decided in {int(round(seconds))} s"
+    decided = "" if seconds is None else f"Decided in {int(round(seconds))} s"
+    decision_id = _record_id(latest)
+    request_id = _newest_request_id(records)
+    studying = ""
+    if decision_id is not None and request_id is not None and request_id >= decision_id + 2:
+        studying = STUDYING
+    return decided, studying
+
+
+def _newest_request_id(records: list[dict[str, object]]) -> int | None:
+    newest: int | None = None
+    for record in records:
+        if _is_general(record, "request"):
+            request_id = _record_id(record)
+            if request_id is not None:
+                newest = request_id
+    return newest
+
+
+def _record_id(record: dict[str, object]) -> int | None:
+    value = record.get("id")
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
 
 
 def _quoted_plan(plan: str) -> str:
