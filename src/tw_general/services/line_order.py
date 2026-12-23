@@ -16,6 +16,8 @@ from tw_general.services.unit_abilities import AbilityBook
 
 LINE_MARK = "line"
 LINE_WIDTH_M = 90.0
+LINE_WIDTH_MIN_M = 30.0
+LINE_GAP_M = 12.0
 LINE_SLOT_M = 15.0
 SQUARE_ABILITY = "square_formation"
 LIGHT_PREFIX = "Inf_Light_"
@@ -28,8 +30,8 @@ RESERVE_MIN_ROW = 4
 
 
 def line_width(spacing: float) -> float:
-    """Formation width for a row move: the spacing, never above 90 m."""
-    return min(spacing, LINE_WIDTH_M)
+    """Formation width for a row move: spacing minus the gap, 30 to 90 m."""
+    return max(LINE_WIDTH_MIN_M, min(spacing - LINE_GAP_M, LINE_WIDTH_M))
 
 
 class LineFront:
@@ -157,11 +159,12 @@ def line_moves(
 
     Cavalry and guns stay out. Routing, shattered, dead and gone units are
     skipped. Light infantry leave the row and skirmish ahead of it. Units
-    that can form square take the two ends, strongest outermost. Units that
-    cannot form square take the middle, then the rest fill in by men. Ties
-    keep the lower unit index first. A unit already in square, or already
-    within 15 m of its slot, is left where it is. Units in ``skip`` keep
-    their current job and are not walked back to a slot.
+    that can form square take the two ends. Which end each takes follows
+    where they stand now: the one further left takes the left end. The
+    middle is filled in current left-to-right order. Ties keep the lower
+    unit index first. A unit already in square, or already within 15 m of
+    its slot, is left where it is. Units in ``skip`` keep their current job
+    and are not walked back to a slot.
     """
     units = _line_units(state, our_alliance)
     if not units:
@@ -244,7 +247,12 @@ def pick_reserve(units: list[Unit], abilities: AbilityBook | None = None) -> Uni
 
 
 def slot_units(units: list[Unit], can_square: Callable[[Unit], bool]) -> list[Unit]:
-    """Left-to-right slot order for one line."""
+    """Left-to-right slot order for one line.
+
+    Square-capable units hold the two ends. The two strongest are chosen
+    for those ends; which end each takes follows current x, then index.
+    Everyone else takes the middle in current left-to-right order.
+    """
     square = sorted(
         (unit for unit in units if can_square(unit)),
         key=lambda unit: (-unit.men, unit.index),
@@ -259,14 +267,17 @@ def slot_units(units: list[Unit], can_square: Callable[[Unit], bool]) -> list[Un
     if count == 1:
         return [square[0] if square else plain[0]]
 
-    left = square.pop(0) if square else None
-    right = square.pop(0) if square else None
+    ends: list[Unit] = []
+    if square:
+        ends.append(square.pop(0))
+    if square:
+        ends.append(square.pop(0))
     middle = [*plain, *square]
-    if left is None:
-        left = middle.pop(0)
-    if right is None:
-        right = middle.pop(0)
-    return [left, *middle, right]
+    while len(ends) < 2:
+        ends.append(middle.pop(0))
+    ends.sort(key=lambda unit: (unit.x, unit.index))
+    middle.sort(key=lambda unit: (unit.x, unit.index))
+    return [ends[0], *middle, ends[1]]
 
 
 def line_problem(line: LineIntent, max_coord: float) -> str | None:

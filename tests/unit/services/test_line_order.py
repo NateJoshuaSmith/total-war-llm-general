@@ -16,6 +16,7 @@ from tw_general.services.line_order import (
     LineFront,
     light_mode_orders,
     line_moves,
+    line_width,
     skirmish_on_orders,
     slot_units,
 )
@@ -88,7 +89,7 @@ def test_five_units_take_even_slots_on_the_row() -> None:
     moves = line_moves(state, 2, LineIntent(z=200), book)
     row = [move for move in moves if move.unit != 4]
     assert [move.unit for move in row] == [3, 7, 5]
-    assert [move.x for move in row] == [-70.0, 0.0, 70.0]
+    assert [move.x for move in row] == [-82.0, 0.0, 82.0]
     assert all(move.z == 200 for move in row)
     assert all(move.run is False for move in moves)
     assert all(move.width == 70 for move in row)
@@ -122,6 +123,61 @@ def test_ties_keep_the_lower_unit_index() -> None:
     assert [unit.index for unit in ordered] == [3, 4, 5]
 
 
+def _square_ends(unit: Unit) -> bool:
+    return unit.index in {1, 4}
+
+
+def test_a_line_keeps_units_on_the_side_where_they_stand() -> None:
+    units = [
+        _unit(2, 1, -30, 0, men=120),
+        _unit(2, 2, -10, 0, men=80),
+        _unit(2, 3, 10, 0, men=90),
+        _unit(2, 4, 30, 0, men=110),
+    ]
+    ordered = slot_units(units, _square_ends)
+    assert [unit.index for unit in ordered] == [1, 2, 3, 4]
+
+
+def test_swapped_ends_take_the_side_where_they_stand() -> None:
+    units = [
+        _unit(2, 4, -30, 0, men=110),
+        _unit(2, 2, -10, 0, men=80),
+        _unit(2, 3, 10, 0, men=90),
+        _unit(2, 1, 30, 0, men=120),
+    ]
+    ordered = slot_units(units, _square_ends)
+    assert [unit.index for unit in ordered] == [4, 2, 3, 1]
+
+
+def test_middle_units_keep_their_current_order_not_men() -> None:
+    units = [
+        _unit(2, 1, -30, 0, men=120),
+        _unit(2, 3, -10, 0, men=80),
+        _unit(2, 2, 10, 0, men=110),
+        _unit(2, 4, 30, 0, men=100),
+    ]
+    ordered = slot_units(units, _square_ends)
+    assert [unit.index for unit in ordered] == [1, 3, 2, 4]
+
+
+def test_the_line_template_uses_the_same_slot_rules() -> None:
+    ours = [
+        _unit(2, 1, -30, 0, men=120),
+        _unit(2, 2, -10, 0, men=80),
+        _unit(2, 3, 10, 0, men=90),
+        _unit(2, 4, 30, 0, men=110),
+        _unit(2, 5, 0, -20, men=200),
+    ]
+    book = _book(
+        {1: _LINE, 2: _MILITIA, 3: _MILITIA, 4: _LINE, 5: _MILITIA},
+        _TABLE,
+    )
+    front = LineFront()
+    front.remember_line(_state(*ours, _unit(1, 1, 0, 400)), 2, LineIntent(z=200), book)
+    assert front.reserve == 5
+    assert front.slots == [1, 2, 3, 4]
+
+
 def test_line_skips_a_squared_unit() -> None:
     state, book = _five()
     moves = line_moves(state, 2, LineIntent(z=200), book, squared={3})
@@ -133,7 +189,7 @@ def test_line_skips_a_unit_already_in_its_slot() -> None:
     placed = []
     for unit in state.units:
         if unit.alliance == 2 and unit.index == 3:
-            placed.append(unit.model_copy(update={"x": -70.0, "z": 200.0}))
+            placed.append(unit.model_copy(update={"x": -82.0, "z": 200.0}))
         else:
             placed.append(unit)
     moves = line_moves(_state(*placed), 2, LineIntent(z=200), book)
@@ -147,7 +203,7 @@ def test_line_still_moves_a_unit_just_outside_its_slot() -> None:
     placed = []
     for unit in state.units:
         if unit.alliance == 2 and unit.index == 3:
-            placed.append(unit.model_copy(update={"x": -70.0, "z": 184.0}))
+            placed.append(unit.model_copy(update={"x": -82.0, "z": 184.0}))
         else:
             placed.append(unit)
     moves = line_moves(_state(*placed), 2, LineIntent(z=200), book)
@@ -182,12 +238,18 @@ def test_a_bad_spacing_is_rejected_with_a_plain_reason(spacing: float) -> None:
         LineIntent(z=200, spacing=spacing)
 
 
-@pytest.mark.parametrize("spacing", [50, 70, 140])
+@pytest.mark.parametrize("spacing", [50, 82, 140])
 def test_a_spacing_in_range_is_accepted(spacing: float) -> None:
     assert LineIntent(z=200, spacing=spacing).spacing == spacing
 
 
-def test_row_width_follows_spacing_and_never_goes_above_90() -> None:
+def test_line_width_leaves_a_gap_and_stays_between_30_and_90() -> None:
+    assert line_width(82) == 70
+    assert line_width(40) == 30
+    assert line_width(200) == 90
+
+
+def test_row_width_follows_spacing_minus_the_gap() -> None:
     state, book = _five()
     tight = [
         move for move in line_moves(state, 2, LineIntent(z=200, spacing=50), book) if move.z == 200
@@ -197,7 +259,7 @@ def test_row_width_follows_spacing_and_never_goes_above_90() -> None:
     ]
     assert tight
     assert wide
-    assert all(move.width == 50 for move in tight)
+    assert all(move.width == 38 for move in tight)
     assert all(move.width == 90 for move in wide)
 
 
@@ -331,7 +393,7 @@ def test_send_accepts_a_line_order(tmp_path: Path) -> None:
     assert code == EXIT_OK
     assert "sent: 1 orders" in text
     saved = json.loads((folder / "decision.json").read_text(encoding="utf-8"))
-    assert saved["orders"] == [{"action": "line", "z": 200, "x_center": 0.0, "spacing": 70.0}]
+    assert saved["orders"] == [{"action": "line", "z": 200, "x_center": 0.0, "spacing": 82.0}]
 
 
 def test_send_rejects_a_bad_spacing(tmp_path: Path) -> None:
@@ -400,7 +462,7 @@ def test_no_light_infantry_keeps_the_old_row() -> None:
     book = _book({3: _LINE, 5: _LINE, 6: _LINE, 7: _MILITIA}, _TABLE)
     moves = line_moves(state, 2, LineIntent(z=200), book)
     assert [move.unit for move in moves] == [3, 7, 5]
-    assert [move.x for move in moves] == [-70.0, 0.0, 70.0]
+    assert [move.x for move in moves] == [-82.0, 0.0, 82.0]
     assert all(move.z == 200 for move in moves)
     assert skirmish_on_orders(state, 2, book) == []
     assert light_mode_orders(state, 2, book) == []

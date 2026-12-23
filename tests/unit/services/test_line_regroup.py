@@ -135,7 +135,7 @@ def test_a_unit_facing_away_gets_a_facing_only_order() -> None:
     assert order.x == unit.x
     assert order.z == unit.z
     assert order.run is False
-    assert order.width == 70
+    assert order.width == 58
     assert order.angle == 0.0
 
 
