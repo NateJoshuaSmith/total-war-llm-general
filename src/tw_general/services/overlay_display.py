@@ -1,44 +1,75 @@
-"""Turn the decision log into the lines the overlay shows. Pure, no I/O."""
+"""Turn the decision log into the dispatch the overlay shows. Pure, no I/O."""
 
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass
 
-WAITING = "Waiting for the general…"
+HEADER = "C L A U D E"
+SUBTITLE = "Commanding General"
+SIGNATURE = "- Claude"
+ORDERS_HEADING = "Claude's orders"
+SURVEYING = "Claude is surveying the battlefield…"
+STUDYING = "Claude is studying the field…"
 _LAST_ORDERS = 5
+_REASON_LIMIT = 90
 
 
 @dataclass(frozen=True)
 class OverlayView:
-    waiting: bool
+    surveying: bool
+    header: str
+    subtitle: str
     plan: str
+    signature: str
+    orders_heading: str
     orders: tuple[str, ...]
     rejected: tuple[str, ...]
-    seconds: float | None
+    status: str
+    studying: str
 
     def lines(self) -> tuple[str, ...]:
-        if self.waiting:
-            return (WAITING,)
-        shown = [self.plan] if self.plan else []
+        shown = [self.header, self.subtitle]
+        if self.plan:
+            shown.append(self.plan)
+            if self.signature:
+                shown.append(self.signature)
+        if self.orders_heading:
+            shown.append(self.orders_heading)
         shown.extend(self.orders)
         shown.extend(self.rejected)
-        if self.seconds is not None:
-            shown.append(f"Decision took {_seconds(self.seconds)} s")
-        return tuple(shown) if shown else (WAITING,)
+        if self.status:
+            shown.append(self.status)
+        if self.studying:
+            shown.append(self.studying)
+        return tuple(shown)
 
 
 def format_decisions(text: str) -> OverlayView:
-    """Latest general decision as plan, last orders, rejections, and seconds.
+    """Latest general decision as a signed dispatch, last orders, and status.
 
     Orders are the last 5 accepted orders across decisions, so a later decision
     with no orders keeps the previous list. An empty file, a file with only
     requests, or a half-written last line that leaves no complete decision
-    shows the waiting message.
+    shows the surveying message. Once there is a decision the status is
+    `Decided in N s`. `Claude is studying the field…` is a second line only
+    when the newest request id is at least 2 higher than the latest decision id.
     """
-    decisions = _general_decisions(text)
+    records = _complete_records(text)
+    decisions = [record for record in records if _is_general(record, "decision")]
     if not decisions:
-        return OverlayView(True, "", (), (), None)
+        return OverlayView(
+            True,
+            HEADER,
+            SUBTITLE,
+            "",
+            "",
+            "",
+            (),
+            (),
+            SURVEYING,
+            "",
+        )
     latest = decisions[-1]
     plan = latest.get("plan")
     plan_text = plan.strip() if isinstance(plan, str) else ""
@@ -46,12 +77,24 @@ def format_decisions(text: str) -> OverlayView:
     for decision in decisions:
         orders.extend(_order_lines(decision.get("accepted")))
     rejected = _rejected_lines(latest.get("rejected"))
-    seconds = _seconds_value(latest.get("seconds"))
-    return OverlayView(False, plan_text, tuple(orders[-_LAST_ORDERS:]), tuple(rejected), seconds)
+    quoted = _quoted_plan(plan_text)
+    status, studying = _status(records, latest)
+    return OverlayView(
+        False,
+        HEADER,
+        SUBTITLE,
+        quoted,
+        SIGNATURE if quoted else "",
+        ORDERS_HEADING,
+        tuple(orders[-_LAST_ORDERS:]),
+        tuple(rejected),
+        status,
+        studying,
+    )
 
 
-def _general_decisions(text: str) -> list[dict[str, object]]:
-    decisions: list[dict[str, object]] = []
+def _complete_records(text: str) -> list[dict[str, object]]:
+    records: list[dict[str, object]] = []
     for line in text.splitlines():
         stripped = line.strip()
         if not stripped:
@@ -60,13 +103,50 @@ def _general_decisions(text: str) -> list[dict[str, object]]:
             record = json.loads(stripped)
         except json.JSONDecodeError:
             continue
-        if not isinstance(record, dict) or record.get("kind") != "decision":
-            continue
-        wing = record.get("wing")
-        if wing not in (None, "general"):
-            continue
-        decisions.append(record)
-    return decisions
+        if isinstance(record, dict):
+            records.append(record)
+    return records
+
+
+def _is_general(record: dict[str, object], kind: str) -> bool:
+    if record.get("kind") != kind:
+        return False
+    wing = record.get("wing")
+    return wing in (None, "general")
+
+
+def _status(records: list[dict[str, object]], latest: dict[str, object]) -> tuple[str, str]:
+    seconds = _seconds_value(latest.get("seconds"))
+    decided = "" if seconds is None else f"Decided in {int(round(seconds))} s"
+    decision_id = _record_id(latest)
+    request_id = _newest_request_id(records)
+    studying = ""
+    if decision_id is not None and request_id is not None and request_id >= decision_id + 2:
+        studying = STUDYING
+    return decided, studying
+
+
+def _newest_request_id(records: list[dict[str, object]]) -> int | None:
+    newest: int | None = None
+    for record in records:
+        if _is_general(record, "request"):
+            request_id = _record_id(record)
+            if request_id is not None:
+                newest = request_id
+    return newest
+
+
+def _record_id(record: dict[str, object]) -> int | None:
+    value = record.get("id")
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def _quoted_plan(plan: str) -> str:
+    if not plan:
+        return ""
+    return f"\u201c{plan}\u201d"
 
 
 def _order_lines(accepted: object) -> list[str]:
@@ -90,8 +170,14 @@ def _rejected_lines(rejected: object) -> list[str]:
         order = describe_order(item.get("order")) or "order"
         reason = item.get("reason")
         reason_text = reason if isinstance(reason, str) and reason else "rejected"
-        lines.append(f"Rejected: {order} ({reason_text})")
+        lines.append(f"Refused by the staff: {order} - {_short_reason(reason_text)}")
     return lines
+
+
+def _short_reason(reason: str) -> str:
+    if len(reason) <= _REASON_LIMIT:
+        return reason
+    return reason[:_REASON_LIMIT].rstrip() + "…"
 
 
 def describe_order(order: object) -> str:
@@ -152,9 +238,3 @@ def _seconds_value(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
     return float(value)
-
-
-def _seconds(value: float) -> str:
-    if value == int(value):
-        return str(int(value))
-    return f"{value:.3f}".rstrip("0").rstrip(".")
