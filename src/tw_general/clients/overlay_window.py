@@ -10,12 +10,18 @@ from collections.abc import Callable
 from pathlib import Path
 
 WINDOW_CLASS = "Napoleon"
-OVERLAY_WIDTH = 450
+OVERLAY_WIDTH = 340
 MARGIN = 16
+MENU_OFFSET_1080 = 100
+MAX_HEIGHT_FRACTION = 0.4
+PANEL_PADX = 8
+PANEL_PADY = 6
+WRAPLENGTH = OVERLAY_WIDTH - 2 * PANEL_PADX
 PANEL = "#1c1c1c"
 TEXT = "#f2f2f2"
 WAITING = "Waiting for the general…"
 TRANSPARENT = "magenta"
+WINDOW_ALPHA = 0.85
 
 GWL_EXSTYLE = -20
 WS_EX_TRANSPARENT = 0x00000020
@@ -64,15 +70,19 @@ class OverlayWindow:
             self._root.attributes("-transparentcolor", TRANSPARENT)
         except tk.TclError:
             pass
-        self._panel = tk.Frame(self._root, bg=PANEL, padx=12, pady=10)
-        self._panel.pack(fill="both", expand=True)
+        try:
+            self._root.attributes("-alpha", WINDOW_ALPHA)
+        except tk.TclError:
+            pass
+        self._panel = tk.Frame(self._root, bg=PANEL, padx=PANEL_PADX, pady=PANEL_PADY)
+        self._panel.pack(fill="x")
         self._plan = tk.Label(
             self._panel,
             text=WAITING,
             bg=PANEL,
             fg=TEXT,
-            font=("Segoe UI", 14, "bold"),
-            wraplength=OVERLAY_WIDTH - 40,
+            font=("Segoe UI", 11, "bold"),
+            wraplength=WRAPLENGTH,
             justify="left",
             anchor="w",
         )
@@ -82,8 +92,8 @@ class OverlayWindow:
             text="",
             bg=PANEL,
             fg=TEXT,
-            font=("Segoe UI", 10),
-            wraplength=OVERLAY_WIDTH - 40,
+            font=("Segoe UI", 9),
+            wraplength=WRAPLENGTH,
             justify="left",
             anchor="w",
         )
@@ -155,14 +165,20 @@ class OverlayWindow:
         )
 
     def _place(self) -> None:
-        x, y, width, height = overlay_box()
+        x, y, width, max_height = overlay_box()
+        self._root.update_idletasks()
+        height = min(max(self._root.winfo_reqheight(), 1), max_height)
         self._root.geometry(f"{width}x{height}+{x}+{y}")
 
 
 def overlay_box(
     client: tuple[int, int, int, int] | None = None,
 ) -> tuple[int, int, int, int]:
-    """Top-right of the game client area, or of the screen if the game is missing."""
+    """Left of the game client, below the Menu bar, or of the screen if the game is missing.
+
+    The fourth value is the height cap (40 percent of the client height). Tk sizes
+    the window to its content up to that cap.
+    """
     if client is None:
         client = game_client_rect()
     if client is None:
@@ -171,10 +187,10 @@ def overlay_box(
     else:
         left, top, width, height = client
     box_w = min(OVERLAY_WIDTH, max(200, width - 2 * MARGIN))
-    box_h = min(360, max(120, height - 2 * MARGIN))
-    x = left + width - box_w - MARGIN
-    y = top + MARGIN
-    return x, y, box_w, box_h
+    max_h = max(1, int(height * MAX_HEIGHT_FRACTION))
+    x = left + MARGIN
+    y = top + int(round(MENU_OFFSET_1080 * height / 1080))
+    return x, y, box_w, max_h
 
 
 def game_client_rect() -> tuple[int, int, int, int] | None:

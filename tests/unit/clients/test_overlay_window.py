@@ -6,12 +6,20 @@ import pytest
 from tw_general.clients.overlay_window import OVERLAY_WIDTH, ensure_tcl_library, overlay_box
 
 
-def test_overlay_sits_in_the_top_right_of_the_game_client() -> None:
-    x, y, width, height = overlay_box((100, 40, 1920, 1080))
+def test_overlay_sits_on_the_left_below_the_menu() -> None:
+    x, y, width, max_height = overlay_box((100, 40, 1920, 1080))
+    assert width == OVERLAY_WIDTH == 340
+    assert x == 100 + 16
+    assert y == 40 + 100
+    assert max_height == int(1080 * 0.4)
+
+
+def test_overlay_menu_offset_and_height_cap_scale_with_client_height() -> None:
+    x, y, width, max_height = overlay_box((0, 0, 1280, 720))
     assert width == OVERLAY_WIDTH
-    assert x == 100 + 1920 - OVERLAY_WIDTH - 16
-    assert y == 40 + 16
-    assert height <= 360
+    assert x == 16
+    assert y == round(100 * 720 / 1080)
+    assert max_height == int(720 * 0.4)
 
 
 def test_sets_tcl_and_tk_library_from_the_base_prefix(
