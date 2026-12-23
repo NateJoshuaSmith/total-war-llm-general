@@ -8,6 +8,8 @@ from tw_general.services.overlay_display import (
     SUBTITLE,
     SURVEYING,
     describe_order,
+    describe_reflex,
+    describe_staff,
     format_decisions,
 )
 
@@ -231,3 +233,141 @@ def test_plain_english_orders() -> None:
     assert describe_order({"action": "attack", "unit": 5, "target": 12, "run": True}) == (
         "Unit 5: attack unit 12"
     )
+
+
+def test_claude_orders_include_marked_orders_with_their_phrases() -> None:
+    text = "\n".join(
+        [
+            '{"kind": "decision", "plan": "Hold", "accepted": ['
+            '{"action": "halt", "unit": 3},'
+            '{"action": "move", "unit": 3, "x": -70.0, "z": 205.0, "run": false, "mark": "line"},'
+            '{"action": "move", "unit": 7, "x": 0.0, "z": 205.0, "run": false, "mark": "regroup"},'
+            '{"action": "move", "unit": 2, "x": 10.0, "z": 80.0, "run": true, "mark": "guns"},'
+            '{"action": "halt", "unit": 6, "mark": "reserve"},'
+            '{"action": "move", "unit": 4, "x": 0.0, "z": 180.0, "run": false, "mark": "withdraw"},'
+            '{"action": "move", "unit": 5, "x": 20.0, "z": 160.0, "run": true, "mark": "join"},'
+            '{"action": "move", "unit": 5, "x": 8.0, "z": 150.0, "run": false, '
+            '"mark": "auto-engage"},'
+            '{"action": "attack", "unit": 1, "target": 9, "run": true, "mark": "cavalry"}'
+            '], "rejected": [], "seconds": 5}',
+        ]
+    )
+    view = format_decisions(text)
+    assert view.orders_heading == ORDERS_HEADING
+    assert view.orders == (
+        "Unit 6: holds as flank reserve",
+        "Unit 4: skirmishers fall back",
+        "Unit 5: joins the fight",
+        "Unit 5: closes to musket range",
+        "Unit 1: cavalry charge",
+    )
+    assert "Staff actions" not in view.lines()
+    assert "Unit 3: halt" not in view.orders
+    assert "Unit 3: forms the line at (-70, 205)" not in view.orders
+
+
+def test_marked_phrases_cover_the_known_marks_and_unknown_marks_fall_back() -> None:
+    assert describe_staff(
+        {"action": "move", "unit": 3, "x": -70.0, "z": 205.0, "run": False, "mark": "line"}
+    ) == ("Unit 3: forms the line at (-70, 205)")
+    assert describe_staff(
+        {"action": "move", "unit": 7, "x": 0.0, "z": 205.0, "run": False, "mark": "regroup"}
+    ) == ("Unit 7: regroups to (0, 205)")
+    assert describe_staff({"action": "move", "unit": 2, "mark": "guns"}) == (
+        "Unit 2: guns move into range"
+    )
+    assert describe_staff({"action": "halt", "unit": 6, "mark": "reserve"}) == (
+        "Unit 6: holds as flank reserve"
+    )
+    assert describe_staff({"action": "move", "unit": 4, "mark": "withdraw"}) == (
+        "Unit 4: skirmishers fall back"
+    )
+    assert describe_staff({"action": "move", "unit": 5, "mark": "join"}) == (
+        "Unit 5: joins the fight"
+    )
+    assert describe_staff({"action": "move", "unit": 5, "mark": "auto-engage"}) == (
+        "Unit 5: closes to musket range"
+    )
+    assert describe_staff({"action": "attack", "unit": 1, "target": 9, "mark": "cavalry"}) == (
+        "Unit 1: cavalry charge"
+    )
+    assert describe_staff(
+        {"action": "move", "unit": 8, "x": 12.0, "z": 4.0, "run": True, "mark": "mystery"}
+    ) == ("Unit 8: move to (12, 4), running")
+    view = format_decisions(
+        '{"kind": "decision", "plan": "Hold", "accepted": ['
+        '{"action": "move", "unit": 8, "x": 12.0, "z": 4.0, "run": true, "mark": "mystery"}'
+        '], "rejected": [], "seconds": 5}'
+    )
+    assert view.orders == ("Unit 8: move to (12, 4), running",)
+
+
+def test_reflex_lines_appear_under_claude_orders() -> None:
+    assert describe_reflex({"kind": "reflex", "unit": 6, "action": "square"}) == (
+        "Unit 6: forms square against cavalry"
+    )
+    assert describe_reflex({"kind": "reflex", "unit": 6, "action": "unsquare"}) == (
+        "Unit 6: leaves square"
+    )
+    assert describe_reflex({"kind": "reflex", "unit": 3, "action": "face"}) == (
+        "Unit 3: turns to face the enemy"
+    )
+    text = "\n".join(
+        [
+            '{"kind": "decision", "plan": "Hold", "accepted": ['
+            '{"action": "halt", "unit": 3}'
+            '], "rejected": [], "seconds": 5}',
+            '{"kind": "reflex", "tick": 8, "unit": 6, "action": "square"}',
+            '{"kind": "reflex", "tick": 9, "unit": 6, "action": "unsquare"}',
+            '{"kind": "reflex", "tick": 10, "unit": 3, "action": "face"}',
+        ]
+    )
+    view = format_decisions(text)
+    assert view.orders == (
+        "Unit 3: halt",
+        "Unit 6: forms square against cavalry",
+        "Unit 6: leaves square",
+        "Unit 3: turns to face the enemy",
+    )
+    assert "Staff actions" not in view.lines()
+
+
+def test_merged_orders_keep_the_last_five_across_decisions() -> None:
+    text = "\n".join(
+        [
+            '{"kind": "decision", "plan": "Hold", "accepted": ['
+            '{"action": "halt", "unit": 8},'
+            '{"action": "move", "unit": 3, "x": -70.0, "z": 205.0, "run": false, "mark": "line"},'
+            '{"action": "move", "unit": 7, "x": 0.0, "z": 205.0, "run": false, "mark": "regroup"}'
+            '], "rejected": [], "seconds": 5}',
+            '{"kind": "reflex", "tick": 4, "unit": 6, "action": "square"}',
+            '{"kind": "decision", "plan": "Wait", "accepted": ['
+            '{"action": "move", "unit": 2, "mark": "guns"},'
+            '{"action": "halt", "unit": 6, "mark": "reserve"},'
+            '{"action": "move", "unit": 5, "mark": "join"}'
+            '], "rejected": [], "seconds": 4}',
+        ]
+    )
+    view = format_decisions(text)
+    assert view.orders == (
+        "Unit 7: regroups to (0, 205)",
+        "Unit 6: forms square against cavalry",
+        "Unit 2: guns move into range",
+        "Unit 6: holds as flank reserve",
+        "Unit 5: joins the fight",
+    )
+    assert "Unit 8: halt" not in view.orders
+    assert "Staff actions" not in view.lines()
+
+
+def test_wing_reflexes_are_left_out_of_claude_orders() -> None:
+    text = "\n".join(
+        [
+            '{"kind": "decision", "wing": "general", "plan": "Hold", "accepted": [], '
+            '"rejected": [], "seconds": 5}',
+            '{"kind": "reflex", "wing": "left", "tick": 4, "unit": 6, "action": "square"}',
+            '{"kind": "reflex", "wing": "general", "tick": 4, "unit": 6, "action": "square"}',
+        ]
+    )
+    view = format_decisions(text)
+    assert view.orders == ("Unit 6: forms square against cavalry",)

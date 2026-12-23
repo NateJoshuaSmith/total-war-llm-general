@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tw_general.models.battle_state import BattleState, Unit, UnitType
+from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit, UnitType
 from tw_general.models.decision import LineIntent, MoveIntent, ReleaseIntent, ToggleIntent
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.line_order import line_moves
@@ -510,3 +510,30 @@ def test_a_model_skirmish_toggle_still_wins_over_the_line(
     assert [(order.on,) for order in skirmish] == [(False,)]
     moved = {order.unit: order for order in sent.orders if isinstance(order, MoveIntent)}
     assert moved[4].z == 208.0
+
+
+def test_reflexes_are_logged_once_and_not_repeated_on_the_next_tick(tmp_path: Path) -> None:
+    decider = _decider(tmp_path)
+    first = _battle(4).model_copy(
+        update={
+            "reflexes": [
+                Reflex(unit=3, action=ReflexKind.square),
+                Reflex(unit=2, action=ReflexKind.face),
+            ]
+        }
+    )
+    decider.decide(first, "report")
+    logged = [line for line in _lines(tmp_path) if line["kind"] == "reflex"]
+    assert logged == [
+        {"kind": "reflex", "tick": 4, "unit": 3, "action": "square"},
+        {"kind": "reflex", "tick": 4, "unit": 2, "action": "face"},
+    ]
+    decider.decide(_battle(5), "report")
+    later = [line for line in _lines(tmp_path) if line["kind"] == "reflex"]
+    assert later == logged
+    again = _battle(6).model_copy(update={"reflexes": [Reflex(unit=3, action=ReflexKind.unsquare)]})
+    decider.decide(again, "report")
+    assert [line for line in _lines(tmp_path) if line["kind"] == "reflex"] == [
+        *logged,
+        {"kind": "reflex", "tick": 6, "unit": 3, "action": "unsquare"},
+    ]

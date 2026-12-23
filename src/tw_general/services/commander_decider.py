@@ -164,6 +164,7 @@ class CommanderDecider:
         self._last_owned: frozenset[int] | None = None
         self._squared: set[int] = set()
         self._last_squared: set[int] = set()
+        self._logged_reflexes: set[tuple[int, int, str]] = set()
         self._force_full = False
         self._idle_watch = IdleWatch()
         self._idle_ids: frozenset[str] = frozenset()
@@ -193,6 +194,7 @@ class CommanderDecider:
         self._last_owned = None
         self._squared = set()
         self._last_squared = set()
+        self._logged_reflexes = set()
         self._force_full = False
         self._idle_watch.clear()
         self._idle_ids = frozenset()
@@ -360,6 +362,21 @@ class CommanderDecider:
                 self._squared.add(reflex.unit)
             elif reflex.action is ReflexKind.unsquare:
                 self._squared.discard(reflex.unit)
+            action = str(reflex.action)
+            key = (state.tick, reflex.unit, action)
+            if key in self._logged_reflexes:
+                continue
+            self._logged_reflexes.add(key)
+            self._log.append(
+                self._tagged(
+                    {
+                        "kind": "reflex",
+                        "tick": state.tick,
+                        "unit": reflex.unit,
+                        "action": action,
+                    }
+                )
+            )
 
     def _note_square_orders(self, orders: Sequence[OrderIntent]) -> None:
         for order in orders:
