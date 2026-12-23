@@ -1101,15 +1101,18 @@ class CommanderDecider:
                 else:
                     pose, mark, extra_log = built
         elif extras and self._line_front.has_template():
-            pose = (
-                self._line_front.x_center,
-                self._line_front.z or 0.0,
-                self._line_front.angle,
-                self._line_front.axis,
-            )
             last = extras[-1]
             mark = DETACH_MARK if isinstance(last, DetachIntent) else REJOIN_MARK
             extra_log = {"unit": last.unit}
+            if any(isinstance(command, RejoinIntent) for command in extras):
+                pose = (
+                    self._line_front.x_center,
+                    self._line_front.z or 0.0,
+                    self._line_front.angle,
+                    self._line_front.axis,
+                )
+            else:
+                return self._halt_detached(state, accepted, extras, owners, rejected)
         if pose is None:
             return [], rejected
         self._line_front.set_pose(*pose)
@@ -1147,6 +1150,48 @@ class CommanderDecider:
             {
                 "order": _order_json(item.intent, mark=mark),
                 "reason": f"{mark}: {item.reason}",
+            }
+            for item in extra.rejected
+            if item.intent in proposed
+        )
+        return kept, rejected
+
+    def _halt_detached(
+        self,
+        state: BattleState,
+        accepted: list[OrderIntent],
+        extras: list[OrderIntent],
+        owners: dict[int, str] | None,
+        rejected: list[dict[str, object]],
+    ) -> tuple[list[OrderIntent], list[dict[str, object]]]:
+        """Take detached units out of the group and leave the rest where they stand."""
+        named = {unit for order in accepted for unit in intent_units(order)}
+        proposed: list[OrderIntent] = []
+        for command in extras:
+            if not isinstance(command, DetachIntent):
+                continue
+            if command.unit not in self._line_front.detached:
+                continue
+            self._line_march.drop([command.unit])
+            if command.unit not in named:
+                proposed.append(HaltIntent(unit=command.unit))
+        if not proposed:
+            return [], rejected
+        extra = self._validator.validate(
+            state,
+            self._our_alliance,
+            [*accepted, *proposed],
+            owner=self._wing,
+            owners=owners,
+            squared=self._squared,
+        )
+        kept = [item for item in extra.accepted if item in proposed]
+        for item in kept:
+            self._line_log[id(item)] = {"mark": DETACH_MARK, "unit": item.unit}
+        rejected.extend(
+            {
+                "order": _order_json(item.intent, mark=DETACH_MARK),
+                "reason": f"{DETACH_MARK}: {item.reason}",
             }
             for item in extra.rejected
             if item.intent in proposed

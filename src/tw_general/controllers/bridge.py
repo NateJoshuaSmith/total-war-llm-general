@@ -200,6 +200,8 @@ def _make_decider(
             ScenarioRepository(SCENARIOS_DIR).read(args.scenario),
             ProgressRepository(run_dir / "scenario.json").write,
             ScreenshotClient(run_dir / "screenshots").take,
+            our_alliance=our_alliance,
+            abilities=abilities,
         )
     if args.decider == "commander":
         if args.scenario:
@@ -245,8 +247,9 @@ def main(argv: list[str] | None = None) -> None:
         abilities = None
         lua_log = None
         table, types = _load_ability_table(battle, args.battle, our_alliance, log)
-        if args.decider == "commander":
+        if args.decider in ("commander", "scenario"):
             abilities = AbilityBook(table, types)
+        if args.decider == "commander":
             lua_log = LogTail(game_dir / "twllm_bridge_log.txt")
             lua_log.skip_existing()
         square_units = SquareUnitsPublisher(

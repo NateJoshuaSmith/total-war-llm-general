@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit, UnitType
 from tw_general.models.decision import (
     GroupMoveIntent,
+    HaltIntent,
     LineAdvanceIntent,
     LineAttackIntent,
     LineShiftIntent,
@@ -262,8 +263,59 @@ def test_single_unit_orders_need_a_detach(tmp_path: Path, monkeypatch: pytest.Mo
         order for order in freed.orders if isinstance(order, MoveIntent) and order.unit == 5
     )
     assert moved.x == 10
-    assert _groups(freed.orders)[0].units == [3, 6]
+    assert _groups(freed.orders) == []
     assert "detached: 5" in _report(tmp_path)
+
+
+def test_line_attack_accepts_guns_and_refuses_cavalry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    ours = [
+        _unit(2, 3, -70, 200),
+        _unit(2, 5, 0, 200),
+        _unit(2, 6, 70, 200),
+    ]
+    guns = _state(*ours, _unit(1, 4, 0, 500, kind=UnitType.art))
+    book = _book(3, 5, 6)
+    decider = _decider(tmp_path, book)
+    _form(tmp_path, decider, guns)
+    _drop(tmp_path, 5, [{"action": "line_attack", "target": "a1.1.4"}])
+    sent = decider.decide(_state(*guns.units, tick=5), "ignored")
+    group = _groups(sent.orders)[0]
+    assert group.z == pytest.approx(415.0)
+    cavalry_dir = tmp_path / "cavalry"
+    cavalry_dir.mkdir()
+    cavalry = _state(*ours, _unit(1, 4, 0, 500, kind=UnitType.cav))
+    horse = _decider(cavalry_dir, book)
+    _form(cavalry_dir, horse, cavalry)
+    _drop(cavalry_dir, 5, [{"action": "line_attack", "target": 4}])
+    refused = horse.decide(_state(*cavalry.units, tick=5), "ignored")
+    assert _groups(refused.orders) == []
+    rejected = json.loads((cavalry_dir / "commander" / "result.json").read_text(encoding="utf-8"))[
+        "rejected"
+    ]
+    assert isinstance(rejected, list)
+    assert rejected[0]["reason"] == "target 4 is cavalry"
+
+
+def test_detach_alone_halts_the_unit_and_leaves_the_rest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _row()
+    decider = _decider(tmp_path, book)
+    _form(tmp_path, decider, state)
+    _drop(tmp_path, 5, [{"action": "detach", "unit": 5}])
+    sent = decider.decide(_state(*state.units, tick=5), "ignored")
+    halted = [order for order in sent.orders if isinstance(order, HaltIntent) and order.unit == 5]
+    assert len(halted) == 1
+    assert _groups(sent.orders) == []
+    accepted = _result(tmp_path)["accepted"]
+    assert isinstance(accepted, list)
+    marked = next(item for item in accepted if isinstance(item, dict) and item.get("mark"))
+    assert marked["mark"] == "detach"
+    assert marked["unit"] == 5
 
 
 def test_rejoin_puts_the_unit_back_in_the_group(

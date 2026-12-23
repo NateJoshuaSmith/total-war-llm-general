@@ -82,7 +82,8 @@ def menu_text(*, for_general: bool = True) -> str:
             lines.append("  note: moves the formed line as one group; form a line first")
         if action == "line_attack":
             lines.append(
-                "  note: marches the line to 85 m from that enemy and holds; form a line first"
+                "  note: marches the line to 85 m from that enemy infantry or guns "
+                "and holds; cavalry is refused; form a line first"
             )
         if action == "line_shift":
             lines.append("  note: slides the formed line sideways as one group")

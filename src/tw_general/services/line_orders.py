@@ -149,8 +149,10 @@ def attack_target_problem(target: Unit | None, target_id: int) -> str | None:
         return f"target {target_id} is shattered"
     if target.routing:
         return f"target {target_id} is routing"
-    if target.type is not UnitType.inf:
-        return f"target {target_id} is not infantry"
+    if target.type is UnitType.cav:
+        return f"target {target_id} is cavalry"
+    if target.type not in (UnitType.inf, UnitType.art):
+        return f"target {target_id} is not infantry or guns"
     return None
 
 

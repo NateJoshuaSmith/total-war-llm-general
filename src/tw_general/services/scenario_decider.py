@@ -39,6 +39,8 @@ from tw_general.services.scenario_checks import (
     evaluate_reflex,
     slot_gaps,
 )
+from tw_general.services.scenario_line import ScenarioLine
+from tw_general.services.unit_abilities import AbilityBook
 
 
 class ScenarioDecider:
@@ -57,11 +59,15 @@ class ScenarioDecider:
         save: Callable[[ScenarioProgress], None],
         screenshot: Callable[[str], Path | None],
         clock: Callable[[], float] = time.monotonic,
+        *,
+        our_alliance: int = 2,
+        abilities: AbilityBook | None = None,
     ) -> None:
         self._scenario = scenario
         self._save = save
         self._screenshot = screenshot
         self._clock = clock
+        self._line = ScenarioLine(our_alliance=our_alliance, abilities=abilities)
         self._marks: MarkBook = {}
         self._index = 0
         self._wait_until: float | None = None
@@ -80,6 +86,7 @@ class ScenarioDecider:
         face: float | None = None
         if self.progress.status == "running":
             orders, speed, plan, closing, release, face = self._advance(state)
+            orders = self._line.expand(orders, state)
         self.progress.step = self._index
         self._save(self.progress)
         note = f"scenario {self.progress.status}, step {self._index}/{len(self._scenario.steps)}"
