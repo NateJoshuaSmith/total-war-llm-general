@@ -275,6 +275,17 @@ def facing_enemy(x: float, z: float, enemy: tuple[float, float] | None) -> float
     return _facing(x, z, enemy)
 
 
+def line_facing(x_center: float, z: float, enemy: tuple[float, float] | None) -> float:
+    """Shared row facing: from the line centre to the enemy, or straight ahead.
+
+    When no enemy is known, face the enemy's side of the map: south when the
+    line sits on +z, north otherwise.
+    """
+    if enemy is None:
+        return 180.0 if z > 0.0 else 0.0
+    return _facing(x_center, z, enemy)
+
+
 def _row_moves(
     units: list[Unit],
     line: LineIntent,
@@ -286,6 +297,7 @@ def _row_moves(
     ordered = slot_units(units)
     moves: list[MoveIntent] = []
     count = len(ordered)
+    angle = line_facing(line.x_center, line.z, enemy)
     for index, unit in enumerate(ordered):
         x = line.x_center + (index - (count - 1) / 2) * line.spacing
         if unit.index in square:
@@ -298,7 +310,7 @@ def _row_moves(
                 x=x,
                 z=line.z,
                 run=False,
-                angle=_facing(x, line.z, enemy),
+                angle=angle,
                 width=line_width(line.spacing),
             )
         )

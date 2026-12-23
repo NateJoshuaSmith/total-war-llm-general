@@ -15,6 +15,7 @@ from tw_general.services.commander_tool import EXIT_BAD_DECISION, EXIT_OK, Comma
 from tw_general.services.line_order import (
     LineFront,
     light_mode_orders,
+    line_facing,
     line_moves,
     line_width,
     skirmish_on_orders,
@@ -93,11 +94,48 @@ def test_five_units_take_even_slots_on_the_row() -> None:
     assert all(move.z == 200 for move in row)
     assert all(move.run is False for move in moves)
     assert all(move.width == 70 for move in row)
-    for move in row:
-        wanted = math.degrees(math.atan2(0 - move.x, 400 - move.z))
-        if wanted < 0:
-            wanted += 360
-        assert move.angle == pytest.approx(wanted)
+    shared = line_facing(0.0, 200.0, (0.0, 400.0))
+    assert all(move.angle == pytest.approx(shared) for move in row)
+
+
+def test_three_slots_164_m_wide_share_one_facing() -> None:
+    ours = [
+        _unit(2, 3, -82, 0, men=120),
+        _unit(2, 5, 0, 0, men=100),
+        _unit(2, 6, 82, 0, men=90),
+    ]
+    enemy = (40.0, 400.0)
+    state = _state(*ours, _unit(1, 1, enemy[0], enemy[1]))
+    book = _book({3: _LINE, 5: _LINE, 6: _LINE}, _TABLE)
+    moves = [move for move in line_moves(state, 2, LineIntent(z=200), book) if move.z == 200]
+    assert [move.x for move in moves] == [-82.0, 0.0, 82.0]
+    assert moves[-1].x - moves[0].x == 164.0
+    shared = line_facing(0.0, 200.0, enemy)
+    assert {move.angle for move in moves} == {shared}
+    left_own = math.degrees(math.atan2(enemy[0] - (-82.0), enemy[1] - 200.0))
+    if left_own < 0:
+        left_own += 360
+    assert moves[0].angle != pytest.approx(left_own)
+
+
+def test_row_facing_is_straight_ahead_when_no_enemy_is_known() -> None:
+    ours = [
+        _unit(2, 3, -82, 360, men=120),
+        _unit(2, 5, 0, 360, men=100),
+        _unit(2, 6, 82, 360, men=90),
+    ]
+    book = _book({3: _LINE, 5: _LINE, 6: _LINE}, _TABLE)
+    north = [move for move in line_moves(_state(*ours), 2, LineIntent(z=200), book)]
+    south_units = [
+        _unit(2, 3, -82, -360, men=120),
+        _unit(2, 5, 0, -360, men=100),
+        _unit(2, 6, 82, -360, men=90),
+    ]
+    south = [move for move in line_moves(_state(*south_units), 2, LineIntent(z=-200), book)]
+    assert north
+    assert south
+    assert all(move.angle == 180.0 for move in north)
+    assert all(move.angle == 0.0 for move in south)
 
 
 def test_slots_follow_current_left_to_right_order() -> None:
@@ -470,6 +508,13 @@ def test_two_skirmishers_stand_eighty_metres_apart() -> None:
     assert [move.x for move in moves] == [-40.0, 40.0]
     assert all(move.z == 208 for move in moves)
     assert all(move.width == 80 for move in moves)
+    left = math.degrees(math.atan2(0 - (-40.0), 400 - 208.0))
+    right = math.degrees(math.atan2(0 - 40.0, 400 - 208.0))
+    if right < 0:
+        right += 360
+    assert moves[0].angle == pytest.approx(left)
+    assert moves[1].angle == pytest.approx(right)
+    assert moves[0].angle != moves[1].angle
 
 
 def test_skirmishers_stand_ahead_when_the_enemy_is_south() -> None:
