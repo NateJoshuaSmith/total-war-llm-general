@@ -8,7 +8,9 @@ from tw_general.models.battle_state import BattleState, Unit, UnitType
 from tw_general.models.decision import HaltIntent, MoveIntent, ReleaseIntent, ToggleIntent
 from tw_general.models.wing import Wing, WingRoster
 from tw_general.repositories.wing_roster import WingRosterRepository
+from tw_general.services.opportunities import opportunities_line
 from tw_general.services.report import build_report, label_report
+from tw_general.services.situation import situation_line
 from tw_general.services.unit_abilities import AbilityBook
 from tw_general.services.wing_loops import WingLoops
 from tw_general.services.wing_roster import neighbour_edges
@@ -118,7 +120,15 @@ def test_no_roster_matches_todays_files(tmp_path: Path) -> None:
         "plan",
         "last_result",
     }
-    expected = label_report(build_report(state, advance="off"), "report: full")
+    expected = label_report(
+        build_report(
+            state,
+            advance="off",
+            situation=situation_line(state, 2),
+            opportunities=opportunities_line(state, 2),
+        ),
+        "report: full",
+    )
     assert body["report"] == expected
     assert body["our_units"] == [1]
     assert [path.name for path in folder.iterdir()] == ["request.json"]
@@ -142,7 +152,14 @@ def test_a_wing_request_has_its_own_units_and_the_edges(
     left = _read(folder / "left" / "request.json")
     owned = {1}
     detail = label_report(
-        build_report(state, abilities=book, only_units=owned, include_enemies=False),
+        build_report(
+            state,
+            abilities=book,
+            only_units=owned,
+            include_enemies=False,
+            situation=situation_line(state, 2),
+            opportunities=opportunities_line(state, 2),
+        ),
         "report: full",
     )
     assert left["wing"] == "left"
@@ -164,7 +181,13 @@ def test_a_wing_request_has_its_own_units_and_the_edges(
     general = _read(folder / "request.json")
     assert "wing" not in general
     assert general["report"] == label_report(
-        build_report(state, abilities=book, advance="off"),
+        build_report(
+            state,
+            abilities=book,
+            advance="off",
+            situation=situation_line(state, 2),
+            opportunities=opportunities_line(state, 2),
+        ),
         "report: full",
     )
     assert general["our_units"] == [1, 2, 3, 4]
@@ -226,12 +249,12 @@ def test_the_general_overrides_a_wing_and_one_movement_order_is_kept(tmp_path: P
     _drop(
         commander / "left",
         2,
-        [_move(1, x=9, z=9), {"action": "fire_at_will", "unit": 1, "on": True}],
+        [_move(1, x=9, z=9), {"action": "fire_at_will", "unit": 1, "on": False}],
     )
     _drop(
         commander / "right",
         2,
-        [_move(7, x=50, z=0), {"action": "fire_at_will", "unit": 7, "on": True}],
+        [_move(7, x=50, z=0), {"action": "fire_at_will", "unit": 7, "on": False}],
     )
     merged = loops.decide(BattleState(tick=3, units=units), "r")
     assert merged.plan == "Take the hill"
@@ -240,7 +263,7 @@ def test_the_general_overrides_a_wing_and_one_movement_order_is_kept(tmp_path: P
         HaltIntent(unit=1),
         MoveIntent(unit=2, x=3, z=4, run=True),
         MoveIntent(unit=7, x=50, z=0, run=True),
-        ToggleIntent(action="fire_at_will", unit=7, on=True),
+        ToggleIntent(action="fire_at_will", unit=7, on=False),
     ]
 
 
@@ -340,9 +363,11 @@ def test_a_full_batch_tells_the_wing_which_orders_were_left_out(tmp_path: Path) 
     left_orders: list[dict[str, object]] = []
     for unit in range(1, 11):
         left_orders.append(_move(unit, x=float(unit)))
-        left_orders.append({"action": "fire_at_will", "unit": unit, "on": True})
+        left_orders.append({"action": "fire_at_will", "unit": unit, "on": False})
     right_orders = [_move(unit, x=float(unit)) for unit in range(11, 16)]
-    right_orders += [{"action": "fire_at_will", "unit": unit, "on": True} for unit in range(11, 16)]
+    right_orders += [
+        {"action": "fire_at_will", "unit": unit, "on": False} for unit in range(11, 16)
+    ]
     _drop(commander / "left", 1, left_orders)
     _drop(commander / "right", 1, right_orders)
 
@@ -361,7 +386,7 @@ def test_a_full_batch_tells_the_wing_which_orders_were_left_out(tmp_path: Path) 
     ]
     assert right["rejected"] == [
         {
-            "order": {"action": "fire_at_will", "unit": unit, "on": True},
+            "order": {"action": "fire_at_will", "unit": unit, "on": False},
             "reason": "batch full",
         }
         for unit in range(11, 16)

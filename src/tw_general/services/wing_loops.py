@@ -19,6 +19,7 @@ from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.line_order import LineFront
 from tw_general.services.order_validator import MAX_ORDERS, OrderValidator
 from tw_general.services.report import FULL_REPORT_EVERY
+from tw_general.services.situation import DEFAULT_TIME_CAP_S
 from tw_general.services.unit_abilities import AbilityBook
 from tw_general.services.wing_roster import HandoverNotes, WingRosterService
 
@@ -47,6 +48,9 @@ class WingLoops:
         abilities: AbilityBook | None = None,
         full_report_every: int = FULL_REPORT_EVERY,
         must_attack: bool = False,
+        timeout_winner: int | None = None,
+        our_side: int | None = None,
+        time_cap_s: float = DEFAULT_TIME_CAP_S,
     ) -> None:
         self._dir = Path(commander_dir)
         self._run_dir = Path(run_dir)
@@ -60,6 +64,9 @@ class WingLoops:
         self._abilities = abilities
         self._full_every = full_report_every
         self._must_attack = must_attack
+        self._timeout_winner = timeout_winner
+        self._our_side = our_side
+        self._time_cap_s = time_cap_s
         self._notes = HandoverNotes()
         self._store = WingRosterService(self._dir / "roster.json", logger=self._logger)
         self._line_front = LineFront()
@@ -130,6 +137,9 @@ class WingLoops:
             full_report_every=self._full_every,
             line_front=self._line_front,
             must_attack=self._must_attack and wing is None,
+            timeout_winner=self._timeout_winner,
+            our_side=self._our_side,
+            time_cap_s=self._time_cap_s,
         )
 
 

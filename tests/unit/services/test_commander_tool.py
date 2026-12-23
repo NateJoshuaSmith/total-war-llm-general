@@ -352,12 +352,14 @@ def test_playbook_is_one_page_of_tactics() -> None:
         "toggle",
         "30%",
         "flank",
-        "Hold your ground",
+        "trigger",
+        "line_attack",
         "artillery",
         "Commanding wings",
     ):
         assert phrase in text
     assert "camera is for tests only" in text
+    assert "clock is against you" in text
 
 
 def test_wing_playbook_is_short() -> None:

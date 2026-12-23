@@ -191,6 +191,8 @@ def _make_decider(
     abilities: AbilityBook | None,
     our_alliance: int,
     must_attack: bool = False,
+    timeout_winner: int | None = None,
+    our_side: int | None = None,
 ) -> Decider:
     if args.decider == "scenario":
         if not args.scenario:
@@ -220,6 +222,8 @@ def _make_decider(
             abilities=abilities,
             full_report_every=args.full_report_every,
             must_attack=must_attack,
+            timeout_winner=timeout_winner,
+            our_side=our_side,
         )
         decider.prepare()
         log.info("commander folder: %s", folder)
@@ -243,6 +247,8 @@ def main(argv: list[str] | None = None) -> None:
         battle = _load_battle(args.battle, log)
         our_alliance = _our_alliance(battle, args.battle, log)
         must_attack = _must_attack(battle, log)
+        timeout_winner = None if battle is None else battle.timeout_winner
+        our_side = None if battle is None else battle.our_side
         # The probe orders every ability, including ones the table will later refuse.
         abilities = None
         lua_log = None
@@ -260,7 +266,16 @@ def main(argv: list[str] | None = None) -> None:
         )
         # Drop a leftover list first, then write before the first order.
         square_units.start()
-        decider = _make_decider(args, run_dir, log, abilities, our_alliance, must_attack)
+        decider = _make_decider(
+            args,
+            run_dir,
+            log,
+            abilities,
+            our_alliance,
+            must_attack,
+            timeout_winner,
+            our_side,
+        )
         service = BridgeService(
             StateFileRepository(game_dir / "twllm_state.txt"),
             OrderService(OrdersFileRepository(game_dir / "twllm_orders.txt")),

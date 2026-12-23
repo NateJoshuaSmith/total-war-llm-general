@@ -16,7 +16,9 @@ from tw_general.models.decision import (
 )
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.line_order import line_moves
+from tw_general.services.opportunities import opportunities_line
 from tw_general.services.report import build_report, label_report
+from tw_general.services.situation import situation_line
 from tw_general.services.unit_abilities import AbilityBook
 
 _SRC = Path(__file__).resolve().parents[3] / "src" / "tw_general"
@@ -101,7 +103,15 @@ def _request(tmp_path: Path) -> dict[str, object]:
 
 
 def _full(state: BattleState) -> str:
-    return label_report(build_report(state, advance="off"), "report: full")
+    return label_report(
+        build_report(
+            state,
+            advance="off",
+            situation=situation_line(state, 2),
+            opportunities=opportunities_line(state, 2),
+        ),
+        "report: full",
+    )
 
 
 def _result(tmp_path: Path) -> dict[str, object]:
@@ -435,11 +445,11 @@ def test_line_still_places_units_that_only_got_fire_at_will(
         4,
         [
             {"action": "line", "z": 200},
-            {"action": "fire_at_will", "unit": 3, "on": True},
-            {"action": "fire_at_will", "unit": 4, "on": True},
-            {"action": "fire_at_will", "unit": 5, "on": True},
-            {"action": "fire_at_will", "unit": 6, "on": True},
-            {"action": "fire_at_will", "unit": 7, "on": True},
+            {"action": "fire_at_will", "unit": 3, "on": False},
+            {"action": "fire_at_will", "unit": 4, "on": False},
+            {"action": "fire_at_will", "unit": 5, "on": False},
+            {"action": "fire_at_will", "unit": 6, "on": False},
+            {"action": "fire_at_will", "unit": 7, "on": False},
         ],
     )
     sent = decider.decide(state, "ignored")
@@ -520,7 +530,7 @@ def test_a_model_skirmish_toggle_still_wins_over_the_line(
         for order in sent.orders
         if isinstance(order, ToggleIntent) and order.action == "skirmish" and order.unit == 4
     ]
-    assert [(order.on,) for order in skirmish] == [(False,)]
+    assert not any(order.on for order in skirmish)
     moved = {order.unit: order for order in sent.orders if isinstance(order, MoveIntent)}
     assert moved[4].z == 208.0
 

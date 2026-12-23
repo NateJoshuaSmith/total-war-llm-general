@@ -5,7 +5,9 @@ from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit
 from tw_general.models.wing import Wing, WingRoster
 from tw_general.repositories.wing_roster import WingRosterRepository
 from tw_general.services.commander_decider import CommanderDecider
+from tw_general.services.opportunities import opportunities_line
 from tw_general.services.report import build_change_report, build_report, label_report
+from tw_general.services.situation import situation_line
 from tw_general.services.state_parser import parse_state
 from tw_general.services.wing_loops import WingLoops
 
@@ -183,7 +185,15 @@ def test_the_first_request_is_full_and_the_next_is_changes(tmp_path: Path) -> No
     decider.decide(previous, "ignored")
     first = _request(tmp_path)
     assert str(first["report"]).splitlines()[1] == "report: full"
-    assert first["report"] == label_report(build_report(previous, advance="off"), "report: full")
+    assert first["report"] == label_report(
+        build_report(
+            previous,
+            advance="off",
+            situation=situation_line(previous, 2),
+            opportunities=opportunities_line(previous, 2),
+        ),
+        "report: full",
+    )
     decider.decide(current, "ignored")
     second = str(_request(tmp_path)["report"])
     assert second.splitlines()[1] == "report: changes since request 1"

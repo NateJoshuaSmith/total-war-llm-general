@@ -361,6 +361,11 @@ def _last_result_lines(result: object) -> list[str]:
     if not isinstance(result, dict):
         return ["last result: none"]
     lines = [f"last result: request {result.get('request_id')}"]
+    notes = result.get("notes")
+    if isinstance(notes, list):
+        for note in notes:
+            if isinstance(note, str) and note:
+                lines.append(f"note: {note}")
     accepted = result.get("accepted")
     if isinstance(accepted, list):
         for item in accepted:
