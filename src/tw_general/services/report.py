@@ -72,7 +72,6 @@ def build_report(
     include_enemies: bool = True,
     idle: Collection[str] | None = None,
     battle: str | None = None,
-    reserve: str = "none",
     cavalry: str = "none",
     guns: str | None = None,
     join: str | None = None,
@@ -86,7 +85,6 @@ def build_report(
     ``idle`` is the ids of our infantry and guns that have stood unused.
     ``battle`` is ``winning``, ``losing`` or ``even``. Left out, the word is
     taken from this state alone, starting from ``even``.
-    ``reserve`` is the text after ``reserve:``.
     ``cavalry`` is the text after ``cavalry:``.
     ``guns`` is the text after ``guns:``. Left out, that line is absent.
     ``join`` is the text after ``join:``. Left out, that line is absent.
@@ -110,7 +108,6 @@ def build_report(
     lines.append("within150: " + _ids(_within(ours_alive, enemies_alive, WITHIN_METERS)))
     lines.append("cav300: " + _ids(_cavalry_threats(ours_alive, enemies_alive)))
     lines.append("flanked: " + _flanked(ours_alive, enemies_alive))
-    lines.append("reserve: " + reserve)
     lines.append("cavalry: " + cavalry)
     lines.append("below50: " + _ids(_weak(ours_alive)))
     lines.append("idle: " + _ids(_idle_listed(ours, idle)))
@@ -152,7 +149,6 @@ def build_change_report(
     previous_squared: Collection[int] | None = None,
     idle: Collection[str] | None = None,
     battle: str | None = None,
-    reserve: str = "none",
     cavalry: str = "none",
     guns: str | None = None,
     join: str | None = None,
@@ -210,7 +206,6 @@ def build_change_report(
     lines.append("within150: " + _ids(_within(ours_alive, enemies_alive, WITHIN_METERS)))
     lines.append("cav300: " + _ids(_cavalry_threats(ours_alive, enemies_alive)))
     lines.append("flanked: " + _flanked(ours_alive, enemies_alive))
-    lines.append("reserve: " + reserve)
     lines.append("cavalry: " + cavalry)
     lines.append("below50: " + _ids(_weak(ours_alive)))
     lines.append("idle: " + _ids(_idle_listed(ours, idle)))

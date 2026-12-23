@@ -456,8 +456,7 @@ def test_flanked_lists_units_shot_from_the_side_or_rear() -> None:
         "flanked: a2.1.6 left by a1.1.4 85m; a2.1.9 rear by a1.1.12 120m"
     )
     assert report.index("cav300:") < report.index("flanked:")
-    assert report.index("flanked:") < report.index("reserve:")
-    assert report.index("reserve:") < report.index("cavalry:")
+    assert report.index("flanked:") < report.index("cavalry:")
     assert report.index("cavalry:") < report.index("below50:")
     assert report.index("below50:") < report.index("idle:")
     assert report.index("idle:") < report.index("guns_threat:")

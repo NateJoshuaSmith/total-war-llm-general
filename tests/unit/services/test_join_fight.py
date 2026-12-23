@@ -147,19 +147,16 @@ def test_nothing_happens_when_no_fight_is_on() -> None:
     assert holding == set()
 
 
-def test_the_reserve_squared_skirmishers_and_the_general_are_never_picked() -> None:
+def test_squared_skirmishers_and_the_general_are_never_picked() -> None:
     general, engaged, joiner, enemy = _fight()
-    reserve = _unit(2, 6, 200, 100)
     light = _unit(2, 4, 220, 100)
     front = LineFront()
-    front.reserve = 6
-    book = _book(2, 3, 6, light=(4,))
+    book = _book(2, 3, light=(4,))
     orders, holding = _orders(
         general,
         engaged,
         joiner,
         light,
-        reserve,
         enemy,
         front=front,
         abilities=book,
@@ -172,7 +169,6 @@ def test_the_reserve_squared_skirmishers_and_the_general_are_never_picked() -> N
         engaged,
         joiner,
         light,
-        reserve,
         enemy,
         front=front,
         abilities=book,

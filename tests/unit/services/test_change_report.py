@@ -150,7 +150,6 @@ def test_summary_lines_always_appear() -> None:
         "within150",
         "cav300",
         "flanked",
-        "reserve",
         "cavalry",
         "below50",
         "idle",

@@ -17,7 +17,6 @@ _MARK_PHRASES = {
     "advance": "advances with the line",
     "guns": "guns move into range",
     "gun-assault": "assaults the guns",
-    "reserve": "holds as flank reserve",
     "cavalry": "cavalry charge",
     "withdraw": "skirmishers fall back",
     "skirmish-spot": "returns to its skirmish spot",

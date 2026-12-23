@@ -7,7 +7,6 @@ from tw_general.models.battle_state import BattleState, Unit, UnitType
 from tw_general.models.decision import GroupMoveIntent, LineIntent, MoveIntent
 from tw_general.services.cavalry_orders import waiting_spot
 from tw_general.services.commander_decider import CommanderDecider
-from tw_general.services.flank_reserve import waiting_spot as reserve_spot
 from tw_general.services.gun_position import gun_position_orders
 from tw_general.services.line_advance import (
     AdvanceTrack,
@@ -206,7 +205,7 @@ def test_defend_battle_never_steps() -> None:
     assert track.note == "off"
 
 
-def test_regroup_reserve_cavalry_skirmish_and_guns_follow_the_new_line() -> None:
+def test_regroup_cavalry_skirmish_and_guns_follow_the_new_line() -> None:
     ours = [
         _unit(2, 3, -105, 0, men=120),
         _unit(2, 4, 0, -80),
@@ -240,10 +239,6 @@ def test_regroup_reserve_cavalry_skirmish_and_guns_follow_the_new_line() -> None
     regrouped = regroup_orders(regroup_state, 2, abilities=book, front=front, now_s=90)
     assert regrouped
     assert all(order.z == 60 for order in regrouped)
-
-    reserve = reserve_spot(front, state, 2)
-    assert reserve is not None
-    assert reserve[1] == 20
 
     wait = waiting_spot(ours[5], state, 2, front, (140, -80))
     assert wait is not None

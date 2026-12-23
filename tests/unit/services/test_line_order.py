@@ -95,8 +95,8 @@ def test_five_units_take_even_slots_on_the_row() -> None:
     state, book = _five()
     moves = line_moves(state, 2, LineIntent(z=200), book)
     row = [move for move in moves if move.unit != 4]
-    assert [move.unit for move in row] == [3, 6, 7]
-    assert [move.x for move in row] == [-70.0, 0.0, 70.0]
+    assert [move.unit for move in row] == [3, 5, 6, 7]
+    assert [move.x for move in row] == [-105.0, -35.0, 35.0, 105.0]
     assert all(move.z == 200 for move in row)
     assert all(move.run is False for move in moves)
     assert all(move.width == 70 for move in row)
@@ -203,7 +203,7 @@ def test_a_stronger_middle_unit_does_not_take_an_end() -> None:
     assert [unit.index for unit in ordered] == [3, 5, 7]
 
 
-def test_the_review_start_keeps_three_left_seven_right_and_six_in_the_middle() -> None:
+def test_the_review_start_keeps_three_left_seven_right_and_the_middle_in_order() -> None:
     ours = [
         _unit(2, 3, -120, 0, men=100),
         _unit(2, 4, -240, 10, men=80),
@@ -215,14 +215,13 @@ def test_the_review_start_keeps_three_left_seven_right_and_six_in_the_middle() -
     state = _state(*ours, _unit(1, 1, 0, 400))
     front = LineFront()
     front.remember_line(state, 2, LineIntent(z=200), book)
-    assert front.reserve == 5
-    assert front.slots == [3, 6, 7]
+    assert front.slots == [3, 5, 6, 7]
     moves = [move for move in line_moves(state, 2, LineIntent(z=200), book) if move.z == 200]
     by_unit = {move.unit: move.x for move in moves}
-    assert by_unit[3] == -70.0
-    assert by_unit[6] == 0.0
-    assert by_unit[7] == 70.0
-    assert 5 not in by_unit
+    assert by_unit[3] == -105.0
+    assert by_unit[5] == -35.0
+    assert by_unit[6] == 35.0
+    assert by_unit[7] == 105.0
     assert 4 not in by_unit
 
 
@@ -251,14 +250,13 @@ def test_the_line_template_uses_the_same_slot_rules() -> None:
     )
     front = LineFront()
     front.remember_line(_state(*ours, _unit(1, 1, 0, 400)), 2, LineIntent(z=200), book)
-    assert front.reserve == 5
-    assert front.slots == [1, 2, 3, 4]
+    assert front.slots == [1, 2, 5, 3, 4]
 
 
 def test_line_skips_a_squared_unit() -> None:
     state, book = _five()
     moves = line_moves(state, 2, LineIntent(z=200), book, squared={3})
-    assert [move.unit for move in moves] == [6, 7, 4]
+    assert [move.unit for move in moves] == [5, 6, 7, 4]
 
 
 def test_line_skips_a_unit_already_in_its_slot() -> None:
@@ -266,13 +264,12 @@ def test_line_skips_a_unit_already_in_its_slot() -> None:
     placed = []
     for unit in state.units:
         if unit.alliance == 2 and unit.index == 3:
-            placed.append(unit.model_copy(update={"x": -70.0, "z": 200.0}))
+            placed.append(unit.model_copy(update={"x": -105.0, "z": 200.0}))
         else:
             placed.append(unit)
     moves = line_moves(_state(*placed), 2, LineIntent(z=200), book)
     assert 3 not in [move.unit for move in moves]
-    assert {4, 6, 7} <= {move.unit for move in moves}
-    assert 5 not in {move.unit for move in moves}
+    assert {4, 5, 6, 7} <= {move.unit for move in moves}
 
 
 def test_line_still_moves_a_unit_just_outside_its_slot() -> None:
@@ -280,7 +277,7 @@ def test_line_still_moves_a_unit_just_outside_its_slot() -> None:
     placed = []
     for unit in state.units:
         if unit.alliance == 2 and unit.index == 3:
-            placed.append(unit.model_copy(update={"x": -70.0, "z": 184.0}))
+            placed.append(unit.model_copy(update={"x": -105.0, "z": 184.0}))
         else:
             placed.append(unit)
     moves = line_moves(_state(*placed), 2, LineIntent(z=200), book)
@@ -379,7 +376,7 @@ def test_the_model_order_for_a_unit_overrides_its_line_slot(
     groups = [order for order in sent.orders if isinstance(order, GroupMoveIntent)]
     assert len(groups) == 1
     assert 4 not in groups[0].units
-    assert {3, 6, 7} <= set(groups[0].units) | set(by_unit)
+    assert {3, 5, 6, 7} <= set(groups[0].units) | set(by_unit)
     accepted = _result(tmp_path)["accepted"]
     assert isinstance(accepted, list)
     marked = [
@@ -463,7 +460,7 @@ def test_a_squared_unit_is_left_out_of_a_line_with_no_rejection(
     assert 3 not in moved
     assert 3 not in grouped
     assert 4 in moved
-    assert {6, 7} <= grouped | set(moved)
+    assert {5, 6, 7} <= grouped | set(moved)
     rejected = _result(tmp_path)["rejected"]
     assert rejected == []
 
@@ -503,11 +500,11 @@ def test_light_infantry_skirmish_ahead_of_the_line() -> None:
     light = next(move for move in moves if move.unit == 4)
     front = _formed_front(state, book)
     assert light.x == withdraw_gap_x(front, -20.0)
-    assert light.x == -35.0
+    assert light.x == 0.0
     assert light.z == 208.0
     assert light.run is False
     assert light.width == 80
-    angle = math.degrees(math.atan2(0 - (-35.0), 400 - 208.0))
+    angle = math.degrees(math.atan2(0 - 0.0, 400 - 208.0))
     assert light.angle == pytest.approx(angle)
     assert 4 not in {move.unit for move in moves if move.z == 200}
     for slot_unit in front.slots:
@@ -529,9 +526,9 @@ def test_a_skirmish_spot_sits_in_a_gap_not_on_a_slot() -> None:
     moves = line_moves(state, 2, LineIntent(z=200), book)
     light = next(move for move in moves if move.unit == 4)
     front = _formed_front(state, book)
-    assert [move.unit for move in moves if move.z == 200] == [3, 6, 7]
+    assert [move.unit for move in moves if move.z == 200] == [3, 5, 6, 7]
     assert light.x == withdraw_gap_x(front, -240.0)
-    assert light.x == -35.0
+    assert light.x == -70.0
     assert light.x != 0.0
     for slot_unit in front.slots:
         slot = front.slot_of(slot_unit)
@@ -594,7 +591,7 @@ def test_skirmishers_stand_ahead_when_the_enemy_is_south() -> None:
     light = next(
         move for move in line_moves(flipped, 2, LineIntent(z=-200), book) if move.unit == 4
     )
-    assert light.x == -35.0
+    assert light.x == 0.0
     assert light.z == -208.0
 
 
@@ -608,8 +605,8 @@ def test_no_light_infantry_keeps_the_old_row() -> None:
     state = _state(*ours, _unit(1, 1, 0, 400))
     book = _book({3: _LINE, 5: _LINE, 6: _LINE, 7: _MILITIA}, _TABLE)
     moves = line_moves(state, 2, LineIntent(z=200), book)
-    assert [move.unit for move in moves] == [3, 6, 7]
-    assert [move.x for move in moves] == [-70.0, 0.0, 70.0]
+    assert [move.unit for move in moves] == [3, 5, 6, 7]
+    assert [move.x for move in moves] == [-105.0, -35.0, 35.0, 105.0]
     assert all(move.z == 200 for move in moves)
     assert skirmish_on_orders(state, 2, book) == []
     assert light_mode_orders(state, 2, book) == []
@@ -619,9 +616,8 @@ def test_militia_keeps_the_slot_on_the_side_where_it_stands() -> None:
     state, book = _five()
     moves = line_moves(state, 2, LineIntent(z=200), book)
     row = [move.unit for move in moves if move.z == 200]
-    assert row == [3, 6, 7]
+    assert row == [3, 5, 6, 7]
     assert 4 not in row
-    assert 5 not in row
 
 
 def test_the_first_decision_turns_skirmish_on_for_light_infantry(
@@ -748,7 +744,7 @@ def test_a_close_enemy_makes_the_skirmisher_withdraw() -> None:
     orders = withdraw_orders(_ahead(state), 2, front, moved=set(), abilities=book)
     assert len(orders) == 1
     assert orders[0].unit == 4
-    assert orders[0].x == -35.0
+    assert orders[0].x == 0.0
     assert orders[0].z == 185.0
     assert orders[0].run is True
     assert orders[0].width == 80
@@ -759,7 +755,7 @@ def test_the_withdraw_point_sits_in_a_gap_away_from_every_row_slot() -> None:
     front = _formed_front(state, book)
     dest_x = withdraw_gap_x(front, 0.0)
     slots = [front.slot_of(unit) for unit in front.slots]
-    assert dest_x in {-35.0, 35.0}
+    assert dest_x == 0.0
     for slot in slots:
         assert slot is not None
         assert abs(dest_x - slot[0]) >= 30.0
@@ -830,7 +826,7 @@ def test_withdraw_is_logged_and_the_next_line_sends_them_forward(
     sent = decider.decide(threatened, "ignored")
     pulled = [order for order in sent.orders if isinstance(order, MoveIntent) and order.unit == 4]
     assert len(pulled) == 1
-    assert pulled[0].x == -35.0
+    assert pulled[0].x == 0.0
     assert pulled[0].z == 185.0
     assert pulled[0].run is True
     accepted = _result(tmp_path)["accepted"]
@@ -854,7 +850,7 @@ def test_withdraw_is_logged_and_the_next_line_sends_them_forward(
     again = decider.decide(behind, "ignored")
     forward = [order for order in again.orders if isinstance(order, MoveIntent) and order.unit == 4]
     assert len(forward) == 1
-    assert forward[0].x == -35.0
+    assert forward[0].x == 0.0
     assert forward[0].z == 208.0
 
 

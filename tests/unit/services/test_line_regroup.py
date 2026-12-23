@@ -447,10 +447,10 @@ def test_a_dead_unit_leaves_a_gap_for_two_decisions_then_survivors_respace() -> 
     first = regroup_orders(_state(*drifted, tick=5), 2, abilities=book, front=front)
     second = regroup_orders(_state(*drifted, tick=6), 2, abilities=book, front=front)
     third = regroup_orders(_state(*drifted, tick=7), 2, abilities=book, front=front)
-    assert next(order.x for order in first if order.unit == 5) == 70.0
-    assert next(order.x for order in second if order.unit == 5) == 70.0
-    assert next(order.x for order in third if order.unit == 5) == 35.0
-    assert front.slots == [3, 5]
+    assert next(order.x for order in first if order.unit == 5) == 105.0
+    assert next(order.x for order in second if order.unit == 5) == 105.0
+    assert next(order.x for order in third if order.unit == 5) == 70.0
+    assert front.slots == [3, 6, 5]
 
 
 def test_replay_tick_188_spreads_the_piled_units_to_template_slots() -> None:
@@ -464,7 +464,7 @@ def test_replay_tick_188_spreads_the_piled_units_to_template_slots() -> None:
         _unit(1, 7, -59.9, 278.2, men=154, bearing=163.0),
     ]
     enemy = [
-        _unit(2, 4, 0.0, -400.0, men=160, bearing=0.0),
+        _unit(2, 4, 0.0, 800.0, men=160, bearing=180.0),
     ]
     types = {
         3: _LINE,
@@ -490,13 +490,15 @@ def test_replay_tick_188_spreads_the_piled_units_to_template_slots() -> None:
         tick=4,
     )
     front = _front(formed, book, z=288.0, alliance=1)
+    assert front.slots == [3, 5, 6, 7]
+    assert front.slot_of(5) == (-35.0, 288.0)
+    assert front.slot_of(7) == (105.0, 288.0)
     state = BattleState(tick=188, units=[*ours, *enemy])
     piled = next(unit for unit in ours if unit.index == 5)
     other = next(unit for unit in ours if unit.index == 7)
     assert math.hypot(piled.x - other.x, piled.z - other.z) < 10.0
     orders = regroup_orders(state, 1, abilities=book, front=front)
     by_unit = {order.unit: order for order in orders}
-    assert 3 not in by_unit
     close = [order for order in orders if order.unit in {5, 7} and order.z == 288.0]
     assert close
     slots = [front.slot_of(order.unit) for order in close]
@@ -507,5 +509,6 @@ def test_replay_tick_188_spreads_the_piled_units_to_template_slots() -> None:
         assert order.z == slot[1]
     xs = sorted(slot[0] for slot in slots if slot is not None)
     assert all(xs[i + 1] - xs[i] >= 70.0 for i in range(len(xs) - 1))
+    assert abs(front.slot_of(5)[0] - front.slot_of(7)[0]) >= 70.0
     if 5 in by_unit and 7 in by_unit:
         assert abs(by_unit[5].x - by_unit[7].x) >= 70.0 or by_unit[5].z != by_unit[7].z

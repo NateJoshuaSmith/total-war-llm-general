@@ -41,12 +41,6 @@ from tw_general.services.cavalry_orders import (
     cavalry_orders,
     cavalry_report,
 )
-from tw_general.services.flank_reserve import (
-    RESERVE_COOLDOWN_S,
-    RESERVE_MARK,
-    reserve_orders,
-    reserve_report,
-)
 from tw_general.services.gun_assault import (
     GUN_ASSAULT_MARK,
     GunAssaultTrack,
@@ -195,7 +189,6 @@ class CommanderDecider:
         self._light_started = False
         self._regroup_until: dict[int, float] = {}
         self._skirmish_spot_until: dict[int, float] = {}
-        self._reserve_until: dict[int, float] = {}
         self._cavalry: dict[int, CavalryTrack] = {}
         self._gun_tracks: dict[int, GunAssaultTrack] = {}
         self._gun_positions: dict[int, GunPositionTrack] = {}
@@ -225,7 +218,6 @@ class CommanderDecider:
         self._light_started = False
         self._regroup_until = {}
         self._skirmish_spot_until = {}
-        self._reserve_until = {}
         self._cavalry = {}
         self._gun_tracks = {}
         self._gun_positions = {}
@@ -330,7 +322,6 @@ class CommanderDecider:
                 include_enemies=include_enemies,
                 idle=idle,
                 battle=battle,
-                reserve=reserve_report(self._line_front, state, self._our_alliance),
                 cavalry=cavalry_report(state, self._our_alliance, self._cavalry),
                 guns=self._guns_text(state),
                 join=join_report(state, self._our_alliance, self._join_tracks),
@@ -350,7 +341,6 @@ class CommanderDecider:
                 previous_squared=self._last_squared,
                 idle=idle,
                 battle=battle,
-                reserve=reserve_report(self._line_front, state, self._our_alliance),
                 cavalry=cavalry_report(state, self._our_alliance, self._cavalry),
                 guns=self._guns_text(state),
                 join=join_report(state, self._our_alliance, self._join_tracks),
@@ -544,9 +534,6 @@ class CommanderDecider:
         position_accepted, position_rejected = self._gun_position(state, accepted, owners)
         accepted.extend(position_accepted)
         rejected.extend(position_rejected)
-        reserve_accepted, reserve_rejected = self._reserve(state, accepted, owners)
-        accepted.extend(reserve_accepted)
-        rejected.extend(reserve_rejected)
         cavalry_accepted, cavalry_rejected = self._cavalry_step(state, accepted, owners)
         accepted.extend(cavalry_accepted)
         rejected.extend(cavalry_rejected)
@@ -580,7 +567,6 @@ class CommanderDecider:
         accepted = _replace_orders(accepted, advance_accepted)
         gun_accepted = _remap(gun_accepted, swapped)
         position_accepted = _remap(position_accepted, swapped)
-        reserve_accepted = _remap(reserve_accepted, swapped)
         cavalry_accepted = _remap(cavalry_accepted, swapped)
         withdraw_accepted = _remap(withdraw_accepted, swapped)
         spot_accepted = _remap(spot_accepted, swapped)
@@ -605,7 +591,6 @@ class CommanderDecider:
         advance_ids = {id(order) for order in advance_accepted}
         gun_ids = {id(order) for order in gun_accepted}
         position_ids = {id(order) for order in position_accepted}
-        reserve_ids = {id(order) for order in reserve_accepted}
         cavalry_ids = {id(order) for order in cavalry_accepted}
         withdraw_ids = {id(order) for order in withdraw_accepted}
         spot_ids = {id(order) for order in spot_accepted}
@@ -624,7 +609,6 @@ class CommanderDecider:
                     advance_ids,
                     gun_ids,
                     position_ids,
-                    reserve_ids,
                     cavalry_ids,
                     withdraw_ids,
                     spot_ids,
@@ -655,8 +639,6 @@ class CommanderDecider:
             return [], []
         moved = self._taken(accepted)
         moved.update(self._line_front.withdrawn)
-        if self._line_front.reserve is not None:
-            moved.add(self._line_front.reserve)
         if self._line_march.active():
             moved.update(self._line_march.units)
         proposed = auto_engage_orders(
@@ -763,8 +745,6 @@ class CommanderDecider:
         if self._wing is not None:
             return [], []
         ordered = self._taken(accepted, movement_only=False)
-        if self._line_front.reserve is not None:
-            ordered.add(self._line_front.reserve)
         now_s = state.tick * SCRIPT_TICK_S
         grouped = self._line_march.active() or bool(self._line_march.left)
         if grouped:
@@ -1335,54 +1315,6 @@ class CommanderDecider:
         taken.update(self._join_holding)
         taken.update(self._line_march.units)
         return taken
-
-    def _reserve(
-        self,
-        state: BattleState,
-        accepted: list[OrderIntent],
-        owners: dict[int, str] | None,
-    ) -> tuple[list[MoveIntent], list[dict[str, object]]]:
-        """Wait behind the line, plug a threatened flank, or walk back."""
-        if self._wing is not None:
-            return [], []
-        ordered = self._taken(accepted)
-        now_s = state.tick * SCRIPT_TICK_S
-        proposed = reserve_orders(
-            state,
-            self._our_alliance,
-            self._line_front,
-            squared=self._squared,
-            ordered=ordered,
-            owned=self._auto_engage_owned(state),
-            cooldown_until=self._reserve_until,
-            now_s=now_s,
-        )
-        if not proposed:
-            return [], []
-        extra = self._validator.validate(
-            state,
-            self._our_alliance,
-            [*accepted, *proposed],
-            owner=self._wing,
-            owners=owners,
-            squared=self._squared,
-        )
-        reserve_accepted = [
-            order for order in extra.accepted if isinstance(order, MoveIntent) and order in proposed
-        ]
-        until = now_s + RESERVE_COOLDOWN_S
-        for order in reserve_accepted:
-            if not order.run:
-                self._reserve_until[order.unit] = until
-        reserve_rejected = [
-            {
-                "order": _order_json(item.intent, mark=RESERVE_MARK),
-                "reason": f"{RESERVE_MARK}: {item.reason}",
-            }
-            for item in extra.rejected
-            if isinstance(item.intent, MoveIntent) and item.intent in proposed
-        ]
-        return reserve_accepted, reserve_rejected
 
     def _cavalry_step(
         self,
@@ -1957,7 +1889,6 @@ def _mark(
     advance_ids: set[int],
     gun_ids: set[int],
     position_ids: set[int],
-    reserve_ids: set[int],
     cavalry_ids: set[int],
     withdraw_ids: set[int],
     spot_ids: set[int],
@@ -1974,8 +1905,6 @@ def _mark(
         return GUNS_MARK
     if id(order) in gun_ids:
         return GUN_ASSAULT_MARK
-    if id(order) in reserve_ids:
-        return RESERVE_MARK
     if id(order) in cavalry_ids:
         return CAVALRY_MARK
     if id(order) in withdraw_ids:
