@@ -7,10 +7,10 @@
     {"wait": 6},
     {"mark": "before_forward"},
     {"orders": [
-      {"action": "move", "unit": 5, "x": -140, "z": -210, "run": false, "angle": 0, "width": 70},
-      {"action": "move", "unit": 6, "x": -47, "z": -210, "run": false, "angle": 0, "width": 70},
-      {"action": "move", "unit": 3, "x": 47, "z": -210, "run": false, "angle": 0, "width": 70},
-      {"action": "move", "unit": 7, "x": 140, "z": -210, "run": false, "angle": 0, "width": 70}
+      {"action": "move", "unit": 5, "x": -105, "z": -210, "run": false, "angle": 0, "width": 70},
+      {"action": "move", "unit": 6, "x": -35, "z": -210, "run": false, "angle": 0, "width": 70},
+      {"action": "move", "unit": 3, "x": 35, "z": -210, "run": false, "angle": 0, "width": 70},
+      {"action": "move", "unit": 7, "x": 105, "z": -210, "run": false, "angle": 0, "width": 70}
     ]},
     {"wait": 60},
     {"order": {"action": "camera", "unit": 5}},
@@ -23,10 +23,10 @@
     {"check": "min_gap", "units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"], "min_m": 60, "since": "before_forward", "within_s": 150},
     {"mark": "before_side"},
     {"orders": [
-      {"action": "move", "unit": 5, "x": 120, "z": -70, "run": false, "angle": 90, "width": 70},
-      {"action": "move", "unit": 6, "x": 120, "z": -163, "run": false, "angle": 90, "width": 70},
-      {"action": "move", "unit": 3, "x": 120, "z": -257, "run": false, "angle": 90, "width": 70},
-      {"action": "move", "unit": 7, "x": 120, "z": -350, "run": false, "angle": 90, "width": 70}
+      {"action": "move", "unit": 5, "x": 120, "z": -105, "run": false, "angle": 90, "width": 70},
+      {"action": "move", "unit": 6, "x": 120, "z": -175, "run": false, "angle": 90, "width": 70},
+      {"action": "move", "unit": 3, "x": 120, "z": -245, "run": false, "angle": 90, "width": 70},
+      {"action": "move", "unit": 7, "x": 120, "z": -315, "run": false, "angle": 90, "width": 70}
     ]},
     {"wait": 60},
     {"order": {"action": "camera", "unit": 5}},
