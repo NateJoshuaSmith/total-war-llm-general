@@ -288,7 +288,14 @@ def test_a_general_move_drops_a_grouped_unit_and_the_group_is_resent(
     _drop(tmp_path, 4, [{"action": "line", "z": 200}])
     decider.decide(state, "ignored")
     later = _state(*state.units, tick=5)
-    _drop(tmp_path, 5, [{"action": "move", "unit": 6, "x": 40, "z": 10, "run": False}])
+    _drop(
+        tmp_path,
+        5,
+        [
+            {"action": "detach", "unit": 6},
+            {"action": "move", "unit": 6, "x": 40, "z": 10, "run": False},
+        ],
+    )
     sent = decider.decide(later, "ignored")
     groups = _groups(sent.orders)
     assert len(groups) == 1
@@ -434,7 +441,14 @@ def test_a_unit_that_left_the_group_can_still_join(
     _drop(tmp_path, 4, [{"action": "line", "z": 200}])
     decider.decide(start, "ignored")
     later = _state(*ours, _unit(1, 1, 0, 500), tick=5)
-    _drop(tmp_path, 5, [{"action": "move", "unit": 7, "x": 220, "z": 0, "run": False}])
+    _drop(
+        tmp_path,
+        5,
+        [
+            {"action": "detach", "unit": 7},
+            {"action": "move", "unit": 7, "x": 220, "z": 0, "run": False},
+        ],
+    )
     dropped = decider.decide(later, "ignored")
     assert _groups(dropped.orders)[0].units == [3, 5, 6]
     fight = _state(
@@ -497,7 +511,14 @@ def test_a_unit_that_left_the_group_can_still_auto_engage(
     _drop(tmp_path, 4, [{"action": "line", "z": 200}])
     decider.decide(far, "ignored")
     later = _state(*ours, _unit(1, 1, 0, 500), tick=5)
-    _drop(tmp_path, 5, [{"action": "move", "unit": 7, "x": 220, "z": 0, "run": False}])
+    _drop(
+        tmp_path,
+        5,
+        [
+            {"action": "detach", "unit": 7},
+            {"action": "move", "unit": 7, "x": 220, "z": 0, "run": False},
+        ],
+    )
     decider.decide(later, "ignored")
     close_units = [
         _unit(2, 3, -105, 0),

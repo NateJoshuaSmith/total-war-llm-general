@@ -1,0 +1,309 @@
+import json
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit, UnitType
+from tw_general.models.decision import (
+    GroupMoveIntent,
+    LineAdvanceIntent,
+    LineAttackIntent,
+    LineShiftIntent,
+    LineWheelIntent,
+    MoveIntent,
+)
+from tw_general.services.commander_decider import CommanderDecider
+from tw_general.services.line_march import row_march_width
+from tw_general.services.line_order import LineFront, line_width
+from tw_general.services.line_orders import advance_pose, shift_pose, wheel_pose
+from tw_general.services.overlay_display import describe_staff
+from tw_general.services.unit_abilities import AbilityBook
+
+_LINE = "Inf_Line_Austrian_German_Fusiliers"
+_TABLE = {_LINE: ["square_formation"]}
+
+
+def _unit(
+    alliance: int,
+    index: int,
+    x: float,
+    z: float,
+    *,
+    kind: UnitType = UnitType.inf,
+    men: int = 100,
+    routing: bool = False,
+    gone: bool = False,
+) -> Unit:
+    return Unit(
+        alliance=alliance,
+        army=1,
+        index=index,
+        x=x,
+        z=z,
+        men=0 if gone else men,
+        initial_men=100,
+        type=kind,
+        routing=routing,
+        shattered=False,
+        gone=gone,
+        ammo=10,
+        bearing=0.0,
+    )
+
+
+def _state(*units: Unit, tick: int = 4, reflexes: list[Reflex] | None = None) -> BattleState:
+    return BattleState(tick=tick, units=list(units), reflexes=reflexes or [])
+
+
+def _book(*indexes: int) -> AbilityBook:
+    return AbilityBook(_TABLE, {index: _LINE for index in indexes})
+
+
+def _row(*, enemy_z: float = 500.0, tick: int = 4) -> tuple[BattleState, AbilityBook]:
+    ours = [
+        _unit(2, 3, -70, 200),
+        _unit(2, 5, 0, 200),
+        _unit(2, 6, 70, 200),
+    ]
+    return _state(*ours, _unit(1, 4, 0, enemy_z), tick=tick), _book(3, 5, 6)
+
+
+def _drop(tmp_path: Path, request_id: int, orders: list[dict[str, object]]) -> None:
+    folder = tmp_path / "commander"
+    folder.mkdir(parents=True, exist_ok=True)
+    payload = {"request_id": request_id, "plan": "Line", "orders": orders}
+    (folder / "decision.json").write_text(json.dumps(payload), encoding="utf-8")
+
+
+def _result(tmp_path: Path) -> dict[str, object]:
+    return json.loads((tmp_path / "commander" / "result.json").read_text(encoding="utf-8"))
+
+
+def _report(tmp_path: Path) -> str:
+    payload = json.loads((tmp_path / "commander" / "request.json").read_text(encoding="utf-8"))
+    return str(payload["report"])
+
+
+def _decider(tmp_path: Path, book: AbilityBook) -> CommanderDecider:
+    decider = CommanderDecider(tmp_path / "commander", tmp_path / "run", abilities=book)
+    decider.prepare()
+    return decider
+
+
+def _groups(orders: list[object]) -> list[GroupMoveIntent]:
+    return [order for order in orders if isinstance(order, GroupMoveIntent)]
+
+
+def _form(tmp_path: Path, decider: CommanderDecider, state: BattleState) -> None:
+    decider.decide(state, "ignored")
+    _drop(tmp_path, state.tick, [{"action": "line", "z": 200}])
+    decider.decide(state, "ignored")
+
+
+def test_bad_line_order_values_are_refused() -> None:
+    with pytest.raises(ValidationError, match="distance"):
+        LineAdvanceIntent(distance=10)
+    with pytest.raises(ValidationError, match="distance"):
+        LineAdvanceIntent(distance=-10)
+    with pytest.raises(ValidationError, match="dx"):
+        LineShiftIntent(dx=0)
+    with pytest.raises(ValidationError, match="dx"):
+        LineShiftIntent(dx=240)
+    with pytest.raises(ValidationError, match="angle"):
+        LineWheelIntent(end="left", angle=90)
+    with pytest.raises(ValidationError, match="target"):
+        LineAttackIntent(target="centre")
+
+
+def test_line_attack_accepts_a_report_id() -> None:
+    assert LineAttackIntent(target="a1.1.4").target == 4
+
+
+def test_advance_shift_and_wheel_keep_spacing_and_slot_order() -> None:
+    front = LineFront()
+    front.form(200, 0, 82, [3, 5, 6])
+    front.angle = 0.0
+    front.axis = 90.0
+    advanced = advance_pose(front, 60)
+    assert advanced[0] == pytest.approx(0.0)
+    assert advanced[1] == pytest.approx(260.0)
+    assert advanced[2] == pytest.approx(0.0)
+    shifted = shift_pose(front, 80)
+    assert shifted[0] == pytest.approx(80.0)
+    assert shifted[1] == pytest.approx(200.0)
+    wheeled = wheel_pose(front, "left", 30)
+    assert wheeled[2] == pytest.approx(30.0)
+    assert wheeled[3] == pytest.approx(120.0)
+    front.set_pose(*wheeled)
+    slots = [front.slot_of(unit) for unit in (3, 5, 6)]
+    assert slots[0] is not None and slots[2] is not None
+    assert slots[0][1] > slots[2][1]
+
+
+def test_line_orders_need_a_formed_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _row()
+    decider = _decider(tmp_path, book)
+    decider.decide(state, "ignored")
+    _drop(tmp_path, 4, [{"action": "line_advance", "distance": 60}])
+    sent = decider.decide(state, "ignored")
+    assert _groups(sent.orders) == []
+    rejected = _result(tmp_path)["rejected"]
+    assert isinstance(rejected, list)
+    assert rejected[0]["reason"] == "form a line first"
+
+
+def test_line_advance_sends_one_group_move(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _row()
+    decider = _decider(tmp_path, book)
+    _form(tmp_path, decider, state)
+    later = _state(*state.units, tick=5)
+    _drop(tmp_path, 5, [{"action": "line_advance", "distance": 60}])
+    sent = decider.decide(later, "ignored")
+    groups = _groups(sent.orders)
+    assert len(groups) == 1
+    assert groups[0].units == [3, 5, 6]
+    assert groups[0].z == pytest.approx(260.0)
+    assert groups[0].width == row_march_width(82.0, 3)
+    assert [order.unit for order in sent.orders if isinstance(order, MoveIntent)] == []
+    accepted = _result(tmp_path)["accepted"]
+    assert isinstance(accepted, list)
+    marked = next(item for item in accepted if isinstance(item, dict) and item.get("mark"))
+    assert marked["mark"] == "line-advance"
+    assert marked["distance"] == 60
+    assert describe_staff(marked) == "The line advances 60 m"
+
+
+def test_line_shift_and_wheel_move_the_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _row()
+    decider = _decider(tmp_path, book)
+    _form(tmp_path, decider, state)
+    _drop(tmp_path, 5, [{"action": "line_shift", "dx": 80}])
+    shifted = decider.decide(_state(*state.units, tick=5), "ignored")
+    group = _groups(shifted.orders)[0]
+    assert group.x == pytest.approx(80.0)
+    assert group.z == pytest.approx(200.0)
+    _drop(tmp_path, 6, [{"action": "line_wheel", "end": "left", "angle": 30}])
+    wheeled = decider.decide(_state(*state.units, tick=6), "ignored")
+    turned = _groups(wheeled.orders)[0]
+    assert turned.angle == pytest.approx(30.0)
+    assert turned.units == [3, 5, 6]
+
+
+def test_line_attack_stands_off_and_follows_a_moving_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _row()
+    decider = _decider(tmp_path, book)
+    _form(tmp_path, decider, state)
+    _drop(tmp_path, 5, [{"action": "line_attack", "target": "a1.1.4"}])
+    sent = decider.decide(_state(*state.units, tick=5), "ignored")
+    group = _groups(sent.orders)[0]
+    assert group.z == pytest.approx(415.0)
+    assert group.angle == pytest.approx(0.0)
+    assert "attacking a1.1.4" in _report(tmp_path)
+    moved = _state(
+        _unit(2, 3, -70, 200),
+        _unit(2, 5, 0, 200),
+        _unit(2, 6, 70, 200),
+        _unit(1, 4, 50, 500),
+        tick=6,
+    )
+    _drop(tmp_path, 6, [])
+    followed = decider.decide(moved, "ignored")
+    chase = _groups(followed.orders)[0]
+    assert chase.units == [3, 5, 6]
+    gap = ((chase.x - 50.0) ** 2 + (chase.z - 500.0) ** 2) ** 0.5
+    assert gap == pytest.approx(85.0, abs=0.5)
+
+
+def test_squared_units_are_left_out_of_a_line_advance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _row()
+    decider = _decider(tmp_path, book)
+    _form(tmp_path, decider, state)
+    squared = _state(*state.units, tick=5, reflexes=[Reflex(unit=3, action=ReflexKind.square)])
+    _drop(tmp_path, 5, [{"action": "line_advance", "distance": 60}])
+    sent = decider.decide(squared, "ignored")
+    group = _groups(sent.orders)[0]
+    assert group.units == [5, 6]
+    assert 3 not in group.units
+
+
+def test_single_unit_orders_need_a_detach(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _row()
+    decider = _decider(tmp_path, book)
+    _form(tmp_path, decider, state)
+    _drop(tmp_path, 5, [{"action": "move", "unit": 5, "x": 10, "z": 20, "run": False}])
+    sent = decider.decide(_state(*state.units, tick=5), "ignored")
+    assert not any(isinstance(order, MoveIntent) and order.unit == 5 for order in sent.orders)
+    rejected = _result(tmp_path)["rejected"]
+    assert isinstance(rejected, list)
+    assert rejected[0]["reason"] == "unit 5 is in the line: detach it first"
+    _drop(
+        tmp_path,
+        6,
+        [
+            {"action": "detach", "unit": 5},
+            {"action": "move", "unit": 5, "x": 10, "z": 20, "run": False},
+        ],
+    )
+    freed = decider.decide(_state(*state.units, tick=6), "ignored")
+    moved = next(
+        order for order in freed.orders if isinstance(order, MoveIntent) and order.unit == 5
+    )
+    assert moved.x == 10
+    assert _groups(freed.orders)[0].units == [3, 6]
+    assert "detached: 5" in _report(tmp_path)
+
+
+def test_rejoin_puts_the_unit_back_in_the_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _row()
+    decider = _decider(tmp_path, book)
+    _form(tmp_path, decider, state)
+    _drop(tmp_path, 5, [{"action": "detach", "unit": 5}])
+    decider.decide(_state(*state.units, tick=5), "ignored")
+    _drop(tmp_path, 6, [{"action": "rejoin", "unit": 5}])
+    sent = decider.decide(_state(*state.units, tick=6), "ignored")
+    assert _groups(sent.orders)[0].units == [3, 5, 6]
+    assert "detached:" not in _report(tmp_path)
+
+
+def test_line_report_says_formed_after_the_row_arrives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    start, book = _row()
+    start = _state(
+        _unit(2, 3, -70, 0),
+        _unit(2, 5, 0, 0),
+        _unit(2, 6, 70, 0),
+        _unit(1, 4, 0, 500),
+    )
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(start, "ignored")
+    assert "line: marching" in _report(tmp_path)
+    arrived = _state(
+        _unit(2, 3, -line_width(82.0), 200),
+        _unit(2, 5, 0, 200),
+        _unit(2, 6, line_width(82.0), 200),
+        _unit(1, 4, 0, 500),
+        tick=5,
+    )
+    _drop(tmp_path, 5, [])
+    decider.decide(arrived, "ignored")
+    assert "line: formed" in _report(tmp_path)

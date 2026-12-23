@@ -270,6 +270,35 @@ def describe_staff(order: object) -> str:
         prefix = f"Unit {unit}: "
     if mark == "line-march":
         return "The line marches to its position"
+    if mark == "line-advance":
+        distance = _number(order.get("distance"))
+        if distance is None:
+            return "The line advances"
+        return f"The line advances {distance} m"
+    if mark == "line-attack":
+        target = order.get("target_id") or order.get("target")
+        if isinstance(target, str) and target:
+            return f"The line attacks {target}"
+        return "The line attacks"
+    if mark == "line-shift":
+        dx = _number(order.get("dx"))
+        if dx is None:
+            return "The line shifts"
+        return f"The line shifts {dx} m"
+    if mark == "line-wheel":
+        end = order.get("end")
+        angle = _number(order.get("angle"))
+        if isinstance(end, str) and angle is not None:
+            return f"The line wheels {end} {angle} degrees"
+        return "The line wheels"
+    if mark == "detach":
+        if prefix:
+            return prefix + "leaves the line"
+        return "A unit leaves the line"
+    if mark == "rejoin":
+        if prefix:
+            return prefix + "rejoins the line"
+        return "A unit rejoins the line"
     if mark == "line":
         x = _number(order.get("x"))
         z = _number(order.get("z"))

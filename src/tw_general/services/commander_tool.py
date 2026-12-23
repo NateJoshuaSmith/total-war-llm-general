@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pydantic import ValidationError
 
 from tw_general.models.commander import CommanderDecision
-from tw_general.models.decision import CameraIntent, LineIntent
+from tw_general.models.decision import LINE_COMMAND_ACTIONS, CameraIntent
 from tw_general.repositories.commander_files import (
     DECISION_FILE,
     REQUEST_FILE,
@@ -240,13 +240,13 @@ def _line_problems(
     orders = payload.get("orders")
     if isinstance(orders, list):
         for index, order in enumerate(orders, start=1):
-            if isinstance(order, dict) and order.get("action") == "line":
+            if isinstance(order, dict) and order.get("action") in LINE_COMMAND_ACTIONS:
                 found.append(f"order {index}: {LINE_REASON}")
     if decision is None:
         return found
     for index, order in enumerate(decision.orders, start=1):
         line = f"order {index}: {LINE_REASON}"
-        if isinstance(order, LineIntent) and line not in found:
+        if getattr(order, "action", "") in LINE_COMMAND_ACTIONS and line not in found:
             found.append(line)
     return found
 

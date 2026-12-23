@@ -41,6 +41,12 @@ class LineFront:
         self.slots: list[int] = []
         self.withdrawn: set[int] = set()
         self._gaps: dict[int, int] = {}
+        self.angle: float = 0.0
+        self.axis: float = 90.0
+        self.detached: set[int] = set()
+        self.attack_target: int | None = None
+        self.attack_x: float | None = None
+        self.attack_z: float | None = None
 
     def clear(self) -> None:
         self.z = None
@@ -49,6 +55,10 @@ class LineFront:
         self.slots = []
         self.withdrawn = set()
         self._gaps = {}
+        self.angle = 0.0
+        self.axis = 90.0
+        self.detached = set()
+        self.clear_attack()
 
     def form(
         self,
@@ -63,6 +73,24 @@ class LineFront:
         self.slots = [] if slots is None else list(slots)
         self.withdrawn = set()
         self._gaps = {}
+        self.angle = 0.0
+        self.axis = 90.0
+        self.detached = set()
+        self.clear_attack()
+
+    def clear_attack(self) -> None:
+        self.attack_target = None
+        self.attack_x = None
+        self.attack_z = None
+
+    def set_pose(self, x_center: float, z: float, angle: float, axis: float) -> None:
+        self.x_center = x_center
+        self.z = z
+        self.angle = angle
+        self.axis = axis
+
+    def in_line(self, unit: int) -> bool:
+        return unit in self.slots and unit not in self.detached
 
     def remember_line(
         self,
@@ -79,6 +107,9 @@ class LineFront:
         ]
         ordered = slot_units(row)
         self.form(line.z, line.x_center, line.spacing, [unit.index for unit in ordered])
+        enemy = _enemy_centroid(state, our_alliance)
+        self.angle = line_facing(line.x_center, line.z, enemy)
+        self.axis = 90.0
 
     def has_template(self) -> bool:
         return self.z is not None and bool(self.slots)
@@ -88,13 +119,16 @@ class LineFront:
         if self.z is None or unit not in self.slots:
             return None
         index = self.slots.index(unit)
-        xs = row_slot_xs(self.x_center, self.spacing, len(self.slots))
-        return (xs[index], self.z)
+        return row_slot_at(self.x_center, self.z, self.spacing, len(self.slots), index, self.axis)
 
     def slot_xs(self) -> list[float]:
         """Left-to-right x of each row slot, or the line centre when the row is empty."""
-        xs = row_slot_xs(self.x_center, self.spacing, len(self.slots))
-        return xs if xs else [self.x_center]
+        if not self.slots or self.z is None:
+            return [self.x_center]
+        return [
+            row_slot_at(self.x_center, self.z, self.spacing, len(self.slots), index, self.axis)[0]
+            for index in range(len(self.slots))
+        ]
 
     def upkeep(
         self,
@@ -251,6 +285,32 @@ def row_slot_xs(x_center: float, spacing: float, count: int) -> list[float]:
         return []
     step = line_width(spacing)
     return [x_center + (index - (count - 1) / 2) * step for index in range(count)]
+
+
+def row_slot_at(
+    x_center: float,
+    z: float,
+    spacing: float,
+    count: int,
+    index: int,
+    axis: float = 90.0,
+) -> tuple[float, float]:
+    """Slot ``index`` on a row whose left-to-right axis is a bearing."""
+    if count <= 0:
+        return (x_center, z)
+    step = line_width(spacing)
+    offset = (index - (count - 1) / 2) * step
+    turned = axis % 360.0
+    if abs(turned - 90.0) < 1e-9:
+        return (x_center + offset, z)
+    if abs(turned - 270.0) < 1e-9:
+        return (x_center - offset, z)
+    if abs(turned) < 1e-9:
+        return (x_center, z + offset)
+    if abs(turned - 180.0) < 1e-9:
+        return (x_center, z - offset)
+    radians = math.radians(axis)
+    return (x_center + offset * math.sin(radians), z + offset * math.cos(radians))
 
 
 def skirmish_gap_x(

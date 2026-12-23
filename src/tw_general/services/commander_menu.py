@@ -20,7 +20,9 @@ from tw_general.services.order_validator import MAX_WIDTH_M, MIN_WIDTH_M
 # The camera order is a test tool. The general's menu does not offer it.
 NOT_FOR_THE_GENERAL = frozenset({"camera"})
 # A wing commands its own units. The line is the general's.
-NOT_FOR_A_WING = frozenset({"line"})
+NOT_FOR_A_WING = frozenset(
+    {"line", "line_advance", "line_attack", "line_shift", "line_wheel", "detach", "rejoin"}
+)
 
 _EXAMPLE_VALUES: dict[str, object] = {
     "unit": 1,
@@ -76,6 +78,22 @@ def menu_text(*, for_general: bool = True) -> str:
                 "  note: places living infantry in a row; cavalry and guns stay out; "
                 "units keep their left-to-right order"
             )
+        if action == "line_advance":
+            lines.append("  note: moves the formed line as one group; form a line first")
+        if action == "line_attack":
+            lines.append(
+                "  note: marches the line to 85 m from that enemy and holds; form a line first"
+            )
+        if action == "line_shift":
+            lines.append("  note: slides the formed line sideways as one group")
+        if action == "line_wheel":
+            lines.append(
+                "  note: swings one end of the line; positive is forward, up to 60 degrees"
+            )
+        if action == "detach":
+            lines.append("  note: takes the unit out of the line so it can be ordered on its own")
+        if action == "rejoin":
+            lines.append("  note: puts a detached unit back into the line")
         if action == "group_move":
             lines.append("  note: 2 to 8 of our units, moved as one group")
         lines.append(f"  example: {json.dumps(example, ensure_ascii=False)}")
@@ -115,6 +133,17 @@ def _command_lines() -> list[str]:
 
 
 def _example(model: type[BaseModel], action: str) -> tuple[dict[str, object], list[str]]:
+    custom = {
+        "line": {"action": "line", "z": 200},
+        "line_advance": {"action": "line_advance", "distance": 60},
+        "line_attack": {"action": "line_attack", "target": "a1.1.4"},
+        "line_shift": {"action": "line_shift", "dx": 80},
+        "line_wheel": {"action": "line_wheel", "end": "left", "angle": 30},
+        "detach": {"action": "detach", "unit": 5},
+        "rejoin": {"action": "rejoin", "unit": 5},
+    }
+    if action in custom:
+        return custom[action], []
     data: dict[str, object] = {"action": action}
     for name, field in model.model_fields.items():
         if name == "action" or not field.is_required():
@@ -145,8 +174,6 @@ def _example(model: type[BaseModel], action: str) -> tuple[dict[str, object], li
             data = trial
     built = model.model_validate(data)
     dumped = built.model_dump(mode="json", exclude_none=True)
-    if action == "line":
-        return {"action": "line", "z": 200}, notes
     return dict(dumped), notes
 
 
