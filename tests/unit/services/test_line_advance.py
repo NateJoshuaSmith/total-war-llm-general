@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from tw_general.models.battle_state import BattleState, Unit, UnitType
-from tw_general.models.decision import LineIntent, MoveIntent
+from tw_general.models.decision import GroupMoveIntent, LineIntent, MoveIntent
 from tw_general.services.cavalry_orders import waiting_spot
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.flank_reserve import waiting_spot as reserve_spot
@@ -297,11 +297,19 @@ def test_commander_marks_the_step_and_reports_it(
     decider.decide(state, "ignored")
     _drop(tmp_path, 4, [{"action": "line", "z": 0}])
     decider.decide(state, "ignored")
-    later = _state(*state.units, tick=5)
+    formed = [
+        _unit(2, 3, -82, 0, men=120),
+        _unit(2, 5, 82, 0, men=110),
+        _unit(2, 6, 0, 0, men=100),
+        _unit(2, 7, 0, 0, men=90),
+        _unit(1, 1, 0, 600),
+    ]
+    later = _state(*formed, tick=5)
     _drop(tmp_path, 4, [])
     sent = decider.decide(later, "ignored")
     moves = [order for order in sent.orders if isinstance(order, MoveIntent)]
     assert moves
+    assert [order for order in sent.orders if isinstance(order, GroupMoveIntent)] == []
     accepted = _result(tmp_path)["accepted"]
     assert isinstance(accepted, list)
     marked = [item for item in accepted if isinstance(item, dict) and item.get("mark") == "advance"]

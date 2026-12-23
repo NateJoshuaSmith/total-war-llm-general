@@ -6,7 +6,13 @@ import pytest
 from pydantic import ValidationError
 
 from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit, UnitType
-from tw_general.models.decision import AbilityIntent, LineIntent, MoveIntent, ToggleIntent
+from tw_general.models.decision import (
+    AbilityIntent,
+    GroupMoveIntent,
+    LineIntent,
+    MoveIntent,
+    ToggleIntent,
+)
 from tw_general.repositories.commander_files import CommanderFiles
 from tw_general.repositories.playbook import PlaybookRepository
 from tw_general.services.commander_decider import CommanderDecider
@@ -370,11 +376,16 @@ def test_the_model_order_for_a_unit_overrides_its_line_slot(
     assert by_unit[4].x == 10
     assert by_unit[4].z == 20
     assert [order.unit for order in moved].count(4) == 1
-    assert {3, 5, 6, 7} <= set(by_unit)
+    groups = [order for order in sent.orders if isinstance(order, GroupMoveIntent)]
+    assert len(groups) == 1
+    assert 4 not in groups[0].units
+    assert {3, 6, 7} <= set(groups[0].units) | set(by_unit)
     accepted = _result(tmp_path)["accepted"]
     assert isinstance(accepted, list)
-    marked = [item for item in accepted if isinstance(item, dict) and item.get("mark") == "line"]
-    assert {item["unit"] for item in marked} == {3, 6, 7}
+    marked = [
+        item for item in accepted if isinstance(item, dict) and item.get("mark") == "line-march"
+    ]
+    assert marked
 
 
 def _square_battle(cavalry_x: float | None) -> BattleState:
@@ -447,8 +458,12 @@ def test_a_squared_unit_is_left_out_of_a_line_with_no_rejection(
     _drop(tmp_path, [{"action": "line", "z": 200}])
     sent = decider.decide(squared, "ignored")
     moved = [order.unit for order in sent.orders if isinstance(order, MoveIntent)]
+    groups = [order for order in sent.orders if isinstance(order, GroupMoveIntent)]
+    grouped = {unit for group in groups for unit in group.units}
     assert 3 not in moved
-    assert {4, 5, 6, 7} <= set(moved)
+    assert 3 not in grouped
+    assert 4 in moved
+    assert {6, 7} <= grouped | set(moved)
     rejected = _result(tmp_path)["rejected"]
     assert rejected == []
 

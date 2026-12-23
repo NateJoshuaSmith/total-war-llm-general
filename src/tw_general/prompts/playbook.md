@@ -12,7 +12,7 @@ A report id such as a2.1.3 is alliance 2, army 1, unit 3. In an order, `unit` is
 
 Hold your ground and shoot: one solid row of infantry firing is how we win. Go down this list in order. Each step names a report field. Send orders only for what the step says. If nothing applies, send no orders.
 
-1. First decision only: send `line` once, `{"action":"line","z":Z}`, Z about 160 m ahead of where we deployed. The bridge puts the units in a row and faces them at the enemy. Never send it again unless step 4 or 6 says so. The bridge moves the reserve itself; don't give it orders unless you mean to commit it.
+1. First decision only: send `line` once, `{"action":"line","z":Z}`, Z about 160 m ahead of where we deployed. The bridge puts the units in a row and faces them at the enemy. The line marches as one block; detach units to flank. Never send it again unless step 4 or 6 says so. The bridge moves the reserve itself; don't give it orders unless you mean to commit it.
 2. `cav300` lists enemy cavalry: do nothing new. The game squares units itself. Do not advance.
 3. Every unit that is not `art` and not the general: `fire_at_will` on. Never `attack` enemy infantry with infantry.
 4. When no infantry unit of ours has an enemy in `within150`, do not move single units. In a battle where we must attack, the bridge advances the row itself; override it only with your own `line`. In a battle where we defend, hold. The bridge moves the guns up behind the row.
