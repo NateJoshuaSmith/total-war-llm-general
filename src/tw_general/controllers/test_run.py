@@ -290,6 +290,7 @@ def main(argv: list[str] | None = None) -> None:
     preferences = PreferencesRepository(scripts_dir)
     original_preferences: bytes | None = None
     overlay: OverlayProcess | None = None
+    overlay_failed = False
     game = NapoleonClient()
     if args.scenario:
         read_scenario = ProgressRepository(run_dir / "scenario.json").read
@@ -327,6 +328,7 @@ def main(argv: list[str] | None = None) -> None:
         result = service.run()
     finally:
         if overlay is not None:
+            overlay_failed = overlay.failed()
             overlay.stop()
         bridge.stop()
         if service.pid is not None:
@@ -349,6 +351,8 @@ def main(argv: list[str] | None = None) -> None:
         )
     (run_dir / "result.json").write_text(result.model_dump_json(indent=2), encoding="utf-8")
     summary = _summary(result)
+    if overlay_failed:
+        summary += "\noverlay failed"
     (run_dir / "summary.txt").write_text(summary + "\n", encoding="utf-8")
     print(summary)
     raise SystemExit(0 if result.passed else 1)

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from tw_general.clients.overlay_window import (
     OverlayContent,
+    OverlayStartError,
     foreground_window_class,
     run_overlay_loop,
 )
@@ -53,11 +54,15 @@ def main(argv: list[str] | None = None) -> None:
             shots.take("overlay")
             shot_taken = True
 
-    run_overlay_loop(
-        read_content,
-        on_tick=on_tick,
-        should_stop=logs.overlay_stop_requested,
-    )
+    try:
+        run_overlay_loop(
+            read_content,
+            on_tick=on_tick,
+            should_stop=logs.overlay_stop_requested,
+        )
+    except OverlayStartError as error:
+        print(f"overlay: could not open window: {error}", flush=True)
+        raise SystemExit(1) from error
 
 
 if __name__ == "__main__":

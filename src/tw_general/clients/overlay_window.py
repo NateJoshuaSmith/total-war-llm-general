@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import sys
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 WINDOW_CLASS = "Napoleon"
 OVERLAY_WIDTH = 450
@@ -30,10 +32,26 @@ SWP_SHOWWINDOW = 0x0040
 OverlayContent = tuple[bool, str, tuple[str, ...], tuple[str, ...], float | None]
 
 
+class OverlayStartError(Exception):
+    """The overlay window could not be created."""
+
+
+def ensure_tcl_library(base_prefix: str | Path | None = None) -> None:
+    """Point Tcl/Tk at the base Python install when a venv cannot find them."""
+    root = Path(sys.base_prefix if base_prefix is None else base_prefix)
+    tcl = root / "tcl" / "tcl8.6"
+    tk_dir = root / "tcl" / "tk8.6"
+    if not os.environ.get("TCL_LIBRARY") and tcl.is_dir():
+        os.environ["TCL_LIBRARY"] = str(tcl)
+    if not os.environ.get("TK_LIBRARY") and tk_dir.is_dir():
+        os.environ["TK_LIBRARY"] = str(tk_dir)
+
+
 class OverlayWindow:
     """Borderless, always on top, click-through. Never takes focus."""
 
     def __init__(self) -> None:
+        ensure_tcl_library()
         import tkinter as tk
 
         self._tk = tk
@@ -213,7 +231,10 @@ def run_overlay_loop(
     interval_s: float = 1.0,
 ) -> None:
     """Show the overlay until should_stop is true. Re-reads the view every interval."""
-    window = OverlayWindow()
+    try:
+        window = OverlayWindow()
+    except Exception as error:
+        raise OverlayStartError(str(error)) from error
     try:
         while True:
             if should_stop is not None and should_stop():

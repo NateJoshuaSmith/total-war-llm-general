@@ -31,23 +31,27 @@ class OverlayView:
 def format_decisions(text: str) -> OverlayView:
     """Latest general decision as plan, last orders, rejections, and seconds.
 
-    An empty file, a file with only requests, or a half-written last line that
-    leaves no complete decision shows the waiting message.
+    Orders are the last 5 accepted orders across decisions, so a later decision
+    with no orders keeps the previous list. An empty file, a file with only
+    requests, or a half-written last line that leaves no complete decision
+    shows the waiting message.
     """
-    latest = _latest_decision(text)
-    if latest is None:
+    decisions = _general_decisions(text)
+    if not decisions:
         return OverlayView(True, "", (), (), None)
+    latest = decisions[-1]
     plan = latest.get("plan")
     plan_text = plan.strip() if isinstance(plan, str) else ""
-    accepted = latest.get("accepted")
-    orders = _order_lines(accepted)[-_LAST_ORDERS:]
+    orders: list[str] = []
+    for decision in decisions:
+        orders.extend(_order_lines(decision.get("accepted")))
     rejected = _rejected_lines(latest.get("rejected"))
     seconds = _seconds_value(latest.get("seconds"))
-    return OverlayView(False, plan_text, tuple(orders), tuple(rejected), seconds)
+    return OverlayView(False, plan_text, tuple(orders[-_LAST_ORDERS:]), tuple(rejected), seconds)
 
 
-def _latest_decision(text: str) -> dict[str, object] | None:
-    latest: dict[str, object] | None = None
+def _general_decisions(text: str) -> list[dict[str, object]]:
+    decisions: list[dict[str, object]] = []
     for line in text.splitlines():
         stripped = line.strip()
         if not stripped:
@@ -61,8 +65,8 @@ def _latest_decision(text: str) -> dict[str, object] | None:
         wing = record.get("wing")
         if wing not in (None, "general"):
             continue
-        latest = record
-    return latest
+        decisions.append(record)
+    return decisions
 
 
 def _order_lines(accepted: object) -> list[str]:

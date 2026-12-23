@@ -30,7 +30,13 @@ def test_fixture_rejected_order_is_shown_with_its_reason() -> None:
     assert (
         view.plan == "Cavalry charge on our right: form square; rallied regiment returns as reserve"
     )
-    assert view.orders == ("Unit 3: move to (-60, 250), walking",)
+    assert view.orders == (
+        "Unit 3: rally",
+        "Unit 3: rally",
+        "Unit 6: move to (45, 318), walking",
+        "Unit 3: rally",
+        "Unit 3: move to (-60, 250), walking",
+    )
     assert view.rejected == (
         "Rejected: Unit 7: square formation (unit 7: routing (only release, camera, or rally))",
     )
@@ -53,6 +59,32 @@ def test_half_written_only_line_waits() -> None:
     view = format_decisions('{"kind": "decision", "plan": "Hold')
     assert view.waiting is True
     assert view.lines() == (WAITING,)
+
+
+def test_empty_later_decision_keeps_the_last_five_orders() -> None:
+    text = "\n".join(
+        [
+            '{"kind": "decision", "plan": "Advance", "accepted": ['
+            '{"action": "move", "unit": 3, "x": -120.0, "z": -20.0, "run": true},'
+            '{"action": "move", "unit": 4, "x": 0.0, "z": -20.0, "run": true},'
+            '{"action": "move", "unit": 5, "x": 120.0, "z": -20.0, "run": true}'
+            '], "rejected": [], "seconds": 6}',
+            '{"kind": "decision", "plan": "Hold", "accepted": ['
+            '{"action": "halt", "unit": 3},'
+            '{"action": "halt", "unit": 4}'
+            '], "rejected": [], "seconds": 5}',
+            '{"kind": "decision", "plan": "Wait", "accepted": [], "rejected": [], "seconds": 4}',
+        ]
+    )
+    view = format_decisions(text)
+    assert view.plan == "Wait"
+    assert view.orders == (
+        "Unit 3: move to (-120, -20), running",
+        "Unit 4: move to (0, -20), running",
+        "Unit 5: move to (120, -20), running",
+        "Unit 3: halt",
+        "Unit 4: halt",
+    )
 
 
 def test_plain_english_orders() -> None:

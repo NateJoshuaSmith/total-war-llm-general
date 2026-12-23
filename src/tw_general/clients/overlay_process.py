@@ -40,6 +40,21 @@ class OverlayProcess:
     def is_running(self) -> bool:
         return self._process is not None and self._process.poll() is None
 
+    def failed(self) -> bool:
+        """True if the overlay died or wrote that it could not open its window."""
+        stdout = self._run_dir / "overlay_stdout.txt"
+        if stdout.is_file():
+            try:
+                text = stdout.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                text = ""
+            if "overlay: could not open window:" in text:
+                return True
+        if self._process is None:
+            return False
+        code = self._process.poll()
+        return code is not None and code != 0
+
     def stop(self, wait_s: float = 5.0) -> None:
         if self._process is None:
             return

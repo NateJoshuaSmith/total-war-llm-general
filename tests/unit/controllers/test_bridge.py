@@ -389,6 +389,9 @@ def test_overlay_flag_starts_and_stops_the_overlay(
         def stop(self) -> None:
             started.append("stop")
 
+        def failed(self) -> bool:
+            return False
+
     monkeypatch.setattr(test_run, "RunService", _Run)
     monkeypatch.setattr(test_run, "OverlayProcess", _Overlay)
     game = tmp_path / "game"
@@ -409,3 +412,56 @@ def test_overlay_flag_starts_and_stops_the_overlay(
         )
     assert caught.value.code == 0
     assert started[1:] == ["start", "stop"]
+
+
+def test_overlay_failure_is_noted_in_the_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _Run:
+        pid = None
+        lua_lines = ["ok"]
+
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def run(self) -> RunResult:
+            return RunResult(passed=True, step="unit_moved")
+
+    class _Overlay:
+        def __init__(self, run_dir: object) -> None:
+            self._run_dir = Path(str(run_dir))
+
+        def start(self) -> None:
+            (self._run_dir / "overlay_stdout.txt").write_text(
+                "overlay: could not open window: Can't find a usable init.tcl\n",
+                encoding="utf-8",
+            )
+
+        def stop(self) -> None:
+            pass
+
+        def failed(self) -> bool:
+            return True
+
+    monkeypatch.setattr(test_run, "RunService", _Run)
+    monkeypatch.setattr(test_run, "OverlayProcess", _Overlay)
+    game = tmp_path / "game"
+    game.mkdir()
+    with pytest.raises(SystemExit) as caught:
+        test_run.main(
+            [
+                "--battle",
+                "test1",
+                "--overlay",
+                "--game-dir",
+                str(game),
+                "--scripts-dir",
+                str(tmp_path / "scripts"),
+                "--runs-dir",
+                str(tmp_path / "runs"),
+            ]
+        )
+    assert caught.value.code == 0
+    runs = list((tmp_path / "runs").iterdir())
+    summary = (runs[0] / "summary.txt").read_text(encoding="utf-8")
+    assert "overlay failed" in summary
