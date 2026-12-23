@@ -464,8 +464,11 @@ def test_a_commander_hold_marks_join_and_skips_regroup(
     _drop(tmp_path, 4, [{"action": "line", "z": 0}])
     decider.decide(state, "ignored")
     later = _state(general, engaged, joiner, extra, enemy, tick=5)
-    _drop(tmp_path, 5, [])
-    sent = decider.decide(later, "ignored")
+    _drop(tmp_path, 5, [{"action": "move", "unit": 3, "x": 160, "z": 100, "run": False}])
+    decider.decide(later, "ignored")
+    hold = _state(general, engaged, joiner, extra, enemy, tick=6)
+    _drop(tmp_path, 6, [])
+    sent = decider.decide(hold, "ignored")
     joined = [order for order in sent.orders if isinstance(order, MoveIntent) and order.unit == 3]
     assert len(joined) == 1
     assert joined[0].run is True
@@ -473,12 +476,12 @@ def test_a_commander_hold_marks_join_and_skips_regroup(
     assert any(
         item.get("mark") == "join" and item.get("unit") == 3 for item in accepted["accepted"]
     )
-    joined_state = _state(general, engaged, joiner, extra, enemy, tick=6)
-    _drop(tmp_path, 6, [])
+    joined_state = _state(general, engaged, joiner, extra, enemy, tick=7)
+    _drop(tmp_path, 7, [])
     decider.decide(joined_state, "ignored")
     drifted = joiner.model_copy(update={"z": 80, "bearing": 180.0})
-    hold_state = _state(general, engaged, drifted, extra, enemy, tick=7)
-    _drop(tmp_path, 7, [])
+    hold_state = _state(general, engaged, drifted, extra, enemy, tick=8)
+    _drop(tmp_path, 8, [])
     again = decider.decide(hold_state, "ignored")
     assert all(
         not (isinstance(order, MoveIntent) and order.unit == 3 and order.run is False)

@@ -8,6 +8,7 @@ from tw_general.models.decision import GroupMoveIntent, MoveIntent, ReleaseInten
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.line_march import row_march_width
 from tw_general.services.line_order import line_facing, line_width
+from tw_general.services.report import IDLE_AFTER_TICKS
 from tw_general.services.unit_abilities import AbilityBook
 
 _LINE = "Inf_Line_Austrian_German_Fusiliers"
@@ -350,3 +351,147 @@ def test_the_march_never_releases(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     _drop(tmp_path, 5, [])
     second = decider.decide(arrived, "ignored")
     assert not any(isinstance(order, ReleaseIntent) for order in [*first.orders, *second.orders])
+
+
+def _four_row() -> tuple[list[Unit], AbilityBook]:
+    ours = [
+        _unit(2, 3, -105, 0, men=100),
+        _unit(2, 5, -35, 0, men=120),
+        _unit(2, 6, 35, 0, men=100),
+        _unit(2, 7, 105, 0, men=90),
+    ]
+    return ours, _book(3, 5, 6, 7)
+
+
+def _marks(tmp_path: Path) -> list[dict[str, object]]:
+    accepted = _result(tmp_path)["accepted"]
+    assert isinstance(accepted, list)
+    return [item for item in accepted if isinstance(item, dict)]
+
+
+def test_grouped_units_do_not_join_a_fight_elsewhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    ours, book = _four_row()
+    start = _state(*ours, _unit(1, 1, 0, 500))
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    formed = decider.decide(start, "ignored")
+    assert _groups(formed.orders)[0].units == [3, 6, 7]
+    fight = _state(
+        _unit(2, 3, -105, 0),
+        _unit(2, 5, 0, 160, men=120),
+        _unit(2, 6, 35, 0),
+        _unit(2, 7, 105, 0),
+        _unit(1, 1, 0, 200),
+        tick=5,
+    )
+    _drop(tmp_path, 5, [])
+    sent = decider.decide(fight, "ignored")
+    grouped = {3, 6, 7}
+    assert [order.unit for order in _moves(sent.orders) if order.unit in grouped] == []
+    assert not any(
+        item.get("mark") == "join" and item.get("unit") in grouped for item in _marks(tmp_path)
+    )
+    assert not any(
+        item.get("mark") == "join" and item.get("unit") == 5 for item in _marks(tmp_path)
+    )
+    assert 5 not in grouped
+
+
+def test_a_unit_that_left_the_group_can_still_join(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    ours, book = _four_row()
+    start = _state(*ours, _unit(1, 1, 0, 500))
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(start, "ignored")
+    later = _state(*ours, _unit(1, 1, 0, 500), tick=5)
+    _drop(tmp_path, 5, [{"action": "move", "unit": 7, "x": 220, "z": 0, "run": False}])
+    dropped = decider.decide(later, "ignored")
+    assert _groups(dropped.orders)[0].units == [3, 6]
+    fight = _state(
+        _unit(2, 3, -105, 0),
+        _unit(2, 5, 0, 160, men=120),
+        _unit(2, 6, 35, 0),
+        _unit(2, 7, 220, 0),
+        _unit(1, 1, 0, 200),
+        tick=6,
+    )
+    _drop(tmp_path, 6, [])
+    sent = decider.decide(fight, "ignored")
+    joined = [order for order in _moves(sent.orders) if order.unit == 7]
+    assert len(joined) == 1
+    assert joined[0].run is True
+    assert any(item.get("mark") == "join" and item.get("unit") == 7 for item in _marks(tmp_path))
+    assert [order.unit for order in _moves(sent.orders) if order.unit in {3, 6}] == []
+
+
+def test_grouped_units_are_not_auto_engaged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("TWLLM_AUTO_ENGAGE", raising=False)
+    ours, book = _four_row()
+    far = _state(*ours, _unit(1, 1, 0, 500))
+    decider = _decider(tmp_path, book)
+    for tick in range(1, 5):
+        decider.decide(_state(*far.units, tick=tick), "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(far, "ignored")
+    close_units = [
+        _unit(2, 3, -105, 0),
+        _unit(2, 5, 0, 160, men=120),
+        _unit(2, 6, 35, 0),
+        _unit(2, 7, 105, 0),
+        _unit(1, 1, 0, 140),
+    ]
+    for tick in range(5, IDLE_AFTER_TICKS + 6):
+        decider.decide(_state(*close_units, tick=tick), "ignored")
+    hold_tick = IDLE_AFTER_TICKS + 6
+    _drop(tmp_path, hold_tick - 1, [])
+    sent = decider.decide(_state(*close_units, tick=hold_tick), "ignored")
+    grouped = {3, 6, 7}
+    assert [order.unit for order in _moves(sent.orders) if order.unit in grouped] == []
+    assert not any(
+        item.get("mark") == "auto-engage" and item.get("unit") in grouped
+        for item in _marks(tmp_path)
+    )
+
+
+def test_a_unit_that_left_the_group_can_still_auto_engage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("TWLLM_AUTO_ENGAGE", raising=False)
+    ours, book = _four_row()
+    far = _state(*ours, _unit(1, 1, 0, 500))
+    decider = _decider(tmp_path, book)
+    for tick in range(1, 5):
+        decider.decide(_state(*far.units, tick=tick), "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(far, "ignored")
+    later = _state(*ours, _unit(1, 1, 0, 500), tick=5)
+    _drop(tmp_path, 5, [{"action": "move", "unit": 7, "x": 220, "z": 0, "run": False}])
+    decider.decide(later, "ignored")
+    close_units = [
+        _unit(2, 3, -105, 0),
+        _unit(2, 5, 0, 160, men=120),
+        _unit(2, 6, 35, 0),
+        _unit(2, 7, 220, 0),
+        _unit(1, 1, 220, 140),
+    ]
+    for tick in range(6, IDLE_AFTER_TICKS + 7):
+        decider.decide(_state(*close_units, tick=tick), "ignored")
+    hold_tick = IDLE_AFTER_TICKS + 7
+    _drop(tmp_path, hold_tick - 1, [])
+    sent = decider.decide(_state(*close_units, tick=hold_tick), "ignored")
+    engaged = [order for order in _moves(sent.orders) if order.unit == 7]
+    assert len(engaged) == 1
+    assert any(
+        item.get("mark") == "auto-engage" and item.get("unit") == 7 for item in _marks(tmp_path)
+    )
+    assert [order.unit for order in _moves(sent.orders) if order.unit in {3, 6}] == []

@@ -657,6 +657,8 @@ class CommanderDecider:
         moved.update(self._line_front.withdrawn)
         if self._line_front.reserve is not None:
             moved.add(self._line_front.reserve)
+        if self._line_march.active():
+            moved.update(self._line_march.units)
         proposed = auto_engage_orders(
             state,
             self._our_alliance,
@@ -712,7 +714,10 @@ class CommanderDecider:
             )
             for unit in intent_units(order)
         }
-        ordered.difference_update(set(self._line_march.units) - moving)
+        if self._line_march.active():
+            ordered.update(self._line_march.units)
+        else:
+            ordered.difference_update(set(self._line_march.units) - moving)
         proposed, holding = join_fight_orders(
             state,
             self._our_alliance,
@@ -746,9 +751,6 @@ class CommanderDecider:
             for item in extra.rejected
             if isinstance(item.intent, MoveIntent) and item.intent in proposed
         ]
-        joined = [order.unit for order in join_accepted if order.unit in self._line_march.units]
-        if joined:
-            self._line_march.drop(joined)
         return join_accepted, join_rejected
 
     def _regroup(
@@ -1153,7 +1155,7 @@ class CommanderDecider:
             self._our_alliance,
             self._line_march.units,
             squared=self._squared,
-            ordered=general_moved | (self._join_holding & set(self._line_march.units)),
+            ordered=general_moved,
         )
         remaining = [unit for unit in self._line_march.units if unit not in set(dropped)]
         proposed: list[OrderIntent] = []
