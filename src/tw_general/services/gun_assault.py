@@ -32,9 +32,9 @@ def gun_assault_orders(
     """Attack the nearest living enemy gun, and name units later steps must leave alone.
 
     The assault runs only when no enemy infantry is left that is living, not
-    routing and not shattered, and the enemy still has a living gun. Line
-    infantry, the reserve and light infantry all count as infantry. Spare
-    cavalry is every living cavalry unit except the general (unit 1). A unit
+    routing and not shattered, and the enemy still has a living gun.
+    Line infantry and light infantry all count as infantry. Spare cavalry is
+    every living cavalry unit except the general (unit 1). A unit
     the general already gave a move, attack, halt or release, a unit owned by
     a wing, and a unit in square are left out. An attack is sent again only
     when the target gun changes or 30 s of battle time have passed.

@@ -1005,6 +1005,32 @@ def test_group_move_scenario_keeps_the_group_steps_and_the_single_move() -> None
     _assert_same_line_checks(scenario)
 
 
+def test_group_square_hold_scenario_squares_one_unit_and_holds_the_rest() -> None:
+    scenario = ScenarioRepository(SCENARIOS).read("group_square_hold")
+    assert scenario.battle == "test1"
+    assert scenario.time_limit_s == 600
+    group_moves = [
+        step.order
+        for step in scenario.steps
+        if isinstance(step, OrderStep) and isinstance(step.order, GroupMoveIntent)
+    ]
+    assert [(order.units, order.x, order.z, order.angle, order.width) for order in group_moves] == [
+        ([3, 5, 6, 7], 0.0, -210.0, 0.0, 280.0)
+    ]
+    squares = [
+        step.order
+        for step in scenario.steps
+        if isinstance(step, OrderStep) and getattr(step.order, "name", None) == "square_formation"
+    ]
+    assert len(squares) == 1
+    held = [
+        step
+        for step in scenario.steps
+        if isinstance(step, MovedCheck) and step.max_m == 20 and step.since == "squared"
+    ]
+    assert [step.unit for step in held] == ["a2.1.5", "a2.1.6", "a2.1.7"]
+
+
 def test_per_unit_move_scenario_repeats_the_same_moves_and_checks() -> None:
     scenario = ScenarioRepository(SCENARIOS).read("per_unit_move")
     group = ScenarioRepository(SCENARIOS).read("group_move")

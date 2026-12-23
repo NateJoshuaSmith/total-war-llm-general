@@ -17,7 +17,6 @@ _MARK_PHRASES = {
     "advance": "advances with the line",
     "guns": "guns move into range",
     "gun-assault": "assaults the guns",
-    "reserve": "holds as flank reserve",
     "cavalry": "cavalry charge",
     "withdraw": "skirmishers fall back",
     "skirmish-spot": "returns to its skirmish spot",
@@ -269,6 +268,8 @@ def describe_staff(order: object) -> str:
     prefix = ""
     if isinstance(unit, int) and not isinstance(unit, bool):
         prefix = f"Unit {unit}: "
+    if mark == "line-march":
+        return "The line marches to its position"
     if mark == "line":
         x = _number(order.get("x"))
         z = _number(order.get("z"))

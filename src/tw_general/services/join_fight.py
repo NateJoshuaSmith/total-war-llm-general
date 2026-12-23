@@ -218,8 +218,6 @@ def _line_joiner(unit: Unit, front: LineFront, abilities: AbilityBook | None) ->
         return False
     if not _living_fighter(unit):
         return False
-    if front.reserve is not None and unit.index == front.reserve:
-        return False
     return not is_light_infantry(unit, abilities)
 
 

@@ -248,4 +248,68 @@ describe("group_move handler", function()
     restore()
     if not ok then error(err, 0) end
   end)
+
+  it("re-takes the remaining units when one leaves the group", function()
+    orders_text = table.concat({
+      "seq=1",
+      "action=group_move",
+      "units=3,5,6,7",
+      "x=0",
+      "z=-210",
+      "angle=0",
+      "width=280",
+      "run=0",
+      "end",
+    }, "\n") .. "\n"
+    install()
+    local ok, err = pcall(function()
+      twllm_tick()
+      twllm_test_clear_lines()
+      calls = {}
+      added = {}
+      released = {}
+      orders_text = "seq=2\nunit=3\naction=move\nx=-120\nz=-300\nrun=0\nend\n"
+      twllm_tick()
+      local text = table.concat(twllm_test_lines(), "\n")
+      assert.is_truthy(text:find("released group 3,5,6,7", 1, true))
+      assert.is_truthy(text:find("regrouped 3 units after unit 3 left", 1, true))
+      assert.are.equal(4, #added)
+      local taken = 0
+      for i = 1, #calls do
+        if calls[i] == "take_control" then taken = taken + 1 end
+      end
+      assert.is_true(taken >= 2)
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("gives a single leftover its own controller", function()
+    orders_text = table.concat({
+      "seq=1",
+      "action=group_move",
+      "units=3,5",
+      "x=0",
+      "z=-210",
+      "angle=0",
+      "width=140",
+      "run=0",
+      "end",
+    }, "\n") .. "\n"
+    install()
+    local ok, err = pcall(function()
+      twllm_tick()
+      twllm_test_clear_lines()
+      calls = {}
+      added = {}
+      orders_text = "seq=2\nunit=3\naction=move\nx=-120\nz=-300\nrun=0\nend\n"
+      twllm_tick()
+      local text = table.concat(twllm_test_lines(), "\n")
+      assert.is_truthy(text:find("regrouped 1 units after unit 3 left", 1, true))
+      assert.is_truthy(text:find("took control of unit 5", 1, true))
+      assert.are.equal(2, #added)
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
 end)

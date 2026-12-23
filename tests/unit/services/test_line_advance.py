@@ -4,10 +4,9 @@ from pathlib import Path
 import pytest
 
 from tw_general.models.battle_state import BattleState, Unit, UnitType
-from tw_general.models.decision import LineIntent, MoveIntent
+from tw_general.models.decision import GroupMoveIntent, LineIntent, MoveIntent
 from tw_general.services.cavalry_orders import waiting_spot
 from tw_general.services.commander_decider import CommanderDecider
-from tw_general.services.flank_reserve import waiting_spot as reserve_spot
 from tw_general.services.gun_position import gun_position_orders
 from tw_general.services.line_advance import (
     AdvanceTrack,
@@ -206,7 +205,7 @@ def test_defend_battle_never_steps() -> None:
     assert track.note == "off"
 
 
-def test_regroup_reserve_cavalry_skirmish_and_guns_follow_the_new_line() -> None:
+def test_regroup_cavalry_skirmish_and_guns_follow_the_new_line() -> None:
     ours = [
         _unit(2, 3, -105, 0, men=120),
         _unit(2, 4, 0, -80),
@@ -240,10 +239,6 @@ def test_regroup_reserve_cavalry_skirmish_and_guns_follow_the_new_line() -> None
     regrouped = regroup_orders(regroup_state, 2, abilities=book, front=front, now_s=90)
     assert regrouped
     assert all(order.z == 60 for order in regrouped)
-
-    reserve = reserve_spot(front, state, 2)
-    assert reserve is not None
-    assert reserve[1] == 20
 
     wait = waiting_spot(ours[5], state, 2, front, (140, -80))
     assert wait is not None
@@ -297,17 +292,26 @@ def test_commander_marks_the_step_and_reports_it(
     decider.decide(state, "ignored")
     _drop(tmp_path, 4, [{"action": "line", "z": 0}])
     decider.decide(state, "ignored")
-    later = _state(*state.units, tick=5)
+    formed = [
+        _unit(2, 3, -70, 0, men=120),
+        _unit(2, 5, 70, 0, men=110),
+        _unit(2, 6, 0, 0, men=100),
+        _unit(2, 7, 0, 0, men=90),
+        _unit(1, 1, 0, 600),
+    ]
+    later = _state(*formed, tick=5)
     _drop(tmp_path, 4, [])
     sent = decider.decide(later, "ignored")
-    moves = [order for order in sent.orders if isinstance(order, MoveIntent)]
-    assert moves
+    groups = [order for order in sent.orders if isinstance(order, GroupMoveIntent)]
+    assert len(groups) == 1
+    assert groups[0].z == 60.0
+    assert groups[0].run is False
     accepted = _result(tmp_path)["accepted"]
     assert isinstance(accepted, list)
-    marked = [item for item in accepted if isinstance(item, dict) and item.get("mark") == "advance"]
+    marked = [
+        item for item in accepted if isinstance(item, dict) and item.get("mark") == "line-march"
+    ]
     assert marked
-    assert all(item.get("run") is False for item in marked if item.get("action") == "move")
-    assert all(item.get("z") == 60 for item in marked if item.get("action") == "move")
     report = json.loads((tmp_path / "commander" / "request.json").read_text(encoding="utf-8"))
     assert "advance: stepping to z=60" in str(report["report"])
     assert line_moves(later, 2, LineIntent(z=60), book)

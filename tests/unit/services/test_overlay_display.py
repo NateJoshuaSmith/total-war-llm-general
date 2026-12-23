@@ -243,7 +243,7 @@ def test_claude_orders_include_marked_orders_with_their_phrases() -> None:
             '{"action": "move", "unit": 3, "x": -70.0, "z": 205.0, "run": false, "mark": "line"},'
             '{"action": "move", "unit": 7, "x": 0.0, "z": 205.0, "run": false, "mark": "regroup"},'
             '{"action": "move", "unit": 2, "x": 10.0, "z": 80.0, "run": true, "mark": "guns"},'
-            '{"action": "halt", "unit": 6, "mark": "reserve"},'
+            '{"action": "attack", "unit": 6, "target": 9, "run": true, "mark": "gun-assault"},'
             '{"action": "move", "unit": 4, "x": 0.0, "z": 180.0, "run": false, "mark": "withdraw"},'
             '{"action": "move", "unit": 5, "x": 20.0, "z": 160.0, "run": true, "mark": "join"},'
             '{"action": "move", "unit": 5, "x": 8.0, "z": 150.0, "run": false, '
@@ -255,7 +255,7 @@ def test_claude_orders_include_marked_orders_with_their_phrases() -> None:
     view = format_decisions(text)
     assert view.orders_heading == ORDERS_HEADING
     assert view.orders == (
-        "Unit 6: holds as flank reserve",
+        "Unit 6: assaults the guns",
         "Unit 4: skirmishers fall back",
         "Unit 5: joins the fight",
         "Unit 5: closes to musket range",
@@ -271,13 +271,22 @@ def test_marked_phrases_cover_the_known_marks_and_unknown_marks_fall_back() -> N
         {"action": "move", "unit": 3, "x": -70.0, "z": 205.0, "run": False, "mark": "line"}
     ) == ("Unit 3: forms the line at (-70, 205)")
     assert describe_staff(
+        {
+            "action": "group_move",
+            "units": [3, 5, 6],
+            "x": 0.0,
+            "z": 200.0,
+            "mark": "line-march",
+        }
+    ) == ("The line marches to its position")
+    assert describe_staff(
         {"action": "move", "unit": 7, "x": 0.0, "z": 205.0, "run": False, "mark": "regroup"}
     ) == ("Unit 7: regroups to (0, 205)")
     assert describe_staff({"action": "move", "unit": 2, "mark": "guns"}) == (
         "Unit 2: guns move into range"
     )
-    assert describe_staff({"action": "halt", "unit": 6, "mark": "reserve"}) == (
-        "Unit 6: holds as flank reserve"
+    assert describe_staff({"action": "attack", "unit": 6, "target": 9, "mark": "gun-assault"}) == (
+        "Unit 6: assaults the guns"
     )
     assert describe_staff({"action": "move", "unit": 4, "mark": "withdraw"}) == (
         "Unit 4: skirmishers fall back"
@@ -343,7 +352,7 @@ def test_merged_orders_keep_the_last_five_across_decisions() -> None:
             '{"kind": "reflex", "tick": 4, "unit": 6, "action": "square"}',
             '{"kind": "decision", "plan": "Wait", "accepted": ['
             '{"action": "move", "unit": 2, "mark": "guns"},'
-            '{"action": "halt", "unit": 6, "mark": "reserve"},'
+            '{"action": "attack", "unit": 6, "target": 9, "mark": "gun-assault"},'
             '{"action": "move", "unit": 5, "mark": "join"}'
             '], "rejected": [], "seconds": 4}',
         ]
@@ -353,7 +362,7 @@ def test_merged_orders_keep_the_last_five_across_decisions() -> None:
         "Unit 7: regroups to (0, 205)",
         "Unit 6: forms square against cavalry",
         "Unit 2: guns move into range",
-        "Unit 6: holds as flank reserve",
+        "Unit 6: assaults the guns",
         "Unit 5: joins the fight",
     )
     assert "Unit 8: halt" not in view.orders

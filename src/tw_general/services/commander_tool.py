@@ -374,8 +374,8 @@ def _last_result_lines(result: object) -> list[str]:
                 lines.append(f"accepted: {_order_label(item)}: join")
             elif item.get("mark") == "line":
                 lines.append(f"accepted: {_order_label(item)}: line")
-            elif item.get("mark") == "reserve":
-                lines.append(f"accepted: {_order_label(item)}: reserve")
+            elif item.get("mark") == "line-march":
+                lines.append(f"accepted: {_order_label(item)}: line-march")
             elif item.get("mark") == "cavalry":
                 lines.append(f"accepted: {_order_label(item)}: cavalry")
     rejected = result.get("rejected")
@@ -405,6 +405,12 @@ def _order_label(order: object) -> str:
         return f"assign units {listed} to {order.get('wing')}"
     if action == "intent":
         return f"intent {order.get('wing')}"
+    if action == "group_move":
+        units = order.get("units")
+        listed = ""
+        if isinstance(units, list):
+            listed = ", ".join(str(unit) for unit in units)
+        return f"group_move units {listed}"
     unit = order.get("unit")
     if isinstance(unit, int) and not isinstance(unit, bool):
         return f"{action} unit {unit}"

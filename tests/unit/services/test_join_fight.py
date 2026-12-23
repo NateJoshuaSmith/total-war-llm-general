@@ -147,19 +147,16 @@ def test_nothing_happens_when_no_fight_is_on() -> None:
     assert holding == set()
 
 
-def test_the_reserve_squared_skirmishers_and_the_general_are_never_picked() -> None:
+def test_squared_skirmishers_and_the_general_are_never_picked() -> None:
     general, engaged, joiner, enemy = _fight()
-    reserve = _unit(2, 6, 200, 100)
     light = _unit(2, 4, 220, 100)
     front = LineFront()
-    front.reserve = 6
-    book = _book(2, 3, 6, light=(4,))
+    book = _book(2, 3, light=(4,))
     orders, holding = _orders(
         general,
         engaged,
         joiner,
         light,
-        reserve,
         enemy,
         front=front,
         abilities=book,
@@ -172,7 +169,6 @@ def test_the_reserve_squared_skirmishers_and_the_general_are_never_picked() -> N
         engaged,
         joiner,
         light,
-        reserve,
         enemy,
         front=front,
         abilities=book,
@@ -464,8 +460,11 @@ def test_a_commander_hold_marks_join_and_skips_regroup(
     _drop(tmp_path, 4, [{"action": "line", "z": 0}])
     decider.decide(state, "ignored")
     later = _state(general, engaged, joiner, extra, enemy, tick=5)
-    _drop(tmp_path, 5, [])
-    sent = decider.decide(later, "ignored")
+    _drop(tmp_path, 5, [{"action": "move", "unit": 3, "x": 160, "z": 100, "run": False}])
+    decider.decide(later, "ignored")
+    hold = _state(general, engaged, joiner, extra, enemy, tick=6)
+    _drop(tmp_path, 6, [])
+    sent = decider.decide(hold, "ignored")
     joined = [order for order in sent.orders if isinstance(order, MoveIntent) and order.unit == 3]
     assert len(joined) == 1
     assert joined[0].run is True
@@ -473,9 +472,12 @@ def test_a_commander_hold_marks_join_and_skips_regroup(
     assert any(
         item.get("mark") == "join" and item.get("unit") == 3 for item in accepted["accepted"]
     )
+    joined_state = _state(general, engaged, joiner, extra, enemy, tick=7)
+    _drop(tmp_path, 7, [])
+    decider.decide(joined_state, "ignored")
     drifted = joiner.model_copy(update={"z": 80, "bearing": 180.0})
-    hold_state = _state(general, engaged, drifted, extra, enemy, tick=6)
-    _drop(tmp_path, 6, [])
+    hold_state = _state(general, engaged, drifted, extra, enemy, tick=8)
+    _drop(tmp_path, 8, [])
     again = decider.decide(hold_state, "ignored")
     assert all(
         not (isinstance(order, MoveIntent) and order.unit == 3 and order.run is False)

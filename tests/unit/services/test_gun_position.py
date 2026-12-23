@@ -8,7 +8,6 @@ from tw_general.models.decision import AbilityIntent, AttackIntent, MoveIntent, 
 from tw_general.repositories.unit_abilities import UnitAbilitiesRepository, packaged_unit_abilities
 from tw_general.services.cavalry_orders import cavalry_orders
 from tw_general.services.commander_decider import CommanderDecider
-from tw_general.services.flank_reserve import reserve_orders
 from tw_general.services.gun_assault import gun_assault_orders
 from tw_general.services.gun_position import (
     BEHIND_M,
@@ -292,8 +291,6 @@ def test_other_automatic_steps_leave_our_guns_alone() -> None:
     front = LineFront()
     front.form(0, 0, 70, [3, 5, 6])
     assert all(order.unit != 7 for order in regroup_orders(state, 2, front=front))
-    front.reserve = 6
-    assert all(order.unit != 7 for order in reserve_orders(state, 2, front))
     cav = _unit(2, 8, 40, -80, kind=UnitType.cav)
     with_cav = _state(*infantry, gun, cav, enemy)
     assert all(order.unit != 7 for order in cavalry_orders(with_cav, 2, front))

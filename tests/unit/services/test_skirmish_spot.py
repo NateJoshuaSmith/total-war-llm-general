@@ -73,7 +73,7 @@ def test_a_skirmisher_165_m_behind_gets_the_walk() -> None:
     order = orders[0]
     assert order.unit == 4
     assert order.x == withdraw_gap_x(front, 0.0)
-    assert order.x == -41.0
+    assert order.x == -35.0
     assert order.z == 208.0
     assert order.run is False
     assert order.width == 80
@@ -87,7 +87,7 @@ def test_a_skirmisher_165_m_behind_gets_the_walk() -> None:
 def test_no_order_when_the_skirmisher_is_within_30_m() -> None:
     state, book, front = _formed()
     close = [
-        unit.model_copy(update={"x": -41.0, "z": 208.0}) if unit.index == 4 else unit
+        unit.model_copy(update={"x": -35.0, "z": 208.0}) if unit.index == 4 else unit
         for unit in state.units
     ]
     assert skirmish_spot_orders(_state(*close), 2, front, abilities=book) == []
@@ -150,7 +150,7 @@ def test_two_skirmishers_stand_in_the_gaps() -> None:
     front.remember_line(formed, 2, LineIntent(z=200), book)
     first = skirmish_spot_orders(formed, 2, front, abilities=book)
     first_spots = {order.unit: (order.x, order.z) for order in first}
-    assert first_spots == {4: (41.0, 208.0), 8: (-41.0, 208.0)}
+    assert first_spots == {4: (35.0, 208.0), 8: (-35.0, 208.0)}
     for order in first:
         for slot_unit in front.slots:
             slot = front.slot_of(slot_unit)
@@ -176,7 +176,7 @@ def test_a_commander_hold_marks_skirmish_spot(tmp_path: Path) -> None:
     sent = decider.decide(later, "ignored")
     walked = [order for order in sent.orders if isinstance(order, MoveIntent) and order.unit == 4]
     assert len(walked) == 1
-    assert walked[0].x == -41.0
+    assert walked[0].x == -35.0
     assert walked[0].z == 208.0
     assert walked[0].run is False
     accepted = json.loads((tmp_path / "commander" / "result.json").read_text(encoding="utf-8"))

@@ -7,7 +7,13 @@ from pathlib import Path
 import pytest
 
 from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit, UnitType
-from tw_general.models.decision import LineIntent, MoveIntent, ReleaseIntent, ToggleIntent
+from tw_general.models.decision import (
+    GroupMoveIntent,
+    LineIntent,
+    MoveIntent,
+    ReleaseIntent,
+    ToggleIntent,
+)
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.line_order import line_moves
 from tw_general.services.report import build_report, label_report
@@ -437,11 +443,13 @@ def test_line_still_places_units_that_only_got_fire_at_will(
         ],
     )
     sent = decider.decide(state, "ignored")
+    groups = [order for order in sent.orders if isinstance(order, GroupMoveIntent)]
+    assert len(groups) == 1
+    row = {unit for unit in expected if unit != 4}
+    assert set(groups[0].units) == row
     moved = {order.unit: order for order in sent.orders if isinstance(order, MoveIntent)}
-    assert set(expected) <= set(moved)
-    for unit, slot in expected.items():
-        assert moved[unit].x == slot.x
-        assert moved[unit].z == slot.z
+    assert 4 in moved
+    assert moved[4].x == expected[4].x
     assert moved[4].z == 208.0
     toggles = [
         order
@@ -476,8 +484,13 @@ def test_a_movement_order_still_drops_that_unit_line_place(
         if isinstance(order, MoveIntent) and order.unit == 6 and order.z == expected[6].z
     ]
     assert line_moves_sent == []
-    others = {order.unit for order in sent.orders if isinstance(order, MoveIntent)}
-    assert {3, 4, 5, 7} <= others
+    groups = [order for order in sent.orders if isinstance(order, GroupMoveIntent)]
+    row = {unit for unit in expected if unit != 4}
+    assert 6 not in row or all(6 not in group.units for group in groups)
+    grouped = {unit for group in groups for unit in group.units}
+    moved = {order.unit for order in sent.orders if isinstance(order, MoveIntent)}
+    assert 4 in moved
+    assert (row - {6}) <= (grouped | moved)
     if override["action"] == "move":
         kept = next(
             order for order in sent.orders if isinstance(order, MoveIntent) and order.unit == 6
