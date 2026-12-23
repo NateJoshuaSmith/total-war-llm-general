@@ -6,12 +6,14 @@ from pathlib import Path
 
 from tw_general.clients.bridge_process import BridgeProcess
 from tw_general.clients.game_client import NapoleonClient
+from tw_general.clients.overlay_process import OverlayProcess
 from tw_general.controllers.bridge import default_commander_dir
 from tw_general.controllers.deploy import deploy_battle
 from tw_general.controllers.game_dir import resolve_game_dir, resolve_scripts_dir
 from tw_general.models.run_result import RunResult
 from tw_general.repositories.battle_files import BattleRepository
 from tw_general.repositories.game_files import LogTail
+from tw_general.repositories.preferences import PreferencesRepository
 from tw_general.repositories.run_files import (
     FullBattleTable,
     MetricsRepository,
@@ -29,6 +31,7 @@ from tw_general.services.battle_result import (
 )
 from tw_general.services.run_service import RunService, Timeouts
 from tw_general.services.startup_service import edit_startup_lines
+from tw_general.services.windowed_mode import enable_windowed, restore_preferences
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -71,6 +74,16 @@ def _parser() -> argparse.ArgumentParser:
         type=float,
         default=25.0,
         help="Full battle: stop with no winner after this many minutes of battle.",
+    )
+    parser.add_argument(
+        "--windowed",
+        action="store_true",
+        help="Run Napoleon windowed for this test, then restore the original display setting.",
+    )
+    parser.add_argument(
+        "--overlay",
+        action="store_true",
+        help="Show the plan and latest orders in a click-through overlay over the game.",
     )
     return parser
 
@@ -269,10 +282,14 @@ def main(argv: list[str] | None = None) -> None:
     if state_path.exists():  # a state left from an earlier battle must not reach the bridge
         shutil.move(state_path, run_dir / "previous_state.txt")
 
-    user_script = UserScriptRepository(resolve_scripts_dir(args.scripts_dir))
+    scripts_dir = resolve_scripts_dir(args.scripts_dir)
+    user_script = UserScriptRepository(scripts_dir)
     original = user_script.read_lines() or []
     user_script.write_lines(edit_startup_lines(original, args.battle))
 
+    preferences = PreferencesRepository(scripts_dir)
+    original_preferences: bytes | None = None
+    overlay: OverlayProcess | None = None
     game = NapoleonClient()
     if args.scenario:
         read_scenario = ProgressRepository(run_dir / "scenario.json").read
@@ -298,12 +315,25 @@ def main(argv: list[str] | None = None) -> None:
         record_unsupported=scenario is not None and scenario.record_unsupported,
     )
     try:
+        if args.windowed:
+            try:
+                original_preferences = enable_windowed(preferences)
+            except (OSError, UnicodeError, ValueError) as error:
+                print(f"Could not set windowed mode: {error}", file=sys.stderr)
+                raise SystemExit(2) from error
+        if args.overlay:
+            overlay = OverlayProcess(run_dir)
+            overlay.start()
         result = service.run()
     finally:
+        if overlay is not None:
+            overlay.stop()
         bridge.stop()
         if service.pid is not None:
             game.kill(service.pid)
         user_script.write_lines(edit_startup_lines(user_script.read_lines() or [], None))
+        if original_preferences is not None:
+            restore_preferences(preferences, original_preferences)
         (run_dir / "lua_log.txt").write_text("\n".join(service.lua_lines) + "\n", "utf-8")
         if state_path.exists():
             shutil.copy2(state_path, run_dir / "last_state.txt")

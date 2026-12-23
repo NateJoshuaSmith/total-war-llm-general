@@ -22,6 +22,21 @@ def test_run_logs_with_no_files(tmp_path: Path) -> None:
     logs = RunLogs(tmp_path)
     assert logs.decision_records() == []
     assert logs.bridge_lines() == []
+    assert logs.decision_text() == ""
+    assert logs.overlay_stop_requested() is False
+
+
+def test_run_logs_keep_half_written_decision_text(tmp_path: Path) -> None:
+    raw = '{"kind": "decision", "plan": "Hold the ridge"}\n{"kind": "decision", "plan": "cut'
+    (tmp_path / "decisions.jsonl").write_text(raw, encoding="utf-8")
+    logs = RunLogs(tmp_path)
+    assert logs.decision_text() == raw
+    logs.append_overlay_focus("2026-12-22 18:00:00 Napoleon")
+    assert (tmp_path / "overlay_focus.txt").read_text(encoding="utf-8") == (
+        "2026-12-22 18:00:00 Napoleon\n"
+    )
+    logs.request_overlay_stop()
+    assert logs.overlay_stop_requested() is True
 
 
 def test_full_battle_table_adds_its_header_once(tmp_path: Path) -> None:
