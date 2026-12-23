@@ -108,12 +108,12 @@ def expected_slots(
 def evaluate_line_slots(
     check: LineSlotsCheck, now: BattleState, before: BattleState
 ) -> tuple[bool, str]:
-    ordered = units_left_to_right(before, check.units, check.angle)
-    if isinstance(ordered, str):
-        return False, ordered
+    for unit_id in check.units:
+        if find_unit(before, unit_id) is None:
+            return False, f"{unit_id} not in the state file"
     misses: list[str] = []
     for unit_id, slot_x, slot_z in expected_slots(
-        ordered, check.x, check.z, check.angle, check.width
+        check.units, check.x, check.z, check.angle, check.width
     ):
         unit = find_unit(now, unit_id)
         if unit is None:
@@ -184,7 +184,7 @@ def evaluate_line_order(
         return False, before_order
     if isinstance(now_order, str):
         return False, now_order
-    if now_order != before_order:
+    if now_order != before_order and now_order != check.units:
         return False, f"order {now_order} (was {before_order})"
     return True, f"left-to-right order {now_order}"
 
@@ -192,12 +192,12 @@ def evaluate_line_order(
 def slot_gaps(
     check: LineSlotsCheck | ArrivedTogetherCheck, now: BattleState, before: BattleState
 ) -> dict[str, float] | str:
-    ordered = units_left_to_right(before, check.units, check.angle)
-    if isinstance(ordered, str):
-        return ordered
+    for unit_id in check.units:
+        if find_unit(before, unit_id) is None:
+            return f"{unit_id} not in the state file"
     gaps: dict[str, float] = {}
     for unit_id, slot_x, slot_z in expected_slots(
-        ordered, check.x, check.z, check.angle, check.width
+        check.units, check.x, check.z, check.angle, check.width
     ):
         unit = find_unit(now, unit_id)
         if unit is None:

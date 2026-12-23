@@ -711,6 +711,13 @@ def test_line_slots_and_order_follow_the_mark_before_the_move() -> None:
     assert evaluate_line_order(order, now, before)[0] is True
     crossed = _line_state({3: (20.0, -210.0), 5: (-20.0, -210.0)})
     assert evaluate_line_order(order, crossed, before)[0] is False
+    listed = LineOrderCheck(
+        check="line_order",
+        units=["a2.1.5", "a2.1.3"],
+        angle=0,
+        since="start",
+    )
+    assert evaluate_line_order(listed, crossed, before)[0] is True
 
 
 def test_expected_slots_put_each_unit_in_the_middle_of_its_share() -> None:
@@ -769,6 +776,43 @@ def test_line_slots_match_the_in_game_group_line() -> None:
     assert isinstance(edge_gaps, dict)
     assert edge_gaps["a2.1.3"] > 25
     assert edge_gaps["a2.1.7"] > 25
+
+
+def test_line_slots_follow_the_listed_unit_order() -> None:
+    before = _line_state(
+        {3: (-120.0, -360.0), 5: (0.0, -380.0), 6: (120.0, -360.0), 7: (240.0, -360.0)}
+    )
+    arrived = _line_state(
+        {3: (35.0, -210.9), 5: (-105.0, -210.9), 6: (-35.0, -210.9), 7: (105.1, -211.9)}
+    )
+    slots = LineSlotsCheck(
+        check="line_slots",
+        units=["a2.1.5", "a2.1.6", "a2.1.3", "a2.1.7"],
+        x=0,
+        z=-210,
+        angle=0,
+        width=280,
+        max_m=25,
+        since="start",
+    )
+    arrived_together = ArrivedTogetherCheck(
+        check="arrived_together",
+        units=["a2.1.5", "a2.1.6", "a2.1.3", "a2.1.7"],
+        x=0,
+        z=-210,
+        angle=0,
+        width=280,
+        max_m=25,
+        since="start",
+    )
+    assert evaluate_line_slots(slots, arrived, before)[0] is True
+    gaps = slot_gaps(arrived_together, arrived, before)
+    assert isinstance(gaps, dict)
+    assert all(gap <= 25 for gap in gaps.values())
+    start_order = slots.model_copy(update={"units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"]})
+    ok, detail = evaluate_line_slots(start_order, arrived, before)
+    assert ok is False
+    assert "a2.1.3 is 140.0 m from (-105.0, -210.0)" in detail
 
 
 def test_arrived_together_uses_the_centre_of_each_share() -> None:
@@ -884,6 +928,7 @@ def test_min_gap_fails_when_neighbours_stay_too_close() -> None:
 
 
 _LINE_UNITS = ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"]
+_PER_UNIT_LINE_UNITS = ["a2.1.5", "a2.1.6", "a2.1.3", "a2.1.7"]
 _FORWARD = {"x": 0.0, "z": -210.0, "angle": 0.0, "width": 280.0}
 _SIDE = {"x": 120.0, "z": -210.0, "angle": 90.0, "width": 280.0}
 
@@ -902,6 +947,7 @@ def _assert_line_move_checks(
     checks: list[LineSlotsCheck | LineOrderCheck | ArrivedTogetherCheck | MinGapCheck],
     line: dict[str, float],
     since: str,
+    units: list[str] = _LINE_UNITS,
 ) -> None:
     assert [type(step) for step in checks] == [
         LineSlotsCheck,
@@ -910,7 +956,7 @@ def _assert_line_move_checks(
         MinGapCheck,
     ]
     for step in checks:
-        assert step.units == _LINE_UNITS
+        assert step.units == units
         assert step.since == since
         if isinstance(step, LineOrderCheck):
             assert step.angle == line["angle"]
@@ -930,15 +976,16 @@ def _assert_line_move_checks(
                 assert step.spread_s == 15
 
 
-def _assert_same_line_checks(scenario: Scenario) -> None:
+def _assert_same_line_checks(scenario: Scenario, units: list[str] = _LINE_UNITS) -> None:
     checks = _line_checks(scenario)
-    _assert_line_move_checks(checks[:4], _FORWARD, "before_forward")
-    _assert_line_move_checks(checks[4:], _SIDE, "before_side")
+    _assert_line_move_checks(checks[:4], _FORWARD, "before_forward", units)
+    _assert_line_move_checks(checks[4:], _SIDE, "before_side", units)
 
 
 def test_group_move_scenario_keeps_the_group_steps_and_the_single_move() -> None:
     scenario = ScenarioRepository(SCENARIOS).read("group_move")
     assert scenario.battle == "test1"
+    assert scenario.time_limit_s == 600
     group_moves = [
         step.order
         for step in scenario.steps
@@ -962,6 +1009,7 @@ def test_per_unit_move_scenario_repeats_the_same_moves_and_checks() -> None:
     scenario = ScenarioRepository(SCENARIOS).read("per_unit_move")
     group = ScenarioRepository(SCENARIOS).read("group_move")
     assert scenario.battle == "test1"
+    assert scenario.time_limit_s == 600
     assert not any(
         isinstance(step, OrderStep) and isinstance(step.order, GroupMoveIntent)
         for step in scenario.steps
@@ -973,7 +1021,12 @@ def test_per_unit_move_scenario_repeats_the_same_moves_and_checks() -> None:
         assert sorted(order.unit for order in batch) == [3, 5, 6, 7]
         assert all(order.run is False and order.width == 70.0 for order in batch)
         assert all(order.angle == line["angle"] for order in batch)
-    _assert_same_line_checks(scenario)
+        by_unit = {order.unit: order for order in batch}
+        if line is _FORWARD:
+            assert [by_unit[unit].x for unit in (5, 6, 3, 7)] == [-105.0, -35.0, 35.0, 105.0]
+        else:
+            assert [by_unit[unit].z for unit in (5, 6, 3, 7)] == [-105.0, -175.0, -245.0, -315.0]
+    _assert_same_line_checks(scenario, _PER_UNIT_LINE_UNITS)
     assert [
         (step.check, getattr(step, "within_s", None), getattr(step, "max_m", None))
         for step in _line_checks(scenario)

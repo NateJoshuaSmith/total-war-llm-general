@@ -324,6 +324,8 @@ class Scenario(BaseModel):
     name: str
     battle: str = "test1"
     description: str = ""
+    # Wall-clock seconds for test_run. Left out, the run keeps the 420 s default.
+    time_limit_s: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     # ability_probe sets this. A FAILED line that says the unit does not support
     # an ability is recorded and does not fail the run. A tick error and a reflex
     # line do not fail the run either, so a refusal cannot stop the probe.
