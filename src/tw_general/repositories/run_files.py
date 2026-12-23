@@ -85,6 +85,28 @@ class RunLogs:
                 records.append(record)
         return records
 
+    def decision_text(self) -> str:
+        """Raw decisions.jsonl text. Missing or unreadable files are empty."""
+        path = self._run_dir / "decisions.jsonl"
+        if not path.is_file():
+            return ""
+        try:
+            return path.read_text(encoding="utf-8")
+        except OSError:
+            return ""
+
+    def append_overlay_focus(self, line: str) -> None:
+        path = self._run_dir / "overlay_focus.txt"
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+
+    def overlay_stop_requested(self) -> bool:
+        return (self._run_dir / "overlay_stop").is_file()
+
+    def request_overlay_stop(self) -> None:
+        self._run_dir.mkdir(parents=True, exist_ok=True)
+        (self._run_dir / "overlay_stop").write_text("stop\n", encoding="ascii")
+
     def bridge_lines(self) -> list[str]:
         path = self._run_dir / "bridge_log.txt"
         if not path.is_file():

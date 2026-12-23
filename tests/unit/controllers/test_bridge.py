@@ -282,3 +282,186 @@ def test_test_run_uses_the_battle_file_side(
     assert seen["our_alliance"] == 1
     script = game / "data" / "twllm_battles" / "test2" / "test2.battle_script"
     assert script.read_text(encoding="utf-8").startswith("TWLLM_OUR_ALLIANCE = 1\n")
+
+
+def _utf16(text: str) -> bytes:
+    return b"\xff\xfe" + text.encode("utf-16-le")
+
+
+def test_windowed_run_restores_preferences_even_when_the_run_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _Run:
+        pid = None
+        lua_lines = ["ok"]
+
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def run(self) -> RunResult:
+            raise RuntimeError("game crashed")
+
+    monkeypatch.setattr(test_run, "RunService", _Run)
+    game = tmp_path / "game"
+    game.mkdir()
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    original = _utf16("gfx_fullscreen true;\r\nx_res 1920;\r\ny_res 1080;\r\n")
+    prefs = scripts / "preferences.script.txt"
+    prefs.write_bytes(original)
+    with pytest.raises(RuntimeError, match="game crashed"):
+        test_run.main(
+            [
+                "--battle",
+                "test1",
+                "--windowed",
+                "--game-dir",
+                str(game),
+                "--scripts-dir",
+                str(scripts),
+                "--runs-dir",
+                str(tmp_path / "runs"),
+            ]
+        )
+    assert prefs.read_bytes() == original
+
+
+def test_run_without_windowed_leaves_preferences_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _Run:
+        pid = None
+        lua_lines = ["ok"]
+
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def run(self) -> RunResult:
+            return RunResult(passed=True, step="unit_moved")
+
+    monkeypatch.setattr(test_run, "RunService", _Run)
+    game = tmp_path / "game"
+    game.mkdir()
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    original = _utf16("gfx_fullscreen true;\r\nx_res 1920;\r\n")
+    prefs = scripts / "preferences.script.txt"
+    prefs.write_bytes(original)
+    with pytest.raises(SystemExit) as caught:
+        test_run.main(
+            [
+                "--battle",
+                "test1",
+                "--game-dir",
+                str(game),
+                "--scripts-dir",
+                str(scripts),
+                "--runs-dir",
+                str(tmp_path / "runs"),
+            ]
+        )
+    assert caught.value.code == 0
+    assert prefs.read_bytes() == original
+
+
+def test_overlay_flag_starts_and_stops_the_overlay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started: list[str] = []
+
+    class _Run:
+        pid = None
+        lua_lines = ["ok"]
+
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def run(self) -> RunResult:
+            return RunResult(passed=True, step="unit_moved")
+
+    class _Overlay:
+        def __init__(self, run_dir: object) -> None:
+            started.append(str(run_dir))
+
+        def start(self) -> None:
+            started.append("start")
+
+        def stop(self) -> None:
+            started.append("stop")
+
+        def failed(self) -> bool:
+            return False
+
+    monkeypatch.setattr(test_run, "RunService", _Run)
+    monkeypatch.setattr(test_run, "OverlayProcess", _Overlay)
+    game = tmp_path / "game"
+    game.mkdir()
+    with pytest.raises(SystemExit) as caught:
+        test_run.main(
+            [
+                "--battle",
+                "test1",
+                "--overlay",
+                "--game-dir",
+                str(game),
+                "--scripts-dir",
+                str(tmp_path / "scripts"),
+                "--runs-dir",
+                str(tmp_path / "runs"),
+            ]
+        )
+    assert caught.value.code == 0
+    assert started[1:] == ["start", "stop"]
+
+
+def test_overlay_failure_is_noted_in_the_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _Run:
+        pid = None
+        lua_lines = ["ok"]
+
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def run(self) -> RunResult:
+            return RunResult(passed=True, step="unit_moved")
+
+    class _Overlay:
+        def __init__(self, run_dir: object) -> None:
+            self._run_dir = Path(str(run_dir))
+
+        def start(self) -> None:
+            (self._run_dir / "overlay_stdout.txt").write_text(
+                "overlay: could not open window: Can't find a usable init.tcl\n",
+                encoding="utf-8",
+            )
+
+        def stop(self) -> None:
+            pass
+
+        def failed(self) -> bool:
+            return True
+
+    monkeypatch.setattr(test_run, "RunService", _Run)
+    monkeypatch.setattr(test_run, "OverlayProcess", _Overlay)
+    game = tmp_path / "game"
+    game.mkdir()
+    with pytest.raises(SystemExit) as caught:
+        test_run.main(
+            [
+                "--battle",
+                "test1",
+                "--overlay",
+                "--game-dir",
+                str(game),
+                "--scripts-dir",
+                str(tmp_path / "scripts"),
+                "--runs-dir",
+                str(tmp_path / "runs"),
+            ]
+        )
+    assert caught.value.code == 0
+    runs = list((tmp_path / "runs").iterdir())
+    summary = (runs[0] / "summary.txt").read_text(encoding="utf-8")
+    assert "overlay failed" in summary
