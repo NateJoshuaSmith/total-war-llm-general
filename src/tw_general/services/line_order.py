@@ -1,7 +1,7 @@
 """Turn one line order into a walk for each infantry unit in the row."""
 
 import math
-from collections.abc import Callable, Collection
+from collections.abc import Collection
 
 from tw_general.models.battle_state import BattleState, Unit, UnitType
 from tw_general.models.decision import (
@@ -19,7 +19,6 @@ LINE_WIDTH_M = 90.0
 LINE_WIDTH_MIN_M = 30.0
 LINE_GAP_M = 12.0
 LINE_SLOT_M = 15.0
-SQUARE_ABILITY = "square_formation"
 LIGHT_PREFIX = "Inf_Light_"
 SKIRMISH_AHEAD_M = 8.0
 SKIRMISH_SPACING_M = 80.0
@@ -94,10 +93,10 @@ class LineFront:
             for unit in _line_units(state, our_alliance)
             if not is_light_infantry(unit, abilities)
         ]
-        reserve = pick_reserve(row, abilities)
+        reserve = pick_reserve(row)
         if reserve is not None:
             row = [unit for unit in row if unit.index != reserve.index]
-        ordered = slot_units(row, lambda unit: _can_square(unit, abilities))
+        ordered = slot_units(row)
         self.form(line.z, line.x_center, line.spacing, [unit.index for unit in ordered])
         self.reserve = None if reserve is None else reserve.index
 
@@ -158,10 +157,8 @@ def line_moves(
     """Walk each living infantry unit to its slot on the row.
 
     Cavalry and guns stay out. Routing, shattered, dead and gone units are
-    skipped. Light infantry leave the row and skirmish ahead of it. Units
-    that can form square take the two ends. Among those, the leftmost
-    takes the left end and the rightmost takes the right end. The
-    middle is filled in current left-to-right order. Ties keep the lower
+    skipped. Light infantry leave the row and skirmish ahead of it. The
+    row is filled in current left-to-right order by x. Ties keep the lower
     unit index first. A unit already in square, or already within 15 m of
     its slot, is left where it is. Units in ``skip`` keep their current job
     and are not walked back to a slot.
@@ -172,14 +169,14 @@ def line_moves(
     lights = [unit for unit in units if is_light_infantry(unit, abilities)]
     light_ids = {unit.index for unit in lights}
     row = [unit for unit in units if unit.index not in light_ids]
-    reserve = pick_reserve(row, abilities)
+    reserve = pick_reserve(row)
     if reserve is not None:
         row = [unit for unit in row if unit.index != reserve.index]
     enemy = _enemy_centroid(state, our_alliance)
     square = set() if squared is None else set(squared)
     held = set() if skip is None else set(skip)
     square.update(held)
-    moves = _row_moves(row, line, enemy, square, abilities)
+    moves = _row_moves(row, line, enemy, square)
     moves.extend(_skirmish_moves(lights, line, enemy, square))
     return moves
 
@@ -231,58 +228,25 @@ def is_light_infantry(unit: Unit, abilities: AbilityBook | None) -> bool:
     return name is not None and name.startswith(LIGHT_PREFIX)
 
 
-def pick_reserve(units: list[Unit], abilities: AbilityBook | None = None) -> Unit | None:
+def pick_reserve(units: list[Unit]) -> Unit | None:
     """The middle-slot unit kept behind the row, or None when the row is short.
 
     Needs at least 4 non-light infantry. The two end slots are never taken.
-    Most men wins; a tie keeps the lower unit index.
+    Most men wins; a tie keeps the lower unit index. The pick uses the
+    left-to-right order and is done before the remaining row is spaced.
     """
     if len(units) < RESERVE_MIN_ROW:
         return None
-    ordered = slot_units(units, lambda unit: _can_square(unit, abilities))
+    ordered = slot_units(units)
     middle = ordered[1:-1]
     if not middle:
         return None
     return min(middle, key=lambda unit: (-unit.men, unit.index))
 
 
-def slot_units(units: list[Unit], can_square: Callable[[Unit], bool]) -> list[Unit]:
-    """Left-to-right slot order for one line.
-
-    Square-capable units hold the two ends. Among those, the leftmost
-    takes the left end and the rightmost takes the right end. Everyone
-    else takes the middle in current left-to-right order. Ties keep the
-    lower unit index first.
-    """
-    placed = sorted(units, key=lambda unit: (unit.x, unit.index))
-    if len(placed) <= 1:
-        return placed
-
-    square = [unit for unit in placed if can_square(unit)]
-    if len(square) >= 2:
-        left, right = square[0], square[-1]
-    elif len(square) == 1:
-        left, right = _ends_with_one_square(square[0], placed)
-    else:
-        left, right = placed[0], placed[-1]
-
-    taken = {left.index, right.index}
-    middle = [unit for unit in placed if unit.index not in taken]
-    return [left, *middle, right]
-
-
-def _ends_with_one_square(square_unit: Unit, placed: list[Unit]) -> tuple[Unit, Unit]:
-    """Put the one square-capable unit on the end nearer where it stands."""
-    others = [unit for unit in placed if unit.index != square_unit.index]
-    leftmost, rightmost = others[0], others[-1]
-    square_key = (square_unit.x, square_unit.index)
-    if square_key <= (leftmost.x, leftmost.index):
-        return square_unit, rightmost
-    if square_key >= (rightmost.x, rightmost.index):
-        return leftmost, square_unit
-    if square_unit.x - leftmost.x <= rightmost.x - square_unit.x:
-        return square_unit, rightmost
-    return leftmost, square_unit
+def slot_units(units: list[Unit]) -> list[Unit]:
+    """Left-to-right slot order for one line: current x, then unit index."""
+    return sorted(units, key=lambda unit: (unit.x, unit.index))
 
 
 def line_problem(line: LineIntent, max_coord: float) -> str | None:
@@ -316,11 +280,10 @@ def _row_moves(
     line: LineIntent,
     enemy: tuple[float, float] | None,
     square: set[int],
-    abilities: AbilityBook | None,
 ) -> list[MoveIntent]:
     if not units:
         return []
-    ordered = slot_units(units, lambda unit: _can_square(unit, abilities))
+    ordered = slot_units(units)
     moves: list[MoveIntent] = []
     count = len(ordered)
     for index, unit in enumerate(ordered):
@@ -401,12 +364,6 @@ def _left_the_row(unit: Unit | None) -> bool:
     if unit is None:
         return True
     return bool(unit.gone or unit.men <= 0 or unit.shattered or unit.routing)
-
-
-def _can_square(unit: Unit, abilities: AbilityBook | None) -> bool:
-    if abilities is None:
-        return True
-    return abilities.allows(unit.index, SQUARE_ABILITY)
 
 
 def _enemy_centroid(state: BattleState, our_alliance: int) -> tuple[float, float] | None:

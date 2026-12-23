@@ -114,7 +114,7 @@ def _request(tmp_path: Path) -> dict[str, object]:
 def test_the_reserve_is_the_strongest_middle_unit_and_leaves_the_row() -> None:
     state, book = _four()
     row = [unit for unit in state.units if unit.alliance == 2]
-    picked = pick_reserve(row, book)
+    picked = pick_reserve(row)
     assert picked is not None
     assert picked.index == 6
     front = _front(state, book)
@@ -132,15 +132,14 @@ def test_a_tie_for_reserve_keeps_the_lower_unit_index() -> None:
         _unit(2, 8, -35, 0, men=100),
         _unit(2, 6, 35, 0, men=100),
     ]
-    book = _book({3: _LINE, 5: _LINE, 6: _LINE, 8: _LINE})
-    picked = pick_reserve(ours, book)
+    picked = pick_reserve(ours)
     assert picked is not None
     assert picked.index == 6
 
 
 def test_three_row_units_have_no_reserve() -> None:
     state, book = _three()
-    assert pick_reserve([unit for unit in state.units if unit.alliance == 2], book) is None
+    assert pick_reserve([unit for unit in state.units if unit.alliance == 2]) is None
     front = _front(state, book)
     assert front.reserve is None
     assert front.slots == [3, 6, 5]
