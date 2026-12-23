@@ -27,3 +27,18 @@ class SquareUnitsFileRepository:
                 if attempt == _ATTEMPTS:
                     raise
                 time.sleep(_RETRY_WAIT_S)
+
+    def remove(self) -> None:
+        """Delete the file and any leftover ``.tmp``. A missing file is fine."""
+        temporary = Path(str(self._path) + ".tmp")
+        for path in (self._path, temporary):
+            for attempt in range(1, _ATTEMPTS + 1):
+                try:
+                    path.unlink()
+                    break
+                except FileNotFoundError:
+                    break
+                except PermissionError:
+                    if attempt == _ATTEMPTS:
+                        raise
+                    time.sleep(_RETRY_WAIT_S)

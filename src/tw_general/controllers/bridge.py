@@ -253,9 +253,10 @@ def main(argv: list[str] | None = None) -> None:
             SquareUnitsFileRepository(game_dir / "twllm_square_units.txt"),
             table,
             types,
+            log,
         )
-        # Write before the first order, so Lua can skip units that cannot form square.
-        square_units.publish()
+        # Drop a leftover list first, then write before the first order.
+        square_units.start()
         decider = _make_decider(args, run_dir, log, abilities, our_alliance, must_attack)
         service = BridgeService(
             StateFileRepository(game_dir / "twllm_state.txt"),
