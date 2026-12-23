@@ -39,6 +39,7 @@
 
 local ORDERS_PATH = "twllm_orders.txt"
 local STATE_PATH = "twllm_state.txt"
+local SQUARE_UNITS_PATH = "twllm_square_units.txt"
 local LOG_PATH = "twllm_bridge_log.txt"
 -- 4 KB. Thirty long o= lines fit; anything longer is "too long".
 local MAX_ORDER_BYTES = 4096
@@ -111,6 +112,10 @@ local count_followup_due = false
 local ability_refused = false
 -- Set once per battle, so a bad TWLLM_OUR_ALLIANCE logs a single line.
 local our_side_logged = false
+-- Units the ability table says can form square. Unknown until the file is read.
+local square_units_known = false
+local square_units_allowed = {}
+local square_units_unknown_logged = false
 
 local test_lines = {}
 
@@ -186,6 +191,9 @@ function twllm_test_reset()
   count_followup_due = false
   ability_refused = false
   our_side_logged = false
+  square_units_known = false
+  square_units_allowed = {}
+  square_units_unknown_logged = false
 end
 
 function twllm_test_face_settings(settings)
@@ -856,6 +864,55 @@ local function read_orders()
   local text = handle:read(MAX_ORDER_BYTES)
   handle:close()
   return text or ""
+end
+
+-- Parse square=3,5,6. Nil when the text has no usable square= line.
+local function parse_square_units(text)
+  if text == nil then return nil end
+  local rest = nil
+  for line in (tostring(text) .. "\n"):gmatch("(.-)\n") do
+    line = line:gsub("\r", "")
+    local value = line:match("^square=(.*)$")
+    if value ~= nil then
+      rest = value
+      break
+    end
+  end
+  if rest == nil then return nil end
+  if rest == "" then return rest, {} end
+  if rest:match("[^0-9,]") or rest:match(",,") then return nil end
+  if rest:sub(1, 1) == "," or rest:sub(-1) == "," then return nil end
+  local allowed = {}
+  for token in rest:gmatch("[^,]+") do
+    local n = tonumber(token)
+    if n == nil or n < 1 or n ~= math.floor(n) then return nil end
+    allowed[n] = true
+  end
+  return rest, allowed
+end
+
+-- Read the square-units file once. Missing or garbled leaves today's behaviour.
+function twllm_read_square_units()
+  if square_units_known then return true end
+  local ok, text = pcall(function()
+    local handle = io.open(SQUARE_UNITS_PATH, "r")
+    if not handle then return nil end
+    local body = handle:read(256)
+    handle:close()
+    return body
+  end)
+  if not ok then return false end
+  local listed, allowed = parse_square_units(text)
+  if listed == nil then return false end
+  square_units_allowed = allowed
+  square_units_known = true
+  log("square units: " .. listed)
+  return true
+end
+
+local function may_square(index)
+  if not square_units_known then return true end
+  return square_units_allowed[index] == true
 end
 
 local function gone_coord(value)
@@ -1644,6 +1701,7 @@ local function apply_square_reflex()
       local retry = square_retry_tick[row.index]
       local waiting = retry ~= nil and tick_count < retry
       local hands_off = square_failed[row.index] or cooling or waiting
+        or not may_square(row.index)
       if our_infantry(row) and not hands_off then
         if in_reflex_square[row.index] or general_square[row.index] then
           local near = living_near(row, enemies, "inf", square_infantry_m)
@@ -1890,6 +1948,14 @@ end
 function twllm_tick()
   tick_count = tick_count + 1
   reflex_lines = {}
+  if not square_units_known then
+    local ok_sq, err_sq = pcall(twllm_read_square_units)
+    if not ok_sq then log_tick_error(err_sq) end
+    if not square_units_known and not square_units_unknown_logged then
+      square_units_unknown_logged = true
+      log("square units: unknown")
+    end
+  end
   local ok_ids, err_ids = pcall(refresh_rosters)
   if not ok_ids then log_tick_error(err_ids) end
   local ok_order, err_order = pcall(apply_order)

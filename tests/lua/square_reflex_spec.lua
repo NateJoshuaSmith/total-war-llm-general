@@ -38,6 +38,7 @@ end
 describe("cavalry square reflex", function()
   local real_open
   local orders_text
+  local square_units_text
   local state_text
   local state_writes
   local calls
@@ -79,6 +80,7 @@ describe("cavalry square reflex", function()
   local function install()
     twllm_test_reset()
     orders_text = nil
+    square_units_text = nil
     state_text = ""
     state_writes = 0
     calls = {}
@@ -132,6 +134,19 @@ describe("cavalry square reflex", function()
           read = function(_, n)
             if pos > #orders_text then return nil end
             local chunk = orders_text:sub(pos, pos + n - 1)
+            pos = pos + n
+            return chunk
+          end,
+          close = function() end,
+        }
+      end
+      if path == "twllm_square_units.txt" then
+        if square_units_text == nil then return nil end
+        local pos = 1
+        return {
+          read = function(_, n)
+            if pos > #square_units_text then return nil end
+            local chunk = square_units_text:sub(pos, pos + n - 1)
             pos = pos + n
             return chunk
           end,
@@ -1426,6 +1441,88 @@ describe("cavalry square reflex", function()
       assert.are.equal(0, ability_calls())
       assert.are.equal(0, count_text("reflex: unit 1 square"))
       assert.is_nil(state_text:find("reflex=", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("reads square=3,5,6,7 and logs the list", function()
+    install()
+    square_units_text = "square=3,5,6,7\n"
+    local ok, err = pcall(function()
+      assert.is_true(twllm_read_square_units())
+      assert.are.equal(1, count_text("square units: 3,5,6,7"))
+      assert.is_true(twllm_read_square_units())
+      assert.are.equal(1, count_text("square units: 3,5,6,7"))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("reads square= as nobody may form square", function()
+    install()
+    square_units_text = "square=\n"
+    local ok, err = pcall(function()
+      assert.is_true(twllm_read_square_units())
+      assert.are.equal(1, count_text("square units: "))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("a missing or garbled square-units file does not error", function()
+    install()
+    local ok, err = pcall(function()
+      assert.is_false(twllm_read_square_units())
+      square_units_text = "not a list\n"
+      assert.is_false(twllm_read_square_units())
+      square_units_text = "square=3,abc\n"
+      assert.is_false(twllm_read_square_units())
+      assert.is_nil(lines_text():find("tick ERR", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("skips a unit that is not on the square list", function()
+    install()
+    square_units_text = "square=\n"
+    cavalry.state.x = 135
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 120
+      tick()
+      assert.are.equal(0, ability_calls())
+      assert.are.equal(0, count_text("reflex: unit 1 square"))
+      assert.are.equal(1, count_text("square units: "))
+      assert.is_nil(lines_text():find("square units: unknown", 1, true))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("still forms square when the unit is on the list", function()
+    install()
+    square_units_text = "square=1\n"
+    cavalry.state.x = 135
+    local ok, err = pcall(function()
+      tick()
+      cavalry.state.x = 120
+      tick()
+      assert.are.equal(1, ability_calls())
+      assert.are.equal(1, count_text(
+        "reflex: unit 1 square (cav a1.1.1 at 120 m, closing 15 m)"))
+    end)
+    restore()
+    if not ok then error(err, 0) end
+  end)
+
+  it("logs square units unknown once when the file was never read", function()
+    install()
+    local ok, err = pcall(function()
+      tick()
+      tick()
+      assert.are.equal(1, count_text("square units: unknown"))
     end)
     restore()
     if not ok then error(err, 0) end

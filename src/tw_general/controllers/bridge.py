@@ -18,6 +18,7 @@ from tw_general.repositories.run_files import (
     ScenarioRepository,
     SnapshotRepository,
 )
+from tw_general.repositories.square_units_file import SquareUnitsFileRepository
 from tw_general.repositories.state_file import StateFileRepository
 from tw_general.repositories.unit_abilities import UnitAbilitiesRepository, packaged_unit_abilities
 from tw_general.services.bridge_service import BridgeService, Decider
@@ -26,6 +27,7 @@ from tw_general.services.line_advance import enemy_wins_on_time
 from tw_general.services.order_service import OrderService
 from tw_general.services.order_validator import OrderValidator
 from tw_general.services.scenario_decider import ScenarioDecider
+from tw_general.services.square_units import SquareUnitsPublisher
 from tw_general.services.unit_abilities import AbilityBook, types_for_alliance
 from tw_general.services.wing_loops import WingLoops
 
@@ -160,13 +162,13 @@ def _must_attack(battle: Battle | None, log: logging.Logger) -> bool:
     return on
 
 
-def _load_ability_book(
+def _load_ability_table(
     battle: Battle | None,
     battle_name: str,
     alliance: int,
     log: logging.Logger,
-) -> AbilityBook:
-    """Table plus the battle's unit types. A missing file leaves that half empty."""
+) -> tuple[dict[str, tuple[str, ...]], dict[int, str]]:
+    """Ability table and our unit types. A missing file leaves that half empty."""
     try:
         table = UnitAbilitiesRepository(packaged_unit_abilities()).read()
     except (OSError, ValueError) as exc:
@@ -179,7 +181,7 @@ def _load_ability_book(
         len(table),
         len(types),
     )
-    return AbilityBook(table, types)
+    return table, types
 
 
 def _make_decider(
@@ -242,10 +244,19 @@ def main(argv: list[str] | None = None) -> None:
         # The probe orders every ability, including ones the table will later refuse.
         abilities = None
         lua_log = None
+        table, types = _load_ability_table(battle, args.battle, our_alliance, log)
         if args.decider == "commander":
-            abilities = _load_ability_book(battle, args.battle, our_alliance, log)
+            abilities = AbilityBook(table, types)
             lua_log = LogTail(game_dir / "twllm_bridge_log.txt")
             lua_log.skip_existing()
+        square_units = SquareUnitsPublisher(
+            SquareUnitsFileRepository(game_dir / "twllm_square_units.txt"),
+            table,
+            types,
+            log,
+        )
+        # Drop a leftover list first, then write before the first order.
+        square_units.start()
         decider = _make_decider(args, run_dir, log, abilities, our_alliance, must_attack)
         service = BridgeService(
             StateFileRepository(game_dir / "twllm_state.txt"),
@@ -258,6 +269,7 @@ def main(argv: list[str] | None = None) -> None:
             display=args.display,
             abilities=abilities,
             lua_log=lua_log,
+            square_units=square_units,
         )
         log.info(
             "bridge started: decider=%s scenario=%s display=%s battle=%s game_dir=%s",

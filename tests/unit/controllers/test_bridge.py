@@ -27,6 +27,7 @@ def test_display_off_is_accepted(tmp_path: Path) -> None:
 def test_scripted_bridge_still_starts(tmp_path: Path) -> None:
     game = tmp_path / "game"
     game.mkdir()
+    (game / "twllm_square_units.txt").write_text("square=9\n", encoding="ascii")
     run = tmp_path / "run"
     run.mkdir()
     (run / "stop").write_text("stop\n", encoding="ascii")
@@ -34,6 +35,7 @@ def test_scripted_bridge_still_starts(tmp_path: Path) -> None:
     text = (run / "bridge_log.txt").read_text(encoding="utf-8")
     assert "decider=scripted" in text
     assert "display=plan" in text
+    assert (game / "twllm_square_units.txt").read_text(encoding="ascii") == "square=3,5,6\n"
 
 
 def test_commander_bridge_empties_its_folder_on_start(tmp_path: Path) -> None:
@@ -200,12 +202,15 @@ def test_bridge_takes_our_side_from_the_battle_file(tmp_path: Path) -> None:
 def test_a_missing_battle_still_commands_lua_alliance_2(tmp_path: Path) -> None:
     game = tmp_path / "game"
     game.mkdir()
+    (game / "twllm_square_units.txt").write_text("square=9\n", encoding="ascii")
     run = tmp_path / "run"
     run.mkdir()
     (run / "stop").write_text("stop\n", encoding="ascii")
     bridge.main(["--run-dir", str(run), "--game-dir", str(game), "--battle", "missing_battle"])
     text = (run / "bridge_log.txt").read_text(encoding="utf-8")
     assert "commanding lua alliance 2" in text
+    assert not (game / "twllm_square_units.txt").exists()
+    assert "square units: not written, unit mapping is empty" in text
 
 
 def test_commander_request_uses_the_battle_file_side(tmp_path: Path) -> None:
