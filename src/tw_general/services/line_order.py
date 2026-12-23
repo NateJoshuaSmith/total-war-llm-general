@@ -159,8 +159,8 @@ def line_moves(
 
     Cavalry and guns stay out. Routing, shattered, dead and gone units are
     skipped. Light infantry leave the row and skirmish ahead of it. Units
-    that can form square take the two ends. Which end each takes follows
-    where they stand now: the one further left takes the left end. The
+    that can form square take the two ends. Among those, the leftmost
+    takes the left end and the rightmost takes the right end. The
     middle is filled in current left-to-right order. Ties keep the lower
     unit index first. A unit already in square, or already within 15 m of
     its slot, is left where it is. Units in ``skip`` keep their current job
@@ -249,35 +249,40 @@ def pick_reserve(units: list[Unit], abilities: AbilityBook | None = None) -> Uni
 def slot_units(units: list[Unit], can_square: Callable[[Unit], bool]) -> list[Unit]:
     """Left-to-right slot order for one line.
 
-    Square-capable units hold the two ends. The two strongest are chosen
-    for those ends; which end each takes follows current x, then index.
-    Everyone else takes the middle in current left-to-right order.
+    Square-capable units hold the two ends. Among those, the leftmost
+    takes the left end and the rightmost takes the right end. Everyone
+    else takes the middle in current left-to-right order. Ties keep the
+    lower unit index first.
     """
-    square = sorted(
-        (unit for unit in units if can_square(unit)),
-        key=lambda unit: (-unit.men, unit.index),
-    )
-    plain = sorted(
-        (unit for unit in units if not can_square(unit)),
-        key=lambda unit: (-unit.men, unit.index),
-    )
-    count = len(units)
-    if count == 0:
-        return []
-    if count == 1:
-        return [square[0] if square else plain[0]]
+    placed = sorted(units, key=lambda unit: (unit.x, unit.index))
+    if len(placed) <= 1:
+        return placed
 
-    ends: list[Unit] = []
-    if square:
-        ends.append(square.pop(0))
-    if square:
-        ends.append(square.pop(0))
-    middle = [*plain, *square]
-    while len(ends) < 2:
-        ends.append(middle.pop(0))
-    ends.sort(key=lambda unit: (unit.x, unit.index))
-    middle.sort(key=lambda unit: (unit.x, unit.index))
-    return [ends[0], *middle, ends[1]]
+    square = [unit for unit in placed if can_square(unit)]
+    if len(square) >= 2:
+        left, right = square[0], square[-1]
+    elif len(square) == 1:
+        left, right = _ends_with_one_square(square[0], placed)
+    else:
+        left, right = placed[0], placed[-1]
+
+    taken = {left.index, right.index}
+    middle = [unit for unit in placed if unit.index not in taken]
+    return [left, *middle, right]
+
+
+def _ends_with_one_square(square_unit: Unit, placed: list[Unit]) -> tuple[Unit, Unit]:
+    """Put the one square-capable unit on the end nearer where it stands."""
+    others = [unit for unit in placed if unit.index != square_unit.index]
+    leftmost, rightmost = others[0], others[-1]
+    square_key = (square_unit.x, square_unit.index)
+    if square_key <= (leftmost.x, leftmost.index):
+        return square_unit, rightmost
+    if square_key >= (rightmost.x, rightmost.index):
+        return leftmost, square_unit
+    if square_unit.x - leftmost.x <= rightmost.x - square_unit.x:
+        return square_unit, rightmost
+    return leftmost, square_unit
 
 
 def line_problem(line: LineIntent, max_coord: float) -> str | None:

@@ -454,10 +454,10 @@ def test_line_still_places_units_that_only_got_fire_at_will(
 @pytest.mark.parametrize(
     "override",
     [
-        {"action": "move", "unit": 5, "x": 10, "z": 20, "run": False},
-        {"action": "attack", "unit": 5, "target": 1, "run": True},
-        {"action": "halt", "unit": 5},
-        {"action": "release", "unit": 5},
+        {"action": "move", "unit": 6, "x": 10, "z": 20, "run": False},
+        {"action": "attack", "unit": 6, "target": 1, "run": True},
+        {"action": "halt", "unit": 6},
+        {"action": "release", "unit": 6},
     ],
 )
 def test_a_movement_order_still_drops_that_unit_line_place(
@@ -473,14 +473,14 @@ def test_a_movement_order_still_drops_that_unit_line_place(
     line_moves_sent = [
         order
         for order in sent.orders
-        if isinstance(order, MoveIntent) and order.unit == 5 and order.z == expected[5].z
+        if isinstance(order, MoveIntent) and order.unit == 6 and order.z == expected[6].z
     ]
     assert line_moves_sent == []
     others = {order.unit for order in sent.orders if isinstance(order, MoveIntent)}
-    assert {3, 4, 6, 7} <= others
+    assert {3, 4, 5, 7} <= others
     if override["action"] == "move":
         kept = next(
-            order for order in sent.orders if isinstance(order, MoveIntent) and order.unit == 5
+            order for order in sent.orders if isinstance(order, MoveIntent) and order.unit == 6
         )
         assert kept.x == 10
         assert kept.z == 20
