@@ -39,6 +39,8 @@ from tw_general.services.scenario_checks import (
     evaluate_line_slots,
     evaluate_min_gap,
     evaluate_pace,
+    expected_slots,
+    slot_gaps,
 )
 from tw_general.services.scenario_decider import ScenarioDecider
 
@@ -688,8 +690,8 @@ def _line_state(positions: dict[int, tuple[float, float]]) -> BattleState:
 
 
 def test_line_slots_and_order_follow_the_mark_before_the_move() -> None:
-    before = _line_state({3: (-40.0, -360.0), 5: (40.0, -360.0)})
-    now = _line_state({3: (-40.0, -210.0), 5: (40.0, -210.0)})
+    before = _line_state({3: (-20.0, -360.0), 5: (20.0, -360.0)})
+    now = _line_state({3: (-20.0, -210.0), 5: (20.0, -210.0)})
     slots = LineSlotsCheck(
         check="line_slots",
         units=["a2.1.3", "a2.1.5"],
@@ -707,8 +709,105 @@ def test_line_slots_and_order_follow_the_mark_before_the_move() -> None:
     )
     assert evaluate_line_slots(slots, now, before)[0] is True
     assert evaluate_line_order(order, now, before)[0] is True
-    crossed = _line_state({3: (40.0, -210.0), 5: (-40.0, -210.0)})
+    crossed = _line_state({3: (20.0, -210.0), 5: (-20.0, -210.0)})
     assert evaluate_line_order(order, crossed, before)[0] is False
+
+
+def test_expected_slots_put_each_unit_in_the_middle_of_its_share() -> None:
+    ids = ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"]
+    forward = expected_slots(ids, 0.0, -210.0, 0.0, 280.0)
+    assert [(unit_id, x, z) for unit_id, x, z in forward] == [
+        ("a2.1.3", -105.0, -210.0),
+        ("a2.1.5", -35.0, -210.0),
+        ("a2.1.6", 35.0, -210.0),
+        ("a2.1.7", 105.0, -210.0),
+    ]
+    turned = expected_slots(ids, 120.0, -210.0, 90.0, 280.0)
+    assert [unit_id for unit_id, _x, _z in turned] == ids
+    assert [x for _unit_id, x, _z in turned] == pytest.approx([120.0, 120.0, 120.0, 120.0])
+    assert [z for _unit_id, _x, z in turned] == pytest.approx([-105.0, -175.0, -245.0, -315.0])
+
+
+def test_line_slots_match_the_in_game_group_line() -> None:
+    before = _line_state(
+        {3: (-106.0, -360.0), 5: (-35.0, -360.0), 6: (36.0, -360.0), 7: (105.0, -360.0)}
+    )
+    now = _line_state(
+        {3: (-106.0, -211.0), 5: (-35.0, -211.0), 6: (36.0, -211.0), 7: (105.0, -211.0)}
+    )
+    slots = LineSlotsCheck(
+        check="line_slots",
+        units=["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"],
+        x=0,
+        z=-210,
+        angle=0,
+        width=280,
+        max_m=25,
+        since="start",
+    )
+    arrived = ArrivedTogetherCheck(
+        check="arrived_together",
+        units=["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"],
+        x=0,
+        z=-210,
+        angle=0,
+        width=280,
+        max_m=25,
+        since="start",
+    )
+    assert evaluate_line_slots(slots, now, before)[0] is True
+    gaps = slot_gaps(arrived, now, before)
+    assert isinstance(gaps, dict)
+    assert all(gap <= 25 for gap in gaps.values())
+    edges = _line_state(
+        {3: (-140.0, -210.0), 5: (-47.0, -210.0), 6: (47.0, -210.0), 7: (140.0, -210.0)}
+    )
+    ok, detail = evaluate_line_slots(slots, edges, before)
+    assert ok is False
+    assert "from (-105.0, -210.0)" in detail
+    edge_gaps = slot_gaps(arrived, edges, before)
+    assert isinstance(edge_gaps, dict)
+    assert edge_gaps["a2.1.3"] > 25
+    assert edge_gaps["a2.1.7"] > 25
+
+
+def test_arrived_together_uses_the_centre_of_each_share() -> None:
+    clock = _Clock()
+    decider, saved = _decider(
+        [
+            {"mark": "before_forward"},
+            {
+                "check": "arrived_together",
+                "units": ["a2.1.3", "a2.1.5", "a2.1.6", "a2.1.7"],
+                "x": 0,
+                "z": -210,
+                "angle": 0,
+                "width": 280,
+                "max_m": 25,
+                "spread_s": 15,
+                "since": "before_forward",
+                "within_s": 10,
+            },
+        ],
+        clock,
+    )
+    start = _line_state(
+        {3: (-106.0, -360.0), 5: (-35.0, -360.0), 6: (36.0, -360.0), 7: (105.0, -360.0)}
+    )
+    edges = _line_state(
+        {3: (-140.0, -210.0), 5: (-47.0, -210.0), 6: (47.0, -210.0), 7: (140.0, -210.0)}
+    )
+    arrived = _line_state(
+        {3: (-106.0, -211.0), 5: (-35.0, -211.0), 6: (36.0, -211.0), 7: (105.0, -211.0)}
+    )
+    decider.decide(start, "")
+    clock.now = 3
+    decider.decide(edges, "")
+    assert saved[-1].status == "running"
+    clock.now = 6
+    decider.decide(arrived, "")
+    assert saved[-1].status == "passed"
+    assert "all arrived" in saved[-1].results[-1].detail
 
 
 def test_min_gap_records_the_smallest_neighbour_gap() -> None:

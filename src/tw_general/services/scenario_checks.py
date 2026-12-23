@@ -94,13 +94,13 @@ def units_left_to_right(state: BattleState, unit_ids: list[str], angle: float) -
 def expected_slots(
     ordered_ids: list[str], x: float, z: float, angle: float, width: float
 ) -> list[tuple[str, float, float]]:
-    """Slots along the line. The ends sit at ±width/2."""
+    """Slots along the line. Slot i sits at the centre of its share of the width."""
     count = len(ordered_ids)
-    spacing = 0.0 if count < 2 else width / (count - 1)
+    share = 0.0 if count == 0 else width / count
     right_x, right_z = line_right(angle)
     slots: list[tuple[str, float, float]] = []
     for index, unit_id in enumerate(ordered_ids):
-        offset = (index - (count - 1) / 2) * spacing
+        offset = (index - (count - 1) / 2) * share
         slots.append((unit_id, x + offset * right_x, z + offset * right_z))
     return slots
 
