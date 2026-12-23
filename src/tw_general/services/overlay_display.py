@@ -9,11 +9,9 @@ HEADER = "C L A U D E"
 SUBTITLE = "Commanding General"
 SIGNATURE = "- Claude"
 ORDERS_HEADING = "Claude's orders"
-STAFF_HEADING = "Staff actions"
 SURVEYING = "Claude is surveying the battlefield…"
 STUDYING = "Claude is studying the field…"
 _LAST_ORDERS = 5
-_LAST_STAFF = 4
 _REASON_LIMIT = 90
 _MARK_PHRASES = {
     "advance": "advances with the line",
@@ -39,8 +37,6 @@ class OverlayView:
     signature: str
     orders_heading: str
     orders: tuple[str, ...]
-    staff_heading: str
-    staff: tuple[str, ...]
     rejected: tuple[str, ...]
     status: str
     studying: str
@@ -55,9 +51,6 @@ class OverlayView:
             shown.append(self.orders_heading)
         shown.extend(self.orders)
         shown.extend(self.rejected)
-        if self.staff_heading:
-            shown.append(self.staff_heading)
-        shown.extend(self.staff)
         if self.status:
             shown.append(self.status)
         if self.studying:
@@ -68,14 +61,15 @@ class OverlayView:
 def format_decisions(text: str) -> OverlayView:
     """Latest general decision as a signed dispatch, last orders, and status.
 
-    Claude's orders are the last 5 accepted orders with no mark, across
-    decisions. Staff actions are the last 4 bridge-marked orders and reflexes.
-    A later decision with no orders keeps the previous lists. An empty file, a
-    file with only requests, or a half-written last line that leaves no
-    complete decision shows the surveying message. Once there is a decision
-    the status is `Decided in N s`. `Claude is studying the field…` is a
-    second line only when the newest request id is at least 2 higher than the
-    latest decision id.
+    Claude's orders are the last 5 commands across decisions, oldest to
+    newest: Claude's own orders, the bridge's marked orders, and in-game
+    reflexes, each in plain English. A later decision with no orders keeps
+    the previous list. An empty file, a file with only requests, or a
+    half-written last line that leaves no complete decision shows the
+    surveying message. Once there is a decision the status is
+    `Decided in N s`. `Claude is studying the field…` is a second line only
+    when the newest request id is at least 2 higher than the latest
+    decision id.
     """
     records = _complete_records(text)
     decisions = [record for record in records if _is_general(record, "decision")]
@@ -88,8 +82,6 @@ def format_decisions(text: str) -> OverlayView:
             "",
             "",
             (),
-            "",
-            (),
             (),
             SURVEYING,
             "",
@@ -98,20 +90,16 @@ def format_decisions(text: str) -> OverlayView:
     plan = latest.get("plan")
     plan_text = plan.strip() if isinstance(plan, str) else ""
     orders: list[str] = []
-    staff: list[str] = []
     for record in records:
         if _is_general(record, "decision"):
-            claude_part, staff_part = _split_orders(record.get("accepted"))
-            orders.extend(claude_part)
-            staff.extend(staff_part)
+            orders.extend(_command_lines(record.get("accepted")))
         elif _is_general(record, "reflex"):
             line = describe_reflex(record)
             if line:
-                staff.append(line)
+                orders.append(line)
     rejected = _rejected_lines(latest.get("rejected"))
     quoted = _quoted_plan(plan_text)
     status, studying = _status(records, latest)
-    staff_shown = tuple(staff[-_LAST_STAFF:])
     return OverlayView(
         False,
         HEADER,
@@ -120,8 +108,6 @@ def format_decisions(text: str) -> OverlayView:
         SIGNATURE if quoted else "",
         ORDERS_HEADING,
         tuple(orders[-_LAST_ORDERS:]),
-        STAFF_HEADING if staff_shown else "",
-        staff_shown,
         tuple(rejected),
         status,
         studying,
@@ -184,21 +170,15 @@ def _quoted_plan(plan: str) -> str:
     return f"\u201c{plan}\u201d"
 
 
-def _split_orders(accepted: object) -> tuple[list[str], list[str]]:
+def _command_lines(accepted: object) -> list[str]:
     if not isinstance(accepted, list):
-        return [], []
-    orders: list[str] = []
-    staff: list[str] = []
+        return []
+    lines: list[str] = []
     for item in accepted:
-        if _has_mark(item):
-            line = describe_staff(item)
-            if line:
-                staff.append(line)
-        else:
-            line = describe_order(item)
-            if line:
-                orders.append(line)
-    return orders, staff
+        line = describe_staff(item) if _has_mark(item) else describe_order(item)
+        if line:
+            lines.append(line)
+    return lines
 
 
 def _has_mark(order: object) -> bool:
@@ -271,7 +251,7 @@ def describe_order(order: object) -> str:
 
 
 def describe_staff(order: object) -> str:
-    """One bridge-marked order as a staff action. Unknown marks use the plain order."""
+    """One bridge-marked order in plain English. Unknown marks use the plain order."""
     if not isinstance(order, dict):
         return ""
     mark = order.get("mark")
@@ -304,7 +284,7 @@ def describe_staff(order: object) -> str:
 
 
 def describe_reflex(record: object) -> str:
-    """One logged reflex as a staff action."""
+    """One logged reflex in plain English."""
     if not isinstance(record, dict):
         return ""
     unit = record.get("unit")

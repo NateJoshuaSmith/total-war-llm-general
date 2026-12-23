@@ -52,8 +52,6 @@ class OverlayContent:
     signature: str
     orders_heading: str
     orders: tuple[str, ...]
-    staff_heading: str
-    staff: tuple[str, ...]
     rejected: tuple[str, ...]
     status: str
     studying: str
@@ -190,20 +188,6 @@ class OverlayWindow:
 
     def _draw(self, content: OverlayContent) -> int:
         _x, _y, width, max_height = overlay_box()
-        staff = content.staff
-        height, needed = self._draw_panel(content, staff, width, max_height)
-        while staff and needed > max_height:
-            staff = staff[1:]
-            height, needed = self._draw_panel(content, staff, width, max_height)
-        return height
-
-    def _draw_panel(
-        self,
-        content: OverlayContent,
-        staff: tuple[str, ...],
-        width: int,
-        max_height: int,
-    ) -> tuple[int, int]:
         wrap = max(40, width - 2 * PANEL_PADX - 8)
         self._canvas.delete("all")
         self._canvas.configure(width=width, height=max_height)
@@ -243,18 +227,6 @@ class OverlayWindow:
                 y = self._draw_text(PANEL_PADX, y + 2, f"– {order}", self._font(9), wrap, INK)
             for line in content.rejected:
                 y = self._draw_text(PANEL_PADX, y + 3, line, self._font(9), wrap, REFUSED)
-            if staff:
-                heading = content.staff_heading or "Staff actions"
-                y = self._draw_text(
-                    PANEL_PADX,
-                    y + 8,
-                    heading,
-                    self._font(10, "bold"),
-                    wrap,
-                    INK,
-                )
-                for line in staff:
-                    y = self._draw_text(PANEL_PADX, y + 2, f"– {line}", self._font(9), wrap, INK)
             if content.status:
                 y = self._draw_text(
                     PANEL_PADX, y + 8, content.status, self._font(8, "italic"), wrap, INK
@@ -263,10 +235,9 @@ class OverlayWindow:
                 y = self._draw_text(
                     PANEL_PADX, y + 2, content.studying, self._font(8, "italic"), wrap, INK
                 )
-        needed = max(y + PANEL_PADY + 4, 1)
-        height = min(needed, max_height)
+        height = min(max(y + PANEL_PADY + 4, 1), max_height)
         self._paint_panel(width, height)
-        return height, needed
+        return height
 
     def _draw_text(
         self,

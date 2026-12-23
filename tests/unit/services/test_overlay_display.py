@@ -4,7 +4,6 @@ from tw_general.services.overlay_display import (
     HEADER,
     ORDERS_HEADING,
     SIGNATURE,
-    STAFF_HEADING,
     STUDYING,
     SUBTITLE,
     SURVEYING,
@@ -35,8 +34,6 @@ def test_fixture_latest_decision_becomes_quoted_plan_and_order_lines() -> None:
         "Unit 6: rally",
         "Unit 7: rally",
     )
-    assert view.staff_heading == ""
-    assert view.staff == ()
     assert view.rejected == ()
     assert view.status == "Decided in 9 s"
     assert view.studying == STUDYING
@@ -125,8 +122,6 @@ def test_empty_later_decision_keeps_the_last_five_orders() -> None:
         "Unit 3: halt",
         "Unit 4: halt",
     )
-    assert view.staff_heading == ""
-    assert view.staff == ()
     assert view.status == "Decided in 4 s"
     assert view.studying == ""
 
@@ -240,7 +235,7 @@ def test_plain_english_orders() -> None:
     )
 
 
-def test_unmarked_orders_stay_with_claude_and_marked_orders_become_staff() -> None:
+def test_claude_orders_include_marked_orders_with_their_phrases() -> None:
     text = "\n".join(
         [
             '{"kind": "decision", "plan": "Hold", "accepted": ['
@@ -258,20 +253,20 @@ def test_unmarked_orders_stay_with_claude_and_marked_orders_become_staff() -> No
         ]
     )
     view = format_decisions(text)
-    assert view.orders == ("Unit 3: halt",)
-    assert view.staff_heading == STAFF_HEADING
-    assert view.staff == (
+    assert view.orders_heading == ORDERS_HEADING
+    assert view.orders == (
+        "Unit 6: holds as flank reserve",
         "Unit 4: skirmishers fall back",
         "Unit 5: joins the fight",
         "Unit 5: closes to musket range",
         "Unit 1: cavalry charge",
     )
-    assert "Staff actions" in view.lines()
-    assert "Unit 3: halt" in view.lines()
+    assert "Staff actions" not in view.lines()
+    assert "Unit 3: halt" not in view.orders
     assert "Unit 3: forms the line at (-70, 205)" not in view.orders
 
 
-def test_staff_phrases_cover_the_known_marks_and_unknown_marks_fall_back() -> None:
+def test_marked_phrases_cover_the_known_marks_and_unknown_marks_fall_back() -> None:
     assert describe_staff(
         {"action": "move", "unit": 3, "x": -70.0, "z": 205.0, "run": False, "mark": "line"}
     ) == ("Unit 3: forms the line at (-70, 205)")
@@ -299,9 +294,15 @@ def test_staff_phrases_cover_the_known_marks_and_unknown_marks_fall_back() -> No
     assert describe_staff(
         {"action": "move", "unit": 8, "x": 12.0, "z": 4.0, "run": True, "mark": "mystery"}
     ) == ("Unit 8: move to (12, 4), running")
+    view = format_decisions(
+        '{"kind": "decision", "plan": "Hold", "accepted": ['
+        '{"action": "move", "unit": 8, "x": 12.0, "z": 4.0, "run": true, "mark": "mystery"}'
+        '], "rejected": [], "seconds": 5}'
+    )
+    assert view.orders == ("Unit 8: move to (12, 4), running",)
 
 
-def test_reflex_lines_become_staff_actions() -> None:
+def test_reflex_lines_appear_under_claude_orders() -> None:
     assert describe_reflex({"kind": "reflex", "unit": 6, "action": "square"}) == (
         "Unit 6: forms square against cavalry"
     )
@@ -322,18 +323,20 @@ def test_reflex_lines_become_staff_actions() -> None:
         ]
     )
     view = format_decisions(text)
-    assert view.orders == ("Unit 3: halt",)
-    assert view.staff == (
+    assert view.orders == (
+        "Unit 3: halt",
         "Unit 6: forms square against cavalry",
         "Unit 6: leaves square",
         "Unit 3: turns to face the enemy",
     )
+    assert "Staff actions" not in view.lines()
 
 
-def test_staff_keeps_the_last_four_across_decisions() -> None:
+def test_merged_orders_keep_the_last_five_across_decisions() -> None:
     text = "\n".join(
         [
             '{"kind": "decision", "plan": "Hold", "accepted": ['
+            '{"action": "halt", "unit": 8},'
             '{"action": "move", "unit": 3, "x": -70.0, "z": 205.0, "run": false, "mark": "line"},'
             '{"action": "move", "unit": 7, "x": 0.0, "z": 205.0, "run": false, "mark": "regroup"}'
             '], "rejected": [], "seconds": 5}',
@@ -346,27 +349,18 @@ def test_staff_keeps_the_last_four_across_decisions() -> None:
         ]
     )
     view = format_decisions(text)
-    assert view.orders == ()
-    assert view.staff == (
+    assert view.orders == (
+        "Unit 7: regroups to (0, 205)",
         "Unit 6: forms square against cavalry",
         "Unit 2: guns move into range",
         "Unit 6: holds as flank reserve",
         "Unit 5: joins the fight",
     )
+    assert "Unit 8: halt" not in view.orders
+    assert "Staff actions" not in view.lines()
 
 
-def test_empty_staff_section_is_left_out() -> None:
-    view = format_decisions(
-        '{"kind": "decision", "plan": "Hold", "accepted": ['
-        '{"action": "halt", "unit": 3}'
-        '], "rejected": [], "seconds": 5}'
-    )
-    assert view.staff_heading == ""
-    assert view.staff == ()
-    assert STAFF_HEADING not in view.lines()
-
-
-def test_wing_reflexes_are_left_out_of_staff() -> None:
+def test_wing_reflexes_are_left_out_of_claude_orders() -> None:
     text = "\n".join(
         [
             '{"kind": "decision", "wing": "general", "plan": "Hold", "accepted": [], '
@@ -376,4 +370,4 @@ def test_wing_reflexes_are_left_out_of_staff() -> None:
         ]
     )
     view = format_decisions(text)
-    assert view.staff == ("Unit 6: forms square against cavalry",)
+    assert view.orders == ("Unit 6: forms square against cavalry",)
