@@ -280,10 +280,15 @@ def facing_enemy(x: float, z: float, enemy: tuple[float, float] | None) -> float
 
 
 def row_slot_xs(x_center: float, spacing: float, count: int) -> list[float]:
-    """Left-to-right x of each slot on a row of ``count`` units."""
+    """Left-to-right x of each slot on a row of ``count`` units.
+
+    The step is the unit front, ``line_width(spacing)``, so the slots match
+    the share centres a grouped row uses in the game.
+    """
     if count <= 0:
         return []
-    return [x_center + (index - (count - 1) / 2) * spacing for index in range(count)]
+    step = line_width(spacing)
+    return [x_center + (index - (count - 1) / 2) * step for index in range(count)]
 
 
 def skirmish_gap_x(
@@ -360,7 +365,7 @@ def _row_moves(
     count = len(ordered)
     angle = line_facing(line.x_center, line.z, enemy)
     for index, unit in enumerate(ordered):
-        x = line.x_center + (index - (count - 1) / 2) * line.spacing
+        x = line.x_center + (index - (count - 1) / 2) * line_width(line.spacing)
         if unit.index in square:
             continue
         if math.hypot(unit.x - x, unit.z - line.z) <= LINE_SLOT_M:

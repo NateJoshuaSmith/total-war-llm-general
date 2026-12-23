@@ -376,8 +376,6 @@ def _last_result_lines(result: object) -> list[str]:
                 lines.append(f"accepted: {_order_label(item)}: line")
             elif item.get("mark") == "line-march":
                 lines.append(f"accepted: {_order_label(item)}: line-march")
-            elif item.get("mark") == "line-place":
-                lines.append(f"accepted: {_order_label(item)}: line-place")
             elif item.get("mark") == "reserve":
                 lines.append(f"accepted: {_order_label(item)}: reserve")
             elif item.get("mark") == "cavalry":

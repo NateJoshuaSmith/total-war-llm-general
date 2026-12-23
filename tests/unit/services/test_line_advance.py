@@ -298,8 +298,8 @@ def test_commander_marks_the_step_and_reports_it(
     _drop(tmp_path, 4, [{"action": "line", "z": 0}])
     decider.decide(state, "ignored")
     formed = [
-        _unit(2, 3, -82, 0, men=120),
-        _unit(2, 5, 82, 0, men=110),
+        _unit(2, 3, -70, 0, men=120),
+        _unit(2, 5, 70, 0, men=110),
         _unit(2, 6, 0, 0, men=100),
         _unit(2, 7, 0, 0, men=90),
         _unit(1, 1, 0, 600),
@@ -307,15 +307,16 @@ def test_commander_marks_the_step_and_reports_it(
     later = _state(*formed, tick=5)
     _drop(tmp_path, 4, [])
     sent = decider.decide(later, "ignored")
-    moves = [order for order in sent.orders if isinstance(order, MoveIntent)]
-    assert moves
-    assert [order for order in sent.orders if isinstance(order, GroupMoveIntent)] == []
+    groups = [order for order in sent.orders if isinstance(order, GroupMoveIntent)]
+    assert len(groups) == 1
+    assert groups[0].z == 60.0
+    assert groups[0].run is False
     accepted = _result(tmp_path)["accepted"]
     assert isinstance(accepted, list)
-    marked = [item for item in accepted if isinstance(item, dict) and item.get("mark") == "advance"]
+    marked = [
+        item for item in accepted if isinstance(item, dict) and item.get("mark") == "line-march"
+    ]
     assert marked
-    assert all(item.get("run") is False for item in marked if item.get("action") == "move")
-    assert all(item.get("z") == 60 for item in marked if item.get("action") == "move")
     report = json.loads((tmp_path / "commander" / "request.json").read_text(encoding="utf-8"))
     assert "advance: stepping to z=60" in str(report["report"])
     assert line_moves(later, 2, LineIntent(z=60), book)

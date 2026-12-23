@@ -1,23 +1,14 @@
-"""March the infantry row as one group, then hand each unit its slot."""
+"""March the infantry row as one group and keep it held together."""
 
 from collections.abc import Collection, Sequence
 
 from tw_general.models.battle_state import BattleState, Unit, UnitType
 from tw_general.models.decision import GroupMoveIntent, LineIntent, MoveIntent
-from tw_general.services.line_order import (
-    LINE_GAP_M,
-    LineFront,
-    enemy_centroid,
-    line_facing,
-    line_width,
-)
+from tw_general.services.line_order import LineFront, line_width
 from tw_general.services.report import distance
 
 LINE_MARCH_MARK = "line-march"
-LINE_PLACE_MARK = "line-place"
 MARCH_ARRIVE_M = 30.0
-MARCH_TIMEOUT_S = 90.0
-MARCH_ENEMY_M = 180.0
 MARCH_LONG_M = 60.0
 GROUP_MOVE_MAX_UNITS = 8
 GROUP_MOVE_MAX_WIDTH_M = 400.0
@@ -25,14 +16,14 @@ GROUP_MOVE_MIN_UNITS = 2
 
 
 def row_march_width(spacing: float, count: int) -> float:
-    """Group width for a marching row: spacing times n, minus the gap, at most 400 m."""
+    """Group width for a marching row: n times the unit front, at most 400 m."""
     if count <= 0:
         return GROUP_MOVE_MAX_WIDTH_M
-    return min(spacing * count - LINE_GAP_M, GROUP_MOVE_MAX_WIDTH_M)
+    return min(line_width(spacing) * count, GROUP_MOVE_MAX_WIDTH_M)
 
 
 class LineMarch:
-    """One group march of the row, waiting for hand-off."""
+    """One held group of the row."""
 
     def __init__(self) -> None:
         self.units: list[int] = []
@@ -41,6 +32,7 @@ class LineMarch:
         self.z: float = 0.0
         self.spacing: float = 0.0
         self.angle: float = 0.0
+        self.left: set[int] = set()
 
     def clear(self) -> None:
         self.units = []
@@ -49,6 +41,7 @@ class LineMarch:
         self.z = 0.0
         self.spacing = 0.0
         self.angle = 0.0
+        self.left = set()
 
     def active(self) -> bool:
         return len(self.units) >= GROUP_MOVE_MIN_UNITS
@@ -69,12 +62,18 @@ class LineMarch:
         self.z = z
         self.spacing = spacing
         self.angle = angle
+        self.left -= set(units)
 
-    def report(self) -> str | None:
-        """``marching`` while a group march is on, otherwise no line text."""
-        if self.active():
-            return "marching"
-        return None
+    def drop(self, units: Sequence[int]) -> None:
+        gone = set(units) & set(self.units)
+        self.units = [unit for unit in self.units if unit not in gone]
+        self.left.update(gone)
+
+    def report(self, formed: bool) -> str | None:
+        """``marching`` until the row is in place, then ``formed``."""
+        if not self.active():
+            return None
+        return "formed" if formed else "marching"
 
 
 def group_march(
@@ -96,45 +95,6 @@ def group_march(
     )
 
 
-def place_moves(
-    state: BattleState,
-    our_alliance: int,
-    front: LineFront,
-    units: Sequence[int],
-    *,
-    squared: Collection[int] = (),
-) -> list[MoveIntent]:
-    """Walk each named unit to its exact slot, shared facing, line width."""
-    if front.z is None:
-        return []
-    square = set(squared)
-    present = _our_units(state, our_alliance)
-    enemy = enemy_centroid(state, our_alliance)
-    angle = line_facing(front.x_center, front.z, enemy)
-    width = line_width(front.spacing)
-    moves: list[MoveIntent] = []
-    for index in units:
-        if index in square:
-            continue
-        unit = present.get(index)
-        if unit is None or not _still_in_the_row(unit):
-            continue
-        slot = front.slot_of(index)
-        if slot is None:
-            continue
-        moves.append(
-            MoveIntent(
-                unit=index,
-                x=slot[0],
-                z=slot[1],
-                run=False,
-                angle=angle,
-                width=width,
-            )
-        )
-    return moves
-
-
 def arrived(state: BattleState, our_alliance: int, front: LineFront, units: Sequence[int]) -> bool:
     """True when every living grouped unit is within 30 m of its slot."""
     present = _our_units(state, our_alliance)
@@ -150,44 +110,6 @@ def arrived(state: BattleState, our_alliance: int, front: LineFront, units: Sequ
         if distance(unit.x, unit.z, slot[0], slot[1]) > MARCH_ARRIVE_M:
             return False
     return living > 0
-
-
-def enemy_close(state: BattleState, our_alliance: int, units: Sequence[int]) -> bool:
-    """True when living, non-routing enemy infantry or cavalry is within 180 m."""
-    present = _our_units(state, our_alliance)
-    grouped = [present[index] for index in units if index in present]
-    if not grouped:
-        return False
-    for foe in state.units:
-        if foe.alliance == our_alliance or foe.army != 1:
-            continue
-        if foe.gone or foe.men <= 0 or foe.routing:
-            continue
-        if foe.type not in (UnitType.inf, UnitType.cav):
-            continue
-        if any(distance(friend.x, friend.z, foe.x, foe.z) <= MARCH_ENEMY_M for friend in grouped):
-            return True
-    return False
-
-
-def timed_out(started_s: float, now_s: float) -> bool:
-    return now_s - started_s >= MARCH_TIMEOUT_S
-
-
-def should_hand_off(
-    state: BattleState,
-    our_alliance: int,
-    front: LineFront,
-    march: LineMarch,
-    now_s: float,
-) -> bool:
-    if not march.active():
-        return False
-    if arrived(state, our_alliance, front, march.units):
-        return True
-    if timed_out(march.started_s, now_s):
-        return True
-    return enemy_close(state, our_alliance, march.units)
 
 
 def dropouts(
@@ -232,6 +154,29 @@ def far_row_units(
         if distance(unit.x, unit.z, slot[0], slot[1]) > far_m:
             far.append(index)
     return far
+
+
+def eligible_row_units(
+    state: BattleState,
+    our_alliance: int,
+    front: LineFront,
+    *,
+    squared: Collection[int] = (),
+    skip: Collection[int] = (),
+) -> list[int]:
+    """Slot-order ids of living row units that can stay in the group."""
+    square = set(squared)
+    held = set(skip)
+    present = _our_units(state, our_alliance)
+    found: list[int] = []
+    for index in front.slots:
+        if index in square or index in held:
+            continue
+        unit = present.get(index)
+        if unit is None or not _still_in_the_row(unit):
+            continue
+        found.append(index)
+    return found
 
 
 def moving_row_units(front: LineFront, moves: Sequence[MoveIntent]) -> list[int]:

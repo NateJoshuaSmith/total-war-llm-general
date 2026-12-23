@@ -1243,9 +1243,54 @@ local function release_group(key, held)
   end
 end
 
+local function our_unit_object(index)
+  local rec = roster_record(our_index(), 1, index)
+  if rec ~= nil then return rec.unit end
+  local list = our_army():units()
+  if index > list:count() then return nil end
+  return list:item(index)
+end
+
+-- After one unit leaves, take the rest again so they do not fall to the AI.
+local function retake_remaining_group(remaining, left)
+  if #remaining >= 2 then
+    local key = table.concat(remaining, ",")
+    local previous = group_controllers[key]
+    if previous ~= nil then release_group(key, previous) end
+    local controller = our_army():create_unit_controller()
+    for i = 1, #remaining do
+      local unit = our_unit_object(remaining[i])
+      if unit ~= nil then controller:add_units(unit) end
+    end
+    controller:take_control()
+    group_controllers[key] = { controller = controller, units = remaining }
+  elseif #remaining == 1 then
+    local index = remaining[1]
+    if controllers[index] == nil then
+      local unit = our_unit_object(index)
+      if unit ~= nil then
+        local controller = our_army():create_unit_controller()
+        controller:add_units(unit)
+        controller:take_control()
+        controllers[index] = controller
+        log("took control of unit " .. index)
+      end
+    end
+  end
+  if #remaining >= 1 then
+    log("regrouped " .. #remaining .. " units after unit " .. left .. " left")
+  end
+end
+
 local function drop_group_holding(index)
   local key, held = group_holds(index)
-  if key ~= nil then release_group(key, held) end
+  if key == nil then return end
+  local remaining = {}
+  for i = 1, #held.units do
+    if held.units[i] ~= index then remaining[#remaining + 1] = held.units[i] end
+  end
+  release_group(key, held)
+  retake_remaining_group(remaining, index)
 end
 
 local function command_unit(index, unit)

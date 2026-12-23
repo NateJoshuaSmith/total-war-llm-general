@@ -271,10 +271,6 @@ def describe_staff(order: object) -> str:
         prefix = f"Unit {unit}: "
     if mark == "line-march":
         return "The line marches to its position"
-    if mark == "line-place":
-        if isinstance(unit, int) and not isinstance(unit, bool):
-            return f"Unit {unit} takes its place in the line"
-        return describe_order(order)
     if mark == "line":
         x = _number(order.get("x"))
         z = _number(order.get("z"))

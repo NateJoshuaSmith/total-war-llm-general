@@ -280,9 +280,6 @@ def test_marked_phrases_cover_the_known_marks_and_unknown_marks_fall_back() -> N
         }
     ) == ("The line marches to its position")
     assert describe_staff(
-        {"action": "move", "unit": 5, "x": 0.0, "z": 200.0, "run": False, "mark": "line-place"}
-    ) == ("Unit 5 takes its place in the line")
-    assert describe_staff(
         {"action": "move", "unit": 7, "x": 0.0, "z": 205.0, "run": False, "mark": "regroup"}
     ) == ("Unit 7: regroups to (0, 205)")
     assert describe_staff({"action": "move", "unit": 2, "mark": "guns"}) == (

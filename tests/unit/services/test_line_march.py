@@ -84,6 +84,11 @@ def _moves(orders: list[object]) -> list[MoveIntent]:
     return [order for order in orders if isinstance(order, MoveIntent)]
 
 
+def _share_x(index: int, count: int = 3, spacing: float = 82.0) -> float:
+    front = line_width(spacing)
+    return (index - (count - 1) / 2) * front
+
+
 def test_a_far_line_sends_one_group_march_and_no_row_walks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -102,10 +107,12 @@ def test_a_far_line_sends_one_group_march_and_no_row_walks(
     assert group.run is False
     assert group.angle == pytest.approx(line_facing(0.0, 200.0, (0.0, 500.0)))
     assert group.width == row_march_width(82.0, 3)
+    assert group.width == 3 * line_width(82.0)
     assert [order.unit for order in _moves(sent.orders) if order.unit in {3, 5, 6}] == []
     accepted = _result(tmp_path)["accepted"]
     assert isinstance(accepted, list)
     assert any(isinstance(item, dict) and item.get("mark") == "line-march" for item in accepted)
+    assert not any(isinstance(item, dict) and item.get("mark") == "line-place" for item in accepted)
     assert not any(isinstance(order, ReleaseIntent) for order in sent.orders)
     report = json.loads((tmp_path / "commander" / "request.json").read_text(encoding="utf-8"))
     assert "line: marching" in str(report["report"])
@@ -114,9 +121,9 @@ def test_a_far_line_sends_one_group_march_and_no_row_walks(
 def test_one_far_unit_gets_a_single_move(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
     ours = [
-        _unit(2, 3, -82, 200),
-        _unit(2, 5, 0, 200),
-        _unit(2, 6, 82, 0),
+        _unit(2, 3, _share_x(0), 200),
+        _unit(2, 5, _share_x(1), 200),
+        _unit(2, 6, _share_x(2), 0),
     ]
     state = _state(*ours, _unit(1, 1, 0, 500))
     book = _book(3, 5, 6)
@@ -128,10 +135,10 @@ def test_one_far_unit_gets_a_single_move(tmp_path: Path, monkeypatch: pytest.Mon
     walks = [order for order in _moves(sent.orders) if order.unit == 6]
     assert len(walks) == 1
     assert walks[0].z == 200.0
-    assert walks[0].x == 82.0
+    assert walks[0].x == _share_x(2)
 
 
-def test_hand_off_on_arrival_gives_each_unit_its_slot(
+def test_arrival_keeps_the_group_and_sends_no_single_row_walks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
@@ -141,55 +148,22 @@ def test_hand_off_on_arrival_gives_each_unit_its_slot(
     _drop(tmp_path, 4, [{"action": "line", "z": 200}])
     decider.decide(state, "ignored")
     arrived = _state(
-        _unit(2, 3, -82, 200),
-        _unit(2, 5, 0, 200),
-        _unit(2, 6, 82, 200),
+        _unit(2, 3, _share_x(0), 200),
+        _unit(2, 5, _share_x(1), 200),
+        _unit(2, 6, _share_x(2), 200),
         _unit(1, 1, 0, 500),
         tick=5,
     )
     _drop(tmp_path, 5, [])
     sent = decider.decide(arrived, "ignored")
-    placed = {order.unit: order for order in _moves(sent.orders) if order.unit in {3, 5, 6}}
-    assert set(placed) == {3, 5, 6}
-    assert placed[3].x == -82.0
-    assert placed[5].x == 0.0
-    assert placed[6].x == 82.0
-    assert all(order.z == 200.0 and order.run is False for order in placed.values())
-    shared = line_facing(0.0, 200.0, (0.0, 500.0))
-    assert all(order.angle == pytest.approx(shared) for order in placed.values())
-    assert all(order.width == line_width(82.0) for order in placed.values())
-    accepted = _result(tmp_path)["accepted"]
-    assert isinstance(accepted, list)
-    marked = [
-        item for item in accepted if isinstance(item, dict) and item.get("mark") == "line-place"
-    ]
-    assert {item.get("unit") for item in marked} == {3, 5, 6}
+    assert [order.unit for order in _moves(sent.orders) if order.unit in {3, 5, 6}] == []
     assert _groups(sent.orders) == []
     assert not any(isinstance(order, ReleaseIntent) for order in sent.orders)
+    report = json.loads((tmp_path / "commander" / "request.json").read_text(encoding="utf-8"))
+    assert "line: formed" in str(report["report"])
 
 
-def test_hand_off_after_ninety_seconds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
-    state, book = _row()
-    decider = _decider(tmp_path, book)
-    decider.decide(state, "ignored")
-    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
-    decider.decide(state, "ignored")
-    later = _state(*state.units, tick=34)
-    _drop(tmp_path, 34, [])
-    sent = decider.decide(later, "ignored")
-    placed = {order.unit for order in _moves(sent.orders) if order.unit in {3, 5, 6}}
-    assert placed == {3, 5, 6}
-    accepted = _result(tmp_path)["accepted"]
-    assert isinstance(accepted, list)
-    assert all(
-        item.get("mark") == "line-place"
-        for item in accepted
-        if isinstance(item, dict) and item.get("unit") in {3, 5, 6}
-    )
-
-
-def test_hand_off_when_an_enemy_is_within_180_m_but_not_at_181(
+def test_the_group_stays_held_after_ninety_seconds_and_when_an_enemy_is_close(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
@@ -198,27 +172,22 @@ def test_hand_off_when_an_enemy_is_within_180_m_but_not_at_181(
     decider.decide(state, "ignored")
     _drop(tmp_path, 4, [{"action": "line", "z": 200}])
     decider.decide(state, "ignored")
-    far = _state(
-        _unit(2, 3, -80, 0),
-        _unit(2, 5, 0, 0),
-        _unit(2, 6, 80, 0),
-        _unit(1, 1, 0, 181),
-        tick=5,
-    )
-    _drop(tmp_path, 5, [])
-    held = decider.decide(far, "ignored")
+    later = _state(*state.units, tick=34)
+    _drop(tmp_path, 34, [])
+    held = decider.decide(later, "ignored")
     assert [order.unit for order in _moves(held.orders) if order.unit in {3, 5, 6}] == []
     close = _state(
         _unit(2, 3, -80, 0),
         _unit(2, 5, 0, 0),
         _unit(2, 6, 80, 0),
         _unit(1, 1, 0, 180),
-        tick=6,
+        tick=35,
     )
-    _drop(tmp_path, 6, [])
+    _drop(tmp_path, 35, [])
     sent = decider.decide(close, "ignored")
-    placed = {order.unit for order in _moves(sent.orders) if order.unit in {3, 5, 6}}
-    assert placed == {3, 5, 6}
+    assert [order.unit for order in _moves(sent.orders) if order.unit in {3, 5, 6}] == []
+    report = json.loads((tmp_path / "commander" / "request.json").read_text(encoding="utf-8"))
+    assert "line: marching" in str(report["report"])
 
 
 def test_a_squared_unit_is_left_out_of_the_group(
@@ -236,6 +205,50 @@ def test_a_squared_unit_is_left_out_of_the_group(
     assert groups[0].units == [5, 6]
     assert 3 not in groups[0].units
     assert 3 not in [order.unit for order in _moves(sent.orders)]
+
+
+def test_a_squared_unit_leaves_and_the_rest_stay_grouped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _row()
+    decider = _decider(tmp_path, book)
+    decider.decide(state, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(state, "ignored")
+    squared = _state(*state.units, tick=5, reflexes=[Reflex(unit=3, action=ReflexKind.square)])
+    _drop(tmp_path, 5, [])
+    sent = decider.decide(squared, "ignored")
+    groups = _groups(sent.orders)
+    assert len(groups) == 1
+    assert groups[0].units == [5, 6]
+    assert [order.unit for order in _moves(sent.orders) if order.unit in {3, 5, 6}] == []
+
+
+def test_a_unit_out_of_square_rejoins_on_the_next_regroup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    state, book = _row()
+    decider = _decider(tmp_path, book)
+    decider.decide(state, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(state, "ignored")
+    squared = _state(*state.units, tick=5, reflexes=[Reflex(unit=3, action=ReflexKind.square)])
+    _drop(tmp_path, 5, [])
+    decider.decide(squared, "ignored")
+    unsquared = _state(
+        *state.units,
+        tick=30,
+        reflexes=[Reflex(unit=3, action=ReflexKind.unsquare)],
+    )
+    _drop(tmp_path, 30, [])
+    sent = decider.decide(unsquared, "ignored")
+    groups = _groups(sent.orders)
+    assert len(groups) == 1
+    assert groups[0].units == [3, 5, 6]
+    assert groups[0].width == row_march_width(82.0, 3)
+    assert [order.unit for order in _moves(sent.orders) if order.unit in {3, 5, 6}] == []
 
 
 def test_a_general_move_drops_a_grouped_unit_and_the_group_is_resent(
@@ -259,14 +272,12 @@ def test_a_general_move_drops_a_grouped_unit_and_the_group_is_resent(
     assert not any(isinstance(order, ReleaseIntent) for order in sent.orders)
 
 
-def test_regroup_group_marches_only_past_sixty_metres(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_regroup_re_sends_the_group(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
     formed = [
-        _unit(2, 3, -82, 0),
-        _unit(2, 5, 0, 0),
-        _unit(2, 6, 82, 0),
+        _unit(2, 3, _share_x(0), 0),
+        _unit(2, 5, _share_x(1), 0),
+        _unit(2, 6, _share_x(2), 0),
         _unit(1, 1, 0, 500),
     ]
     book = _book(3, 5, 6)
@@ -275,38 +286,28 @@ def test_regroup_group_marches_only_past_sixty_metres(
     decider.decide(start, "ignored")
     _drop(tmp_path, 4, [{"action": "line", "z": 0}])
     decider.decide(start, "ignored")
-    short = _state(
-        _unit(2, 3, -82, 40),
-        _unit(2, 5, 0, 40),
-        _unit(2, 6, 82, 0),
-        _unit(1, 1, 0, 500),
-        tick=5,
-    )
-    _drop(tmp_path, 5, [])
-    close = decider.decide(short, "ignored")
-    assert _groups(close.orders) == []
-    long = _state(
-        _unit(2, 3, -82, -80),
-        _unit(2, 5, 0, -80),
-        _unit(2, 6, 82, 0),
+    drifted = _state(
+        _unit(2, 3, _share_x(0), -80),
+        _unit(2, 5, _share_x(1), -80),
+        _unit(2, 6, _share_x(2), 0),
         _unit(1, 1, 0, 500),
         tick=30,
     )
     _drop(tmp_path, 30, [])
-    sent = decider.decide(long, "ignored")
+    sent = decider.decide(drifted, "ignored")
     groups = _groups(sent.orders)
     assert len(groups) == 1
-    assert set(groups[0].units) == {3, 5}
+    assert groups[0].units == [3, 5, 6]
+    assert groups[0].width == row_march_width(82.0, 3)
+    assert [order.unit for order in _moves(sent.orders) if order.unit in {3, 5, 6}] == []
 
 
-def test_advance_group_marches_only_past_sixty_metres(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_advance_re_sends_the_group(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
     formed = [
-        _unit(2, 3, -82, 0),
-        _unit(2, 5, 0, 0),
-        _unit(2, 6, 82, 0),
+        _unit(2, 3, _share_x(0), 0),
+        _unit(2, 5, _share_x(1), 0),
+        _unit(2, 6, _share_x(2), 0),
         _unit(1, 1, 0, 600),
     ]
     book = _book(3, 5, 6)
@@ -320,19 +321,19 @@ def test_advance_group_marches_only_past_sixty_metres(
     start = _state(*formed)
     decider.decide(start, "ignored")
     _drop(tmp_path, 4, [{"action": "line", "z": 0}])
-    decider.decide(start, "ignored")
+    first = decider.decide(start, "ignored")
     later = _state(*formed, tick=5)
     _drop(tmp_path, 5, [])
     sent = decider.decide(later, "ignored")
-    assert _groups(sent.orders) == []
-    stepped = [order for order in _moves(sent.orders) if order.unit in {3, 5, 6}]
-    assert stepped
-    assert all(order.z == 60.0 for order in stepped)
+    groups = _groups(sent.orders)
+    assert len(groups) == 1
+    assert groups[0].units == [3, 5, 6]
+    assert groups[0].z == 60.0
+    assert [order.unit for order in _moves(sent.orders) if order.unit in {3, 5, 6}] == []
+    assert not any(isinstance(order, ReleaseIntent) for order in [*first.orders, *sent.orders])
 
 
-def test_the_march_and_hand_off_never_release(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_march_never_releases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
     state, book = _row()
     decider = _decider(tmp_path, book)
@@ -340,9 +341,9 @@ def test_the_march_and_hand_off_never_release(
     _drop(tmp_path, 4, [{"action": "line", "z": 200}])
     first = decider.decide(state, "ignored")
     arrived = _state(
-        _unit(2, 3, -82, 200),
-        _unit(2, 5, 0, 200),
-        _unit(2, 6, 82, 200),
+        _unit(2, 3, _share_x(0), 200),
+        _unit(2, 5, _share_x(1), 200),
+        _unit(2, 6, _share_x(2), 200),
         _unit(1, 1, 0, 500),
         tick=5,
     )
