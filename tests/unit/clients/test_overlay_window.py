@@ -3,7 +3,19 @@ from pathlib import Path
 
 import pytest
 
-from tw_general.clients.overlay_window import OVERLAY_WIDTH, ensure_tcl_library, overlay_box
+from tw_general.clients.overlay_window import (
+    OVERLAY_WIDTH,
+    TK_DEFAULT_FONT,
+    ensure_tcl_library,
+    overlay_box,
+    pick_font_family,
+)
+
+
+def test_font_picker_falls_back_when_palatino_linotype_is_missing() -> None:
+    assert pick_font_family(("Segoe UI", "Georgia", "Arial")) == "Georgia"
+    assert pick_font_family(("Segoe UI", "Arial")) == TK_DEFAULT_FONT
+    assert pick_font_family(("Palatino Linotype", "Georgia")) == "Palatino Linotype"
 
 
 def test_overlay_sits_on_the_left_below_the_menu() -> None:

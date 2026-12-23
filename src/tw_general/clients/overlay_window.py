@@ -6,7 +6,8 @@ import ctypes
 import os
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 WINDOW_CLASS = "Napoleon"
@@ -14,14 +15,21 @@ OVERLAY_WIDTH = 340
 MARGIN = 16
 MENU_OFFSET_1080 = 100
 MAX_HEIGHT_FRACTION = 0.4
-PANEL_PADX = 8
-PANEL_PADY = 6
-WRAPLENGTH = OVERLAY_WIDTH - 2 * PANEL_PADX
-PANEL = "#1c1c1c"
-TEXT = "#f2f2f2"
-WAITING = "Waiting for the general…"
+PANEL_PADX = 12
+PANEL_PADY = 10
+INK = "#3b2a1a"
+REFUSED = "#8b1e1e"
+BRASS_OUTER = "#8a6a2f"
+BRASS_INNER = "#c9a24a"
+PARCHMENT_TOP = "#efe3c2"
+PARCHMENT_BOTTOM = "#dcc89a"
+PARCHMENT_EDGE = "#c4ae78"
 TRANSPARENT = "magenta"
-WINDOW_ALPHA = 0.85
+WINDOW_ALPHA = 0.92
+FONT_CHOICES = ("Palatino Linotype", "Georgia")
+TK_DEFAULT_FONT = "TkDefaultFont"
+CORNER = 7
+RULE = "#8a6a2f"
 
 GWL_EXSTYLE = -20
 WS_EX_TRANSPARENT = 0x00000020
@@ -34,8 +42,18 @@ SWP_NOMOVE = 0x0002
 SWP_NOACTIVATE = 0x0010
 SWP_SHOWWINDOW = 0x0040
 
-# waiting, plan, orders, rejected, seconds
-OverlayContent = tuple[bool, str, tuple[str, ...], tuple[str, ...], float | None]
+
+@dataclass(frozen=True)
+class OverlayContent:
+    surveying: bool
+    header: str
+    subtitle: str
+    plan: str
+    signature: str
+    orders_heading: str
+    orders: tuple[str, ...]
+    rejected: tuple[str, ...]
+    status: str
 
 
 class OverlayStartError(Exception):
@@ -53,14 +71,25 @@ def ensure_tcl_library(base_prefix: str | Path | None = None) -> None:
         os.environ["TK_LIBRARY"] = str(tk_dir)
 
 
+def pick_font_family(available: Sequence[str]) -> str:
+    """Palatino Linotype, then Georgia, then the Tk default."""
+    names = set(available)
+    for family in FONT_CHOICES:
+        if family in names:
+            return family
+    return TK_DEFAULT_FONT
+
+
 class OverlayWindow:
     """Borderless, always on top, click-through. Never takes focus."""
 
     def __init__(self) -> None:
         ensure_tcl_library()
         import tkinter as tk
+        import tkinter.font as tkfont
 
         self._tk = tk
+        self._tkfont = tkfont
         self._root = tk.Tk()
         self._root.withdraw()
         self._root.overrideredirect(True)
@@ -74,49 +103,30 @@ class OverlayWindow:
             self._root.attributes("-alpha", WINDOW_ALPHA)
         except tk.TclError:
             pass
-        self._panel = tk.Frame(self._root, bg=PANEL, padx=PANEL_PADX, pady=PANEL_PADY)
-        self._panel.pack(fill="x")
-        self._plan = tk.Label(
-            self._panel,
-            text=WAITING,
-            bg=PANEL,
-            fg=TEXT,
-            font=("Segoe UI", 11, "bold"),
-            wraplength=WRAPLENGTH,
-            justify="left",
-            anchor="w",
+        picked = pick_font_family(tkfont.families())
+        if picked == TK_DEFAULT_FONT:
+            self._family = str(tkfont.nametofont(TK_DEFAULT_FONT).cget("family"))
+        else:
+            self._family = picked
+        self._canvas = tk.Canvas(
+            self._root,
+            width=OVERLAY_WIDTH,
+            height=80,
+            highlightthickness=0,
+            bd=0,
+            bg=PARCHMENT_TOP,
         )
-        self._plan.pack(fill="x")
-        self._body = tk.Label(
-            self._panel,
-            text="",
-            bg=PANEL,
-            fg=TEXT,
-            font=("Segoe UI", 9),
-            wraplength=WRAPLENGTH,
-            justify="left",
-            anchor="w",
-        )
-        self._body.pack(fill="x", pady=(8, 0))
+        self._canvas.pack()
         self._root.update_idletasks()
         self._apply_click_through()
-        self._place()
+        self._place(80)
         self._root.deiconify()
         self._apply_click_through()
         self._keep_topmost()
 
     def show(self, content: OverlayContent) -> None:
-        waiting, plan, orders, rejected, seconds = content
-        if waiting:
-            self._plan.configure(text=WAITING)
-            self._body.configure(text="")
-        else:
-            self._plan.configure(text=plan or WAITING)
-            body = list(orders) + list(rejected)
-            if seconds is not None:
-                body.append(f"Decision took {_seconds(seconds)} s")
-            self._body.configure(text="\n".join(body))
-        self._place()
+        height = self._draw(content)
+        self._place(height)
         self._keep_topmost()
         self.pump()
 
@@ -164,11 +174,124 @@ class OverlayWindow:
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
         )
 
-    def _place(self) -> None:
+    def _place(self, content_height: int) -> None:
         x, y, width, max_height = overlay_box()
-        self._root.update_idletasks()
-        height = min(max(self._root.winfo_reqheight(), 1), max_height)
+        height = min(max(content_height, 1), max_height)
+        self._canvas.configure(width=width, height=height)
         self._root.geometry(f"{width}x{height}+{x}+{y}")
+
+    def _font(self, size: int, *styles: str) -> tuple[str, int] | tuple[str, int, str]:
+        if styles:
+            return (self._family, size, " ".join(styles))
+        return (self._family, size)
+
+    def _draw(self, content: OverlayContent) -> int:
+        _x, _y, width, max_height = overlay_box()
+        wrap = max(40, width - 2 * PANEL_PADX - 8)
+        self._canvas.delete("all")
+        self._canvas.configure(width=width, height=max_height)
+        y = PANEL_PADY + 4
+        y = self._draw_text(PANEL_PADX, y, content.header, self._font(12, "bold"), wrap, INK)
+        y = self._draw_text(PANEL_PADX, y + 1, content.subtitle, self._font(9, "italic"), wrap, INK)
+        y += 6
+        self._canvas.create_line(PANEL_PADX, y, width - PANEL_PADX, y, fill=RULE)
+        y += 8
+        if content.surveying:
+            y = self._draw_text(PANEL_PADX, y, content.status, self._font(9, "italic"), wrap, INK)
+        else:
+            if content.plan:
+                y = self._draw_text(
+                    PANEL_PADX, y, content.plan, self._font(10, "italic"), wrap, INK
+                )
+            if content.signature:
+                y = self._draw_text(
+                    width - PANEL_PADX,
+                    y + 2,
+                    content.signature,
+                    self._font(9, "italic"),
+                    wrap,
+                    INK,
+                    anchor="ne",
+                )
+            if content.orders_heading:
+                y = self._draw_text(
+                    PANEL_PADX,
+                    y + 8,
+                    content.orders_heading,
+                    self._font(10, "bold"),
+                    wrap,
+                    INK,
+                )
+            for order in content.orders:
+                y = self._draw_text(PANEL_PADX, y + 2, f"– {order}", self._font(9), wrap, INK)
+            for line in content.rejected:
+                y = self._draw_text(PANEL_PADX, y + 3, line, self._font(9), wrap, REFUSED)
+            if content.status:
+                y = self._draw_text(
+                    PANEL_PADX, y + 8, content.status, self._font(8, "italic"), wrap, INK
+                )
+        height = min(max(y + PANEL_PADY + 4, 1), max_height)
+        self._paint_panel(width, height)
+        return height
+
+    def _draw_text(
+        self,
+        x: int,
+        y: int,
+        text: str,
+        font: tuple[str, int] | tuple[str, int, str],
+        wrap: int,
+        fill: str,
+        anchor: str = "nw",
+    ) -> int:
+        if not text:
+            return y
+        item = self._canvas.create_text(
+            x,
+            y,
+            text=text,
+            font=font,
+            width=wrap,
+            fill=fill,
+            anchor=anchor,
+            tags="ink",
+        )
+        box = self._canvas.bbox(item)
+        if box is None:
+            return y
+        return int(box[3])
+
+    def _paint_panel(self, width: int, height: int) -> None:
+        self._canvas.delete("panel")
+        last = max(height - 1, 1)
+        for row in range(height):
+            color = _mix(PARCHMENT_TOP, PARCHMENT_BOTTOM, row / last)
+            self._canvas.create_line(0, row, width, row, fill=color, tags="panel")
+        self._canvas.create_rectangle(
+            1, 1, width - 2, height - 2, outline=PARCHMENT_EDGE, tags="panel"
+        )
+        self._canvas.create_rectangle(
+            3, 3, width - 4, height - 4, outline=BRASS_OUTER, width=2, tags="panel"
+        )
+        self._canvas.create_rectangle(
+            7, 7, width - 8, height - 8, outline=BRASS_INNER, tags="panel"
+        )
+        for left, top in (
+            (3, 3),
+            (width - 3 - CORNER, 3),
+            (3, height - 3 - CORNER),
+            (width - 3 - CORNER, height - 3 - CORNER),
+        ):
+            self._canvas.create_rectangle(
+                left,
+                top,
+                left + CORNER,
+                top + CORNER,
+                outline=BRASS_OUTER,
+                fill=BRASS_INNER,
+                tags="panel",
+            )
+        self._canvas.tag_raise("ink")
 
 
 def overlay_box(
@@ -234,10 +357,18 @@ def _screen_size() -> tuple[int, int]:
     return int(user32.GetSystemMetrics(0)), int(user32.GetSystemMetrics(1))
 
 
-def _seconds(value: float) -> str:
-    if value == int(value):
-        return str(int(value))
-    return f"{value:.3f}".rstrip("0").rstrip(".")
+def _mix(start: str, end: str, t: float) -> str:
+    def rgb(color: str) -> tuple[int, int, int]:
+        value = color.lstrip("#")
+        return int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16)
+
+    clamped = 0.0 if t < 0 else 1.0 if t > 1 else t
+    sr, sg, sb = rgb(start)
+    er, eg, eb = rgb(end)
+    red = int(sr + (er - sr) * clamped)
+    green = int(sg + (eg - sg) * clamped)
+    blue = int(sb + (eb - sb) * clamped)
+    return f"#{red:02x}{green:02x}{blue:02x}"
 
 
 def run_overlay_loop(

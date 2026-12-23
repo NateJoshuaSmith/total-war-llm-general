@@ -12,7 +12,7 @@ from tw_general.clients.overlay_window import (
 )
 from tw_general.clients.screenshot import ScreenshotClient
 from tw_general.repositories.run_files import RunLogs
-from tw_general.services.overlay_display import format_decisions
+from tw_general.services.overlay_display import OverlayView, format_decisions
 
 _FOCUS_EVERY_S = 5.0
 
@@ -25,9 +25,22 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _paint(view: OverlayView) -> OverlayContent:
+    return OverlayContent(
+        surveying=view.surveying,
+        header=view.header,
+        subtitle=view.subtitle,
+        plan=view.plan,
+        signature=view.signature,
+        orders_heading=view.orders_heading,
+        orders=view.orders,
+        rejected=view.rejected,
+        status=view.status,
+    )
+
+
 def _content(run_dir: Path) -> OverlayContent:
-    view = format_decisions(RunLogs(run_dir).decision_text())
-    return view.waiting, view.plan, view.orders, view.rejected, view.seconds
+    return _paint(format_decisions(RunLogs(run_dir).decision_text()))
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -49,8 +62,7 @@ def main(argv: list[str] | None = None) -> None:
             stamp = time.strftime("%Y-%m-%d %H:%M:%S")
             logs.append_overlay_focus(f"{stamp} {foreground_window_class() or '-'}")
             last_focus = now
-        waiting, *_rest = read_content()
-        if not shot_taken and not waiting:
+        if not shot_taken and not read_content().surveying:
             shots.take("overlay")
             shot_taken = True
 
