@@ -313,6 +313,36 @@ def row_slot_at(
     return (x_center + offset * math.sin(radians), z + offset * math.cos(radians))
 
 
+def line_axis_for_facing(facing: float) -> float:
+    """Left-to-right axis for a group facing ``facing``.
+
+    Slot 0 stays on the left of a north-facing line, and on map-left when the
+    line faces south, matching ``goto_location_angle_width`` in Napoleon.
+    """
+    turned = facing % 360.0
+    if 90.0 < turned < 270.0:
+        return (turned - 90.0) % 360.0
+    return (turned + 90.0) % 360.0
+
+
+def group_slot_at(
+    x_center: float,
+    z: float,
+    facing: float,
+    width: float,
+    count: int,
+    index: int,
+) -> tuple[float, float]:
+    """Centre of share ``index`` on a group line facing ``facing``."""
+    if count <= 0:
+        return (x_center, z)
+    share = width / count
+    offset = (index - (count - 1) / 2) * share
+    axis = line_axis_for_facing(facing)
+    radians = math.radians(axis)
+    return (x_center + offset * math.sin(radians), z + offset * math.cos(radians))
+
+
 def skirmish_gap_x(
     slot_xs: list[float],
     spacing: float,

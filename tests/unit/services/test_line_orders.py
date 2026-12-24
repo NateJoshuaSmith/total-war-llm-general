@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,7 @@ from tw_general.models.decision import (
 )
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.line_march import row_march_width
-from tw_general.services.line_order import LineFront, line_facing, line_width
+from tw_general.services.line_order import LineFront, group_slot_at, line_facing, line_width
 from tw_general.services.line_orders import advance_pose, shift_pose, wheel_pose
 from tw_general.services.overlay_display import describe_staff
 from tw_general.services.unit_abilities import AbilityBook
@@ -447,3 +448,102 @@ def test_line_report_says_formed_after_the_row_arrives(
     _drop(tmp_path, 5, [])
     decider.decide(arrived, "ignored")
     assert "line: formed" in _report(tmp_path)
+
+
+def _turned_row(
+    facing: float,
+    *,
+    z: float = 200.0,
+    enemy_ahead: float = 400.0,
+) -> tuple[list[Unit], Unit]:
+    radians = math.radians(facing)
+    enemy = _unit(
+        1,
+        4,
+        math.sin(radians) * enemy_ahead,
+        z + math.cos(radians) * enemy_ahead,
+    )
+    width = row_march_width(82.0, 4)
+    ours = []
+    for slot, index in enumerate((3, 5, 6, 7)):
+        x, slot_z = group_slot_at(0.0, z, facing, width, 4, slot)
+        ours.append(_unit(2, index, x, slot_z))
+    return ours, enemy
+
+
+def test_a_north_facing_line_reports_formed_on_its_slots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    start = _state(
+        _unit(2, 3, -80, 0),
+        _unit(2, 5, -20, 0),
+        _unit(2, 6, 20, 0),
+        _unit(2, 7, 80, 0),
+        _unit(1, 4, 0, 500),
+    )
+    book = _book(3, 5, 6, 7)
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(start, "ignored")
+    ours, enemy = _turned_row(0.0)
+    arrived = _state(*ours, enemy, tick=5)
+    _drop(tmp_path, 5, [])
+    decider.decide(arrived, "ignored")
+    assert "line: formed" in _report(tmp_path)
+
+
+def test_an_angled_line_reports_formed_on_turned_slots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    ours, enemy = _turned_row(28.0)
+    start = _state(
+        _unit(2, 3, -80, 0),
+        _unit(2, 5, -20, 0),
+        _unit(2, 6, 20, 0),
+        _unit(2, 7, 80, 0),
+        enemy,
+    )
+    book = _book(3, 5, 6, 7)
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(start, "ignored")
+    arrived = _state(*ours, enemy, tick=5)
+    _drop(tmp_path, 5, [])
+    decider.decide(arrived, "ignored")
+    assert "line: formed" in _report(tmp_path)
+
+
+def test_an_angled_line_is_not_formed_on_the_straight_slots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    _ours, enemy = _turned_row(28.0)
+    start = _state(
+        _unit(2, 3, -80, 0),
+        _unit(2, 5, -20, 0),
+        _unit(2, 6, 20, 0),
+        _unit(2, 7, 80, 0),
+        enemy,
+    )
+    book = _book(3, 5, 6, 7)
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(start, "ignored")
+    width = row_march_width(82.0, 4)
+    straight = _state(
+        _unit(2, 3, group_slot_at(0.0, 200.0, 0.0, width, 4, 0)[0], 200.0),
+        _unit(2, 5, group_slot_at(0.0, 200.0, 0.0, width, 4, 1)[0], 200.0),
+        _unit(2, 6, group_slot_at(0.0, 200.0, 0.0, width, 4, 2)[0], 200.0),
+        _unit(2, 7, group_slot_at(0.0, 200.0, 0.0, width, 4, 3)[0], 200.0),
+        enemy,
+        tick=5,
+    )
+    _drop(tmp_path, 5, [])
+    decider.decide(straight, "ignored")
+    assert "line: marching" in _report(tmp_path)
+    assert "line: formed" not in _report(tmp_path)

@@ -177,6 +177,22 @@ def test_a_valid_decision_is_sent_and_recorded(tmp_path: Path) -> None:
     assert later["battle_over"] is False
 
 
+def test_time_left_uses_the_real_clock_not_the_tick(tmp_path: Path) -> None:
+    clock = _Clock()
+    decider = CommanderDecider(
+        tmp_path / "commander",
+        tmp_path / "run",
+        clock=clock,
+        time_cap_s=8 * 60,
+    )
+    decider.prepare()
+    decider.decide(_battle(1), "ignored")
+    clock.now = 120.0
+    decider.decide(_battle(200), "ignored")
+    report = str(_request(tmp_path)["report"])
+    assert "6:00 left" in report
+
+
 def test_the_request_carries_the_decision_just_handled(tmp_path: Path) -> None:
     decider = _decider(tmp_path)
     decider.decide(_battle(4), "before")

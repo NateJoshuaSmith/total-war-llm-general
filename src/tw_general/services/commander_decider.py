@@ -221,6 +221,7 @@ class CommanderDecider:
         self._timeout_winner = timeout_winner
         self._our_side = our_side
         self._time_cap_s = time_cap_s
+        self._battle_started_s: float | None = None
         self._advance = AdvanceTrack()
         self._skirmish_started = False
         self._light_started = False
@@ -269,6 +270,7 @@ class CommanderDecider:
         self._enemy_men = []
         self._toggles.clear()
         self._repeat_notes = []
+        self._battle_started_s = None
 
     def set_log_wing(self, wing: str | None) -> None:
         """Tag this loop's log lines. None leaves them as they are today."""
@@ -306,10 +308,12 @@ class CommanderDecider:
         now = self._clock()
         if self._silence_from is None:
             self._silence_from = now
+        if self._battle_started_s is None:
+            self._battle_started_s = now
         returned: list[str] = []
         if self._wing is None and self._notes is not None:
             returned = self._notes.take()
-        report = self._commander_report(state)
+        report = self._commander_report(state, now)
         if returned:
             report = _append_notes(report, returned)
         self._request_at[state.tick] = now
@@ -348,7 +352,7 @@ class CommanderDecider:
             )
         )
 
-    def _commander_report(self, state: BattleState) -> str:
+    def _commander_report(self, state: BattleState, now: float) -> str:
         self._note_reflexes(state)
         owned = self._owned_indexes()
         full = self._want_full(owned)
@@ -363,6 +367,7 @@ class CommanderDecider:
             timeout_winner=self._timeout_winner,
             our_side=self._our_side,
             time_cap_s=self._time_cap_s,
+            elapsed_s=self._elapsed_s(now),
         )
         opportunities = opportunities_line(
             state, self._our_alliance, self._enemy_men, situation=situation
@@ -1470,6 +1475,12 @@ class CommanderDecider:
         ]
         return kept, refused
 
+    def _elapsed_s(self, now: float) -> float:
+        """Real seconds since the first commander request. Phase is not in the state."""
+        if self._battle_started_s is None:
+            return 0.0
+        return max(now - self._battle_started_s, 0.0)
+
     def _advance_text(self) -> str | None:
         if self._wing is not None:
             return None
@@ -1480,7 +1491,14 @@ class CommanderDecider:
     def _line_text(self, state: BattleState) -> str | None:
         if self._wing is not None:
             return None
-        formed = arrived(state, self._our_alliance, self._line_front, self._line_march.units)
+        facing = self._line_march.angle if self._line_march.active() else self._line_front.angle
+        formed = arrived(
+            state,
+            self._our_alliance,
+            self._line_front,
+            self._line_march.units,
+            facing=facing,
+        )
         marching = self._line_march.active() and not formed
         return line_report(
             state,

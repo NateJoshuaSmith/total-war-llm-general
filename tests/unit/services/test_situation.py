@@ -94,12 +94,15 @@ def test_have_2x_does_not_say_waiting_does_not_win() -> None:
 
 
 def test_time_left_counts_down_from_the_cap() -> None:
-    line = situation_line(_state(tick=10), 1, time_cap_s=25 * 60)
-    # tick 10 is 30 s of battle, so 24:30 left.
+    line = situation_line(_state(tick=10), 1, time_cap_s=25 * 60, elapsed_s=30)
     assert line.endswith("24:30 left")
 
 
 def test_time_left_uses_a_six_minute_cap() -> None:
-    line = situation_line(_state(tick=10), 1, time_cap_s=6 * 60)
-    # tick 10 is 30 s of battle, so 5:30 left.
+    line = situation_line(_state(tick=10), 1, time_cap_s=6 * 60, elapsed_s=30)
     assert line.endswith("5:30 left")
+
+
+def test_time_left_ignores_the_tick_number() -> None:
+    line = situation_line(_state(tick=200), 1, time_cap_s=8 * 60, elapsed_s=120)
+    assert line.endswith("6:00 left")
