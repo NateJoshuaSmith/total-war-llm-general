@@ -92,9 +92,7 @@ from tw_general.services.line_order import (
     LINE_MARK,
     LINE_SLOT_M,
     LineFront,
-    enemy_centroid,
     light_mode_orders,
-    line_facing,
     line_moves,
     line_problem,
     skirmish_on_orders,
@@ -108,6 +106,7 @@ from tw_general.services.line_orders import (
     LINE_WHEEL_MARK,
     REJOIN_MARK,
     advance_pose,
+    attack_past_infantry_problem,
     attack_pose,
     attack_target_problem,
     enemy_target,
@@ -117,10 +116,12 @@ from tw_general.services.line_orders import (
     in_line_reason,
     line_command_problem,
     line_report,
+    line_row_facing,
     shift_pose,
     wheel_pose,
 )
 from tw_general.services.line_regroup import REGROUP_COOLDOWN_S, REGROUP_MARK, regroup_orders
+from tw_general.services.opportunities import enemy_men_snapshot, opportunities_line
 from tw_general.services.order_validator import DEFAULT_MAX_COORD_M, OrderValidator
 from tw_general.services.report import (
     FULL_REPORT_EVERY,
@@ -133,8 +134,10 @@ from tw_general.services.report import (
     wing_summary_line,
 )
 from tw_general.services.run_near_enemy import run_near_enemy
+from tw_general.services.situation import DEFAULT_TIME_CAP_S, situation_line
 from tw_general.services.skirmish_spot import SKIRMISH_SPOT_MARK, skirmish_spot_orders
 from tw_general.services.skirmish_withdraw import WITHDRAW_MARK, withdraw_orders
+from tw_general.services.toggle_guard import ToggleTrack, drop_repeat_toggles
 from tw_general.services.unit_abilities import AbilityBook
 from tw_general.services.wing_roster import HandoverNotes, WingRosterService, neighbour_edges
 
@@ -169,6 +172,9 @@ class CommanderDecider:
         full_report_every: int = FULL_REPORT_EVERY,
         line_front: LineFront | None = None,
         must_attack: bool = False,
+        timeout_winner: int | None = None,
+        our_side: int | None = None,
+        time_cap_s: float = DEFAULT_TIME_CAP_S,
     ) -> None:
         if wing is not None and (wings is None or notes is None):
             raise ValueError("a wing loop needs a roster and a place to record hand-backs")
@@ -212,6 +218,9 @@ class CommanderDecider:
         self._line_march = LineMarch()
         self._line_log: dict[int, dict[str, object]] = {}
         self._must_attack = must_attack and wing is None
+        self._timeout_winner = timeout_winner
+        self._our_side = our_side
+        self._time_cap_s = time_cap_s
         self._advance = AdvanceTrack()
         self._skirmish_started = False
         self._light_started = False
@@ -224,6 +233,9 @@ class CommanderDecider:
         self._join_tracks: dict[int, JoinTrack] = {}
         self._join_holding: set[int] = set()
         self._men_history: list[dict[int, int]] = []
+        self._enemy_men: list[tuple[int, dict[tuple[int, int, int], int]]] = []
+        self._toggles = ToggleTrack()
+        self._repeat_notes: list[str] = []
 
     def prepare(self) -> None:
         """Empty the commander folder. The bridge calls this once, at start."""
@@ -254,6 +266,9 @@ class CommanderDecider:
         self._join_tracks = {}
         self._join_holding = set()
         self._men_history = []
+        self._enemy_men = []
+        self._toggles.clear()
+        self._repeat_notes = []
 
     def set_log_wing(self, wing: str | None) -> None:
         """Tag this loop's log lines. None leaves them as they are today."""
@@ -342,6 +357,18 @@ class CommanderDecider:
         idle = self._idle_watch.observe(state, self._our_alliance, self._squared)
         self._idle_ids = idle
         battle = self._battle_watch.observe(state, self._our_alliance)
+        situation = situation_line(
+            state,
+            self._our_alliance,
+            timeout_winner=self._timeout_winner,
+            our_side=self._our_side,
+            time_cap_s=self._time_cap_s,
+        )
+        opportunities = opportunities_line(
+            state, self._our_alliance, self._enemy_men, situation=situation
+        )
+        self._enemy_men.append((state.tick, enemy_men_snapshot(state, self._our_alliance)))
+        self._enemy_men = [item for item in self._enemy_men if state.tick - item[0] <= 40]
         if full or self._last_state is None or self._last_request_id is None:
             report = build_report(
                 state,
@@ -356,6 +383,8 @@ class CommanderDecider:
                 join=join_report(state, self._our_alliance, self._join_tracks),
                 advance=self._advance_text(),
                 line=self._line_text(state),
+                situation=situation,
+                opportunities=opportunities,
             )
             kind = "report: full"
         else:
@@ -375,6 +404,8 @@ class CommanderDecider:
                 join=join_report(state, self._our_alliance, self._join_tracks),
                 advance=self._advance_text(),
                 line=self._line_text(state),
+                situation=situation,
+                opportunities=opportunities,
             )
             kind = f"report: changes since request {self._last_request_id}"
         self._request_count += 1
@@ -505,6 +536,8 @@ class CommanderDecider:
         ]
         held_ids = {id(order) for order in held}
         model_orders = [order for order in model_orders if id(order) not in held_ids]
+        spoken_orders = list(model_orders)
+        model_orders, self._repeat_notes = drop_repeat_toggles(model_orders, self._toggles)
         checked = self._validator.validate(
             state,
             self._our_alliance,
@@ -550,7 +583,7 @@ class CommanderDecider:
         line_accepted, line_rejected = self._expand_line(
             state,
             accepted,
-            model_orders,
+            spoken_orders,
             line_orders,
             owners,
         )
@@ -568,7 +601,7 @@ class CommanderDecider:
         follow_accepted, follow_rejected = self._follow_line_attack(
             state,
             accepted,
-            model_orders,
+            spoken_orders,
             line_orders,
             line_commands,
             owners,
@@ -578,7 +611,7 @@ class CommanderDecider:
         advance_accepted, advance_rejected = self._advance_line(
             state,
             accepted,
-            model_orders,
+            spoken_orders,
             line_orders,
             line_commands,
             owners,
@@ -588,7 +621,7 @@ class CommanderDecider:
         march_accepted, march_rejected = self._line_march_step(
             state,
             accepted,
-            model_orders,
+            spoken_orders,
             owners,
             already_marching=marching and not line_orders and not line_commands,
         )
@@ -618,7 +651,9 @@ class CommanderDecider:
         regroup_accepted, regroup_rejected = self._regroup(state, accepted, owners)
         accepted.extend(regroup_accepted)
         rejected.extend(regroup_rejected)
-        start_accepted, start_rejected = self._skirmish_start(state, accepted, owners)
+        start_accepted, start_rejected = self._skirmish_start(
+            state, accepted, owners, spoken_orders
+        )
         accepted.extend(start_accepted)
         rejected.extend(start_rejected)
         light_accepted, light_rejected = self._light_start(state, accepted, owners)
@@ -654,6 +689,7 @@ class CommanderDecider:
         self._silence_from = self._clock()
         self._keep_noted = False
         self._remember(accepted)
+        self._toggles.note_orders(accepted)
         self._note_square_orders(accepted)
         for order in accepted:
             for unit in intent_units(order):
@@ -699,7 +735,15 @@ class CommanderDecider:
             for order in accepted
         ]
         self._remember_men(state)
-        self._record(parsed.request_id, parsed.plan, logged, rejected, seconds)
+        self._record(
+            parsed.request_id,
+            parsed.plan,
+            logged,
+            rejected,
+            seconds,
+            notes=self._repeat_notes,
+        )
+        self._repeat_notes = []
         return Decision(
             orders=accepted,
             plan=parsed.plan,
@@ -915,8 +959,7 @@ class CommanderDecider:
             return []
         if not proposed_moves and not rejoined and set(row) == set(self._line_march.units):
             return []
-        enemy = enemy_centroid(state, self._our_alliance)
-        angle = line_facing(line.x_center, line.z, enemy)
+        angle = line_row_facing(state, self._our_alliance, self._line_front)
         group = group_march(row, line, angle)
         if group is None:
             return []
@@ -1246,6 +1289,9 @@ class CommanderDecider:
             problem = attack_target_problem(target, command.target)
             if problem is not None or target is None:
                 return problem or f"target {command.target}: no such unit"
+            past = attack_past_infantry_problem(state, self._our_alliance, self._line_front, target)
+            if past is not None:
+                return past
             pose = attack_pose(self._line_front, target)
             self._line_front.attack_target = target.index
             self._line_front.attack_x = target.x
@@ -1477,8 +1523,7 @@ class CommanderDecider:
             return [*moves, *rest]
         if force_group and len(group_ids) < 2:
             return [*moves, *rest]
-        enemy = enemy_centroid(state, self._our_alliance)
-        angle = line_facing(line.x_center, line.z, enemy)
+        angle = line_row_facing(state, self._our_alliance, self._line_front)
         group = group_march(group_ids, line, angle)
         if group is None:
             return [*moves, *rest]
@@ -1528,9 +1573,12 @@ class CommanderDecider:
                 self._line_march.units = list(remaining)
             else:
                 line = line_from_front(self._line_front)
-                group = (
-                    None if line is None else group_march(remaining, line, self._line_march.angle)
+                angle = (
+                    self._line_march.angle
+                    if line is None
+                    else line_row_facing(state, self._our_alliance, self._line_front)
                 )
+                group = None if line is None else group_march(remaining, line, angle)
                 if group is None:
                     self._line_march.units = list(remaining)
                 else:
@@ -1541,7 +1589,7 @@ class CommanderDecider:
                         x_center=self._line_march.x_center,
                         z=self._line_march.z,
                         spacing=self._line_march.spacing,
-                        angle=self._line_march.angle,
+                        angle=angle,
                     )
         if not proposed:
             return [], []
@@ -1832,6 +1880,7 @@ class CommanderDecider:
         state: BattleState,
         accepted: list[OrderIntent],
         owners: dict[int, str] | None,
+        spoken_orders: list[OrderIntent] | None = None,
     ) -> tuple[list[ToggleIntent], list[dict[str, object]]]:
         """Turn skirmish on for living light infantry on the first accepted decision."""
         if self._skirmish_started:
@@ -1842,6 +1891,11 @@ class CommanderDecider:
             for order in accepted
             if isinstance(order, ToggleIntent) and order.action == "skirmish"
         }
+        skip.update(
+            order.unit
+            for order in spoken_orders or []
+            if isinstance(order, ToggleIntent) and order.action == "skirmish"
+        )
         owned = self._auto_engage_owned(state)
         if owned is not None:
             skip.update(
@@ -2110,12 +2164,15 @@ class CommanderDecider:
         accepted: list[dict[str, object]],
         rejected: list[dict[str, object]],
         seconds: float | None,
+        notes: list[str] | None = None,
     ) -> None:
         result: dict[str, object] = {
             "request_id": request_id,
             "accepted": accepted,
             "rejected": rejected,
         }
+        if notes:
+            result["notes"] = list(notes)
         self._files.write_json(RESULT_FILE, result)
         self._last_result = result
         self._log.append(

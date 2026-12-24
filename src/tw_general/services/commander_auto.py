@@ -33,7 +33,9 @@ _INSTRUCTIONS = (
     "The JSON is the send format: "
     '{"plan": "<one line>", "orders": [ ... ]}.\n'
     "plan: one line, at most 100 characters.\n"
-    "orders may be empty, which means hold. At most about 8 orders.\n"
+    "Each decision either sends at least one order, or names in the plan "
+    "what you are waiting for and the trigger to act. "
+    "Hold with no trigger is not allowed. At most about 8 orders.\n"
 )
 
 
@@ -67,6 +69,7 @@ class CommanderAuto:
         self._sleep = sleep
         self._log = log if log is not None else (lambda _line: None)
         self._plan = ""
+        self._trigger = ""
         self._recent: list[str] = []
 
     def run(self) -> int:
@@ -125,6 +128,8 @@ class CommanderAuto:
             if isinstance(incoming, str) and incoming:
                 plan = incoming
         lines = [f"plan: {plan}" if plan else "plan: (none)"]
+        trigger = self._trigger or _trigger_from_plan(plan)
+        lines.append(f"trigger: {trigger}" if trigger else "trigger: (none)")
         if not self._recent:
             lines.append("orders: none yet")
         else:
@@ -206,6 +211,7 @@ class CommanderAuto:
         plan = payload.get("plan")
         if isinstance(plan, str):
             self._plan = plan
+            self._trigger = _trigger_from_plan(plan)
         orders = payload.get("orders")
         dumped = json.dumps(orders if isinstance(orders, list) else [], ensure_ascii=False)
         self._recent.append(dumped)
@@ -278,6 +284,17 @@ def keep_send_keys(raw: str) -> tuple[str, list[str]]:
         return raw, []
     kept = {key: payload[key] for key in ("request_id", "plan", "orders") if key in payload}
     return json.dumps(kept, ensure_ascii=False), dropped
+
+
+def _trigger_from_plan(plan: str) -> str:
+    """The plan names a wait or a trigger the next decision can check."""
+    text = plan.strip()
+    if not text:
+        return ""
+    lower = text.lower()
+    if "wait" in lower or "trigger" in lower or " then " in lower:
+        return text
+    return ""
 
 
 def _rejection_line(result: object) -> str:

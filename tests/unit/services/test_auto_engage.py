@@ -283,7 +283,7 @@ def test_a_rejected_auto_engage_is_marked_in_the_result(tmp_path: Path) -> None:
     ours = _unit(2, 1, 0, 0)
     enemy = _unit(1, 1, 0, 150)
     decider = _idle_battle(tmp_path, ours, enemy)
-    toggles = [{"action": "fire_at_will", "unit": 1, "on": True} for _ in range(30)]
+    toggles = [{"action": "fire_at_will", "unit": 1, "on": False} for _ in range(30)]
     _drop(tmp_path, IDLE_AFTER_TICKS, toggles)
     sent = decider.decide(_state(IDLE_AFTER_TICKS + 1, ours, enemy), "ignored")
     assert all(order.action == "fire_at_will" for order in sent.orders)

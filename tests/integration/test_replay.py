@@ -22,8 +22,10 @@ from tw_general.repositories.wing_roster import WingRosterRepository
 from tw_general.services.bridge_service import BridgeService
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.deciders import ScriptedDecider
+from tw_general.services.opportunities import opportunities_line
 from tw_general.services.order_service import OrderService
 from tw_general.services.report import build_report, label_report
+from tw_general.services.situation import situation_line
 from tw_general.services.state_parser import parse_state
 from tw_general.services.wing_loops import WingLoops
 from tw_general.services.wing_roster import neighbour_edges
@@ -240,7 +242,13 @@ def test_two_wings_merge_into_one_orders_file(tmp_path: Path) -> None:
     assert left["intent"] == "Hold the flank"
     assert left["our_units"] == [3, 4]
     assert left["report"] == label_report(
-        build_report(state, only_units={3, 4}, include_enemies=False),
+        build_report(
+            state,
+            only_units={3, 4},
+            include_enemies=False,
+            situation=situation_line(state, 2),
+            opportunities=opportunities_line(state, 2, situation=situation_line(state, 2)),
+        ),
         "report: full",
     )
     assert "a2.1.6" not in left["report"]

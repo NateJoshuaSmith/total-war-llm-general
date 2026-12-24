@@ -8,9 +8,9 @@ from tw_general.services.line_order import (
     LineFront,
     enemy_centroid,
     is_light_infantry,
-    line_facing,
     line_width,
 )
+from tw_general.services.line_orders import line_row_facing
 from tw_general.services.report import distance
 from tw_general.services.unit_abilities import AbilityBook
 
@@ -66,7 +66,7 @@ def regroup_orders(
     width = line_width(front.spacing)
     if front.z is None:
         return []
-    angle = line_facing(front.x_center, front.z, enemy)
+    angle = line_row_facing(state, our_alliance, front)
     orders: list[MoveIntent] = []
     for unit in sorted(line, key=lambda item: item.index):
         if not _eligible(unit, square, busy, allowed, cooling, hurt, foes, now_s):

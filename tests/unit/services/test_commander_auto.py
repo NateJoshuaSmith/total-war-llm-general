@@ -169,7 +169,10 @@ def test_prompt_contains_playbook_menu_memory_and_report(tmp_path: Path) -> None
     assert "no explanation" in system
     assert "plan: one line, at most 100 characters" in system
     assert "8 orders" in system
+    assert "trigger" in system
+    assert "line_attack" in system
     assert "plan: hold the ridge" in user
+    assert "trigger:" in user
     assert "ours a2 line 100%" in user
     assert "+z is north" not in user
     assert "plan: hold the ridge" not in system
@@ -227,6 +230,49 @@ def test_memory_keeps_only_the_last_two_decisions(tmp_path: Path) -> None:
     assert '"unit": 4' not in memory
     assert KEEP_DECISIONS == 2
     assert len(auto.memory_text()) <= MEMORY_LIMIT
+
+
+def test_memory_keeps_the_last_trigger(tmp_path: Path) -> None:
+    clock = _Clock()
+    wait = _ok(
+        '{"plan": "waiting for their cavalry to commit, then line_attack a1.1.4", "orders": []}'
+    )
+    step = _ok('{"plan": "step", "orders": [{"action": "halt", "unit": 1}]}')
+    client = _FakeClient([wait, step])
+    auto, folder = _loop(tmp_path, client, clock, every_s=0.0)
+
+    def on_ask(count: int) -> None:
+        if count == 1:
+            _write_request(folder, 2)
+        else:
+            _write_request(folder, 3, battle_over=True)
+
+    client.on_ask = on_ask
+    _write_request(folder, 1)
+    assert auto.run() == EXIT_BATTLE_OVER
+    memory = auto.memory_text()
+    assert "trigger: (none)" in memory
+    assert "waiting for their cavalry to commit" not in memory
+    assert len(memory) <= MEMORY_LIMIT
+
+
+def test_memory_replaces_the_trigger_when_the_plan_names_one(tmp_path: Path) -> None:
+    clock = _Clock()
+    wait = _ok(
+        '{"plan": "waiting for their cavalry to commit, then line_attack a1.1.4", "orders": []}'
+    )
+    client = _FakeClient([wait])
+    auto, folder = _loop(tmp_path, client, clock, every_s=0.0)
+
+    def on_ask(count: int) -> None:
+        _write_request(folder, 2, battle_over=True)
+
+    client.on_ask = on_ask
+    _write_request(folder, 1)
+    assert auto.run() == EXIT_BATTLE_OVER
+    memory = auto.memory_text()
+    assert "trigger: waiting for their cavalry to commit, then line_attack a1.1.4" in memory
+    assert len(memory) <= MEMORY_LIMIT
 
 
 def test_fenced_and_bare_replies_are_sent(tmp_path: Path) -> None:

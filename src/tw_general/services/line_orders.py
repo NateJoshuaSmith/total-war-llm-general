@@ -13,6 +13,7 @@ from tw_general.models.decision import (
 from tw_general.services.line_march import group_march
 from tw_general.services.line_order import (
     LineFront,
+    enemy_centroid,
     line_facing,
     line_width,
     row_slot_at,
@@ -28,6 +29,7 @@ REJOIN_MARK = "rejoin"
 FORM_FIRST = "form a line first"
 ATTACK_STANDOFF_M = 85.0
 ATTACK_FOLLOW_M = 40.0
+ATTACK_PAST_INF_M = 150.0
 LINE_HOLD_ACTIONS = frozenset({"move", "attack", "halt"})
 
 
@@ -154,6 +156,49 @@ def attack_target_problem(target: Unit | None, target_id: int) -> str | None:
     if target.type not in (UnitType.inf, UnitType.art):
         return f"target {target_id} is not infantry or guns"
     return None
+
+
+def attack_past_infantry_problem(
+    state: BattleState,
+    our_alliance: int,
+    front: LineFront,
+    target: Unit,
+) -> str | None:
+    """Refuse a line_attack that would march past living enemy infantry."""
+    if front.z is None:
+        return None
+    infantry = [
+        unit
+        for unit in state.units
+        if unit.alliance != our_alliance
+        and unit.army == 1
+        and unit.type is UnitType.inf
+        and unit.men > 0
+        and not unit.gone
+    ]
+    if not infantry:
+        return None
+    centre_x, centre_z = front.x_center, front.z
+    nearest = min(infantry, key=lambda unit: distance(centre_x, centre_z, unit.x, unit.z))
+    target_m = distance(centre_x, centre_z, target.x, target.z)
+    nearest_m = distance(centre_x, centre_z, nearest.x, nearest.z)
+    if target_m <= nearest_m + ATTACK_PAST_INF_M:
+        return None
+    target_id = f"a{target.alliance}.{target.army}.{target.index}"
+    nearest_id = f"a{nearest.alliance}.{nearest.army}.{nearest.index}"
+    return (
+        f"{target_id} is past their infantry: line_attack the nearest infantry ({nearest_id}) first"
+    )
+
+
+def line_row_facing(state: BattleState, our_alliance: int, front: LineFront) -> float:
+    """Row facing: the attack target while a line_attack is on, else the enemy."""
+    z = front.z or 0.0
+    if front.attack_target is not None:
+        target = enemy_target(state, our_alliance, front.attack_target)
+        if target is not None and attack_target_problem(target, front.attack_target) is None:
+            return line_facing(front.x_center, z, (target.x, target.z))
+    return line_facing(front.x_center, z, enemy_centroid(state, our_alliance))
 
 
 def target_moved(front: LineFront, target: Unit) -> bool:

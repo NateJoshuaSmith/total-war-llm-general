@@ -77,6 +77,8 @@ def build_report(
     join: str | None = None,
     advance: str | None = None,
     line: str | None = None,
+    situation: str | None = None,
+    opportunities: str | None = None,
 ) -> str:
     """The battlefield report. ``only_units`` keeps those of our army-1 indexes.
 
@@ -90,6 +92,8 @@ def build_report(
     ``join`` is the text after ``join:``. Left out, that line is absent.
     ``advance`` is the text after ``advance:``. Left out, that line is absent.
     ``line`` is the text after ``line:``. Left out, that line is absent.
+    ``situation`` is the full situation line. Left out, that line is absent.
+    ``opportunities`` is the full opportunities line. Left out, that line is absent.
     """
     ours = [unit for unit in state.units if unit.alliance == our_alliance]
     enemies = [unit for unit in state.units if unit.alliance != our_alliance]
@@ -121,6 +125,10 @@ def build_report(
     if line is not None:
         lines.append("line: " + line)
     lines.append(_battle_line(state, our_alliance, battle))
+    if situation is not None:
+        lines.append(situation)
+    if opportunities is not None:
+        lines.append(opportunities)
     if wanted is None:
         reflexes = state.reflexes
     else:
@@ -154,6 +162,8 @@ def build_change_report(
     join: str | None = None,
     advance: str | None = None,
     line: str | None = None,
+    situation: str | None = None,
+    opportunities: str | None = None,
 ) -> str:
     """Unit lines only for units that moved, lost men, changed state, or matter now.
 
@@ -219,6 +229,10 @@ def build_change_report(
     if line is not None:
         lines.append("line: " + line)
     lines.append(_battle_line(state, our_alliance, battle))
+    if situation is not None:
+        lines.append(situation)
+    if opportunities is not None:
+        lines.append(opportunities)
     if wanted is None:
         reflexes = state.reflexes
     else:

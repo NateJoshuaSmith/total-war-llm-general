@@ -237,7 +237,14 @@ def scenario_time_limit(total_seconds: float, time_limit_s: float | None) -> flo
 
 def _bridge(args: argparse.Namespace, run_dir: Path, game_dir: Path) -> BridgeProcess:
     if args.scenario:
-        return BridgeProcess(run_dir, game_dir, "scenario", args.scenario, battle=args.battle)
+        return BridgeProcess(
+            run_dir,
+            game_dir,
+            "scenario",
+            args.scenario,
+            battle=args.battle,
+            max_minutes=args.max_minutes,
+        )
     return BridgeProcess(
         run_dir,
         game_dir,
@@ -246,6 +253,7 @@ def _bridge(args: argparse.Namespace, run_dir: Path, game_dir: Path) -> BridgePr
         max_decision_age_s=args.max_decision_age_s,
         silence_s=args.silence_s,
         battle=args.battle,
+        max_minutes=args.max_minutes,
     )
 
 

@@ -27,6 +27,7 @@ from tw_general.services.line_advance import enemy_wins_on_time
 from tw_general.services.order_service import OrderService
 from tw_general.services.order_validator import OrderValidator
 from tw_general.services.scenario_decider import ScenarioDecider
+from tw_general.services.situation import DEFAULT_TIME_CAP_S
 from tw_general.services.square_units import SquareUnitsPublisher
 from tw_general.services.unit_abilities import AbilityBook, types_for_alliance
 from tw_general.services.wing_loops import WingLoops
@@ -102,6 +103,12 @@ def _parser() -> argparse.ArgumentParser:
         type=int,
         default=5,
         help="Commander requests between full reports. The default is 5.",
+    )
+    parser.add_argument(
+        "--max-minutes",
+        type=float,
+        default=25.0,
+        help="Battle time cap used for the situation line. The default is 25.",
     )
     return parser
 
@@ -191,6 +198,9 @@ def _make_decider(
     abilities: AbilityBook | None,
     our_alliance: int,
     must_attack: bool = False,
+    timeout_winner: int | None = None,
+    our_side: int | None = None,
+    time_cap_s: float | None = None,
 ) -> Decider:
     if args.decider == "scenario":
         if not args.scenario:
@@ -220,6 +230,9 @@ def _make_decider(
             abilities=abilities,
             full_report_every=args.full_report_every,
             must_attack=must_attack,
+            timeout_winner=timeout_winner,
+            our_side=our_side,
+            time_cap_s=DEFAULT_TIME_CAP_S if time_cap_s is None else time_cap_s,
         )
         decider.prepare()
         log.info("commander folder: %s", folder)
@@ -243,6 +256,8 @@ def main(argv: list[str] | None = None) -> None:
         battle = _load_battle(args.battle, log)
         our_alliance = _our_alliance(battle, args.battle, log)
         must_attack = _must_attack(battle, log)
+        timeout_winner = None if battle is None else battle.timeout_winner
+        our_side = None if battle is None else battle.our_side
         # The probe orders every ability, including ones the table will later refuse.
         abilities = None
         lua_log = None
@@ -260,7 +275,17 @@ def main(argv: list[str] | None = None) -> None:
         )
         # Drop a leftover list first, then write before the first order.
         square_units.start()
-        decider = _make_decider(args, run_dir, log, abilities, our_alliance, must_attack)
+        decider = _make_decider(
+            args,
+            run_dir,
+            log,
+            abilities,
+            our_alliance,
+            must_attack,
+            timeout_winner,
+            our_side,
+            args.max_minutes * 60.0,
+        )
         service = BridgeService(
             StateFileRepository(game_dir / "twllm_state.txt"),
             OrderService(OrdersFileRepository(game_dir / "twllm_orders.txt")),
