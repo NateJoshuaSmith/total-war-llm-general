@@ -80,8 +80,10 @@ def group_march(
     units: Sequence[int],
     line: LineIntent,
     angle: float,
+    *,
+    run: bool = False,
 ) -> GroupMoveIntent | None:
-    """One walk for 2 to 8 row units, or nothing when a group cannot form."""
+    """One group move for 2 to 8 row units, or nothing when a group cannot form."""
     ordered = list(units)
     if not GROUP_MOVE_MIN_UNITS <= len(ordered) <= GROUP_MOVE_MAX_UNITS:
         return None
@@ -91,7 +93,7 @@ def group_march(
         z=line.z,
         angle=angle,
         width=row_march_width(line.spacing, len(ordered)),
-        run=False,
+        run=run,
     )
 
 

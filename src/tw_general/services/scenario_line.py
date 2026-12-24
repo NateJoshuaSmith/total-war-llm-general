@@ -177,7 +177,7 @@ class ScenarioLine:
             pose = self._pose(state, movers[0])
             if pose is None:
                 return []
-            return self._send_group(state, pose)
+            return self._send_group(state, pose, run=bool(getattr(movers[0], "run", False)))
         if extras and self._front.has_template():
             if any(isinstance(command, RejoinIntent) for command in extras):
                 pose = (
@@ -194,6 +194,8 @@ class ScenarioLine:
         self,
         state: BattleState,
         pose: tuple[float, float, float, float],
+        *,
+        run: bool = False,
     ) -> list[OrderIntent]:
         self._front.set_pose(*pose)
         units = eligible_row_units(
@@ -202,7 +204,7 @@ class ScenarioLine:
             self._front,
             squared=self._squared,
         )
-        order = group_for_pose(units, self._front, pose)
+        order = group_for_pose(units, self._front, pose, run=run)
         if order is None:
             return []
         self._march.start(

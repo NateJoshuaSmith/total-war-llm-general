@@ -151,6 +151,7 @@ class LineAdvanceIntent(BaseModel):
 
     action: Literal["line_advance"] = "line_advance"
     distance: float = Field(allow_inf_nan=False)
+    run: bool = False
 
     @field_validator("distance")
     @classmethod
@@ -171,6 +172,7 @@ class LineAttackIntent(BaseModel):
 
     action: Literal["line_attack"] = "line_attack"
     target: int = Field(ge=1)
+    run: bool = False
 
     @field_validator("target", mode="before")
     @classmethod
@@ -190,6 +192,7 @@ class LineShiftIntent(BaseModel):
 
     action: Literal["line_shift"] = "line_shift"
     dx: float = Field(allow_inf_nan=False)
+    run: bool = False
 
     @field_validator("dx")
     @classmethod
@@ -208,6 +211,7 @@ class LineWheelIntent(BaseModel):
     action: Literal["line_wheel"] = "line_wheel"
     end: Literal["left", "right"]
     angle: float = Field(allow_inf_nan=False)
+    run: bool = False
 
     @field_validator("angle")
     @classmethod

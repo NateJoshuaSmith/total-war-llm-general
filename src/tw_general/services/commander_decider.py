@@ -1165,7 +1165,8 @@ class CommanderDecider:
             self._line_front,
             squared=self._squared,
         )
-        order = group_for_pose(units, self._line_front, pose)
+        run = bool(movers and getattr(movers[0], "run", False))
+        order = group_for_pose(units, self._line_front, pose, run=run)
         if order is None:
             return [], rejected
         self._line_march.start(

@@ -4,7 +4,13 @@ from pathlib import Path
 import pytest
 
 from tw_general.models.battle_state import BattleState, Unit, UnitType
-from tw_general.models.decision import AttackIntent, HaltIntent, LineIntent, MoveIntent
+from tw_general.models.decision import (
+    AttackIntent,
+    GroupMoveIntent,
+    HaltIntent,
+    LineIntent,
+    MoveIntent,
+)
 from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.line_order import LineFront
 from tw_general.services.line_regroup import regroup_orders
@@ -25,6 +31,7 @@ def _unit(
     men: int = 100,
     shattered: bool = False,
     gone: bool = False,
+    routing: bool = False,
     bearing: float = 0.0,
 ) -> Unit:
     return Unit(
@@ -36,7 +43,7 @@ def _unit(
         men=0 if gone else men,
         initial_men=100,
         type=kind,
-        routing=False,
+        routing=routing,
         shattered=shattered,
         gone=gone,
         ammo=10,
@@ -54,6 +61,10 @@ def _move(unit: int, *, run: bool = False) -> MoveIntent:
 
 def _attack(unit: int, *, run: bool = False) -> AttackIntent:
     return AttackIntent(unit=unit, target=1, run=run)
+
+
+def _group(*, run: bool = False) -> GroupMoveIntent:
+    return GroupMoveIntent(units=[3, 5], x=0, z=20, angle=0, width=80, run=run)
 
 
 def test_run_near_enemy_distance_is_150_m() -> None:
@@ -91,6 +102,32 @@ def test_shattered_or_gone_enemies_do_not_count() -> None:
     gone = _unit(1, 2, 0, 80, gone=True)
     walking = _move(3, run=False)
     assert run_near_enemy(_state(ours, shattered, gone), 2, [walking]) == [walking]
+
+
+def test_a_group_move_runs_when_one_unit_is_140_m_from_an_enemy() -> None:
+    left = _unit(2, 3, 0, 0)
+    right = _unit(2, 5, 80, 0)
+    enemy = _unit(1, 1, 0, 140)
+    walking = _group()
+    orders = run_near_enemy(_state(left, right, enemy), 2, [walking])
+    assert orders == [_group(run=True)]
+
+
+def test_a_group_move_walks_when_the_nearest_enemy_is_160_m_away() -> None:
+    left = _unit(2, 3, 0, 0)
+    right = _unit(2, 5, 80, 0)
+    enemy = _unit(1, 1, 0, 160)
+    walking = _group()
+    assert run_near_enemy(_state(left, right, enemy), 2, [walking]) == [walking]
+
+
+def test_a_group_move_ignores_a_shattered_or_routing_only_enemy() -> None:
+    left = _unit(2, 3, 0, 0)
+    right = _unit(2, 5, 80, 0)
+    shattered = _unit(1, 1, 0, 100, shattered=True)
+    routing = _unit(1, 2, 0, 80, routing=True)
+    walking = _group()
+    assert run_near_enemy(_state(left, right, shattered, routing), 2, [walking]) == [walking]
 
 
 def test_halt_and_already_running_orders_are_left_alone() -> None:
@@ -189,3 +226,53 @@ def test_a_regroup_move_near_the_enemy_is_set_to_run(
         item.get("mark") == "regroup" and item.get("unit") == 6 and item.get("run") is True
         for item in accepted["accepted"]
     )
+
+
+def _line_book() -> AbilityBook:
+    return AbilityBook(_TABLE, {3: _LINE, 5: _LINE, 6: _LINE})
+
+
+def _line_row(*, enemy_z: float, tick: int = 4) -> BattleState:
+    return _state(
+        _unit(2, 3, -70, 200),
+        _unit(2, 5, 0, 200),
+        _unit(2, 6, 70, 200),
+        _unit(1, 4, 0, enemy_z),
+        tick=tick,
+    )
+
+
+def test_a_line_attack_runs_when_the_enemy_is_close(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    book = _line_book()
+    formed = _line_row(enemy_z=340)
+    decider = CommanderDecider(tmp_path / "commander", tmp_path / "run", abilities=book)
+    decider.prepare()
+    decider.decide(formed, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(formed, "ignored")
+    later = _line_row(enemy_z=340, tick=5)
+    _drop(tmp_path, 5, [{"action": "line_attack", "target": "a1.1.4"}])
+    sent = decider.decide(later, "ignored")
+    group = next(order for order in sent.orders if isinstance(order, GroupMoveIntent))
+    assert group.run is True
+
+
+def test_claude_run_on_a_line_order_is_kept_when_the_enemy_is_far(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    book = _line_book()
+    formed = _line_row(enemy_z=500)
+    decider = CommanderDecider(tmp_path / "commander", tmp_path / "run", abilities=book)
+    decider.prepare()
+    decider.decide(formed, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(formed, "ignored")
+    later = _line_row(enemy_z=500, tick=5)
+    _drop(tmp_path, 5, [{"action": "line_advance", "distance": 60, "run": True}])
+    sent = decider.decide(later, "ignored")
+    group = next(order for order in sent.orders if isinstance(order, GroupMoveIntent))
+    assert group.run is True

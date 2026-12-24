@@ -223,8 +223,8 @@ def describe_order(order: object) -> str:
         z = _number(order.get("z"))
         if isinstance(units, list) and x is not None and z is not None:
             named = ", ".join(str(unit) for unit in units)
-            return f"Units {named}: group move to ({x}, {z})"
-        return "group move"
+            return _with_running(f"Units {named}: group move to ({x}, {z})", order)
+        return _with_running("group move", order)
     unit = order.get("unit")
     if not isinstance(unit, int) or isinstance(unit, bool):
         return action.replace("_", " ")
@@ -269,28 +269,28 @@ def describe_staff(order: object) -> str:
     if isinstance(unit, int) and not isinstance(unit, bool):
         prefix = f"Unit {unit}: "
     if mark == "line-march":
-        return "The line marches to its position"
+        return _with_running("The line marches to its position", order)
     if mark == "line-advance":
         distance = _number(order.get("distance"))
         if distance is None:
-            return "The line advances"
-        return f"The line advances {distance} m"
+            return _with_running("The line advances", order)
+        return _with_running(f"The line advances {distance} m", order)
     if mark == "line-attack":
         target = order.get("target_id") or order.get("target")
         if isinstance(target, str) and target:
-            return f"The line attacks {target}"
-        return "The line attacks"
+            return _with_running(f"The line attacks {target}", order)
+        return _with_running("The line attacks", order)
     if mark == "line-shift":
         dx = _number(order.get("dx"))
         if dx is None:
-            return "The line shifts"
-        return f"The line shifts {dx} m"
+            return _with_running("The line shifts", order)
+        return _with_running(f"The line shifts {dx} m", order)
     if mark == "line-wheel":
         end = order.get("end")
         angle = _number(order.get("angle"))
         if isinstance(end, str) and angle is not None:
-            return f"The line wheels {end} {angle} degrees"
-        return "The line wheels"
+            return _with_running(f"The line wheels {end} {angle} degrees", order)
+        return _with_running("The line wheels", order)
     if mark == "detach":
         if prefix:
             return prefix + "leaves the line"
@@ -319,6 +319,12 @@ def describe_staff(order: object) -> str:
     if phrase and prefix:
         return prefix + phrase
     return describe_order(order)
+
+
+def _with_running(text: str, order: object) -> str:
+    if isinstance(order, dict) and order.get("run") is True:
+        return f"{text}, running"
+    return text
 
 
 def describe_reflex(record: object) -> str:

@@ -112,18 +112,20 @@ def group_for_pose(
     units: Sequence[int],
     front: LineFront,
     pose: tuple[float, float, float, float],
+    *,
+    run: bool = False,
 ) -> GroupMoveIntent | MoveIntent | None:
-    """One group_move for the row, or one walk when only one unit remains."""
+    """One group_move for the row, or one move when only one unit remains."""
     x, z, angle, _axis = pose
     ordered = list(units)
     if len(ordered) >= 2:
-        return group_march(ordered, pose_line(front, pose), angle)
+        return group_march(ordered, pose_line(front, pose), angle, run=run)
     if len(ordered) == 1:
         return MoveIntent(
             unit=ordered[0],
             x=x,
             z=z,
-            run=False,
+            run=run,
             angle=angle,
             width=line_width(front.spacing),
         )
