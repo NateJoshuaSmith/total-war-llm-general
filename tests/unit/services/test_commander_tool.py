@@ -358,6 +358,7 @@ def test_playbook_is_one_page_of_tactics() -> None:
         "Commanding wings",
         "Openings are hints",
         "past enemy infantry",
+        "within about 150 m of the units you move, run",
     ):
         assert phrase in text
     assert "camera is for tests only" in text
