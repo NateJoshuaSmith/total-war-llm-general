@@ -107,14 +107,7 @@ def nearest_enemy_infantry(
     x: float,
     z: float,
 ) -> Unit | None:
-    foes = [
-        unit
-        for unit in state.units
-        if unit.alliance != our_alliance
-        and unit.army == 1
-        and unit.type is UnitType.inf
-        and _living(unit)
-    ]
+    foes = _living_enemy_infantry(state, our_alliance)
     if not foes:
         return None
     return min(foes, key=lambda unit: (distance(x, z, unit.x, unit.z), unit.index))
@@ -126,18 +119,22 @@ def clamp_line_short(
     line: LineIntent,
     *,
     angle: float | None = None,
+    current: tuple[float, float] | None = None,
 ) -> tuple[LineIntent, str | None]:
     """Pull a line or advance spot back so it stops 150 m short of enemy infantry."""
+    here = current if current is not None else _infantry_centre(state, our_alliance)
+    if here is None:
+        here = (line.x_center, line.z)
     facing = (
-        line_facing(line.x_center, line.z, enemy_centroid(state, our_alliance))
+        line_facing(here[0], here[1], enemy_centroid(state, our_alliance))
         if angle is None
         else angle
     )
-    enemy = nearest_enemy_infantry(state, our_alliance, line.x_center, line.z)
+    enemy = _nearest_ahead_infantry(state, our_alliance, here[0], here[1], facing)
     if enemy is None:
         return line, None
     gap = along_facing(line.x_center, line.z, enemy.x, enemy.z, facing)
-    if gap <= 0.0 or gap >= STOP_SHORT_M:
+    if gap >= STOP_SHORT_M:
         return line, None
     back = STOP_SHORT_M - gap
     radians = math.radians(facing)
@@ -154,10 +151,13 @@ def clamp_pose_short(
     state: BattleState,
     our_alliance: int,
     pose: tuple[float, float, float, float],
+    *,
+    spacing: float,
+    current: tuple[float, float] | None = None,
 ) -> tuple[tuple[float, float, float, float], str | None]:
     x, z, angle, axis = pose
-    line = LineIntent(z=z, x_center=x, spacing=82.0)
-    pulled, note = clamp_line_short(state, our_alliance, line, angle=angle)
+    line = LineIntent(z=z, x_center=x, spacing=spacing)
+    pulled, note = clamp_line_short(state, our_alliance, line, angle=angle, current=current)
     return (pulled.x_center, pulled.z, angle, axis), note
 
 
@@ -305,6 +305,50 @@ class ContactTrack:
                 pace = "closing"
         ahead = max(gap, 0.0)
         return f"enemy front: z {_num(enemy_z)}, {_num(ahead)} m ahead, {pace}"
+
+
+def _living_enemy_infantry(state: BattleState, our_alliance: int) -> list[Unit]:
+    found: list[Unit] = []
+    seen: set[tuple[int, int]] = set()
+    for unit in state.units:
+        if unit.alliance == our_alliance or unit.army != 1:
+            continue
+        key = (unit.alliance, unit.index)
+        if key in seen or unit.type is not UnitType.inf or not _living(unit):
+            continue
+        seen.add(key)
+        found.append(unit)
+    return found
+
+
+def _nearest_ahead_infantry(
+    state: BattleState,
+    our_alliance: int,
+    x: float,
+    z: float,
+    facing: float,
+) -> Unit | None:
+    """Nearest living enemy infantry ahead of ``(x, z)`` along ``facing``."""
+    ahead = [
+        unit
+        for unit in _living_enemy_infantry(state, our_alliance)
+        if along_facing(x, z, unit.x, unit.z, facing) > 0.0
+    ]
+    if not ahead:
+        return None
+    return min(
+        ahead,
+        key=lambda unit: (along_facing(x, z, unit.x, unit.z, facing), unit.index),
+    )
+
+
+def _infantry_centre(state: BattleState, our_alliance: int) -> tuple[float, float] | None:
+    ours = [
+        unit
+        for unit in _our_units(state, our_alliance).values()
+        if unit.type is UnitType.inf and _living(unit)
+    ]
+    return row_centre(ours)
 
 
 def _living(unit: Unit) -> bool:

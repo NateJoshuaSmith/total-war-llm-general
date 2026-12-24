@@ -57,6 +57,7 @@ from tw_general.services.contact import (
     fighting_reason,
     line_in_contact,
     line_row_units,
+    our_front_point,
     row_centre,
     threat_foes,
     unit_in_combat,
@@ -1071,7 +1072,12 @@ class CommanderDecider:
         if problem is not None:
             rejected.append({"order": _order_json(line), "reason": problem})
             return [], rejected
-        line, stop_note = clamp_line_short(state, self._our_alliance, line)
+        line, stop_note = clamp_line_short(
+            state,
+            self._our_alliance,
+            line,
+            current=our_front_point(state, self._our_alliance, self._line_front),
+        )
         if stop_note is not None:
             self._repeat_notes.append(stop_note)
         self._line_front.remember_line(state, self._our_alliance, line, self._abilities)
@@ -1343,7 +1349,11 @@ class CommanderDecider:
         if isinstance(command, LineAdvanceIntent):
             self._line_front.clear_attack()
             pose, stop_note = clamp_pose_short(
-                state, self._our_alliance, advance_pose(self._line_front, command.distance)
+                state,
+                self._our_alliance,
+                advance_pose(self._line_front, command.distance),
+                spacing=self._line_front.spacing,
+                current=(self._line_front.x_center, self._line_front.z or 0.0),
             )
             if stop_note is not None:
                 self._repeat_notes.append(stop_note)

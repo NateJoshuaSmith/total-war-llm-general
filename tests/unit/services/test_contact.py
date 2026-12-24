@@ -15,6 +15,7 @@ from tw_general.services.commander_decider import CommanderDecider
 from tw_general.services.contact import (
     CONTACT_M,
     clamp_line_short,
+    clamp_pose_short,
     line_in_contact,
     threat_foes,
     unit_in_combat,
@@ -454,3 +455,178 @@ def test_clamp_line_short_pulls_the_centre_back() -> None:
     assert kept.z == 100
     assert none is None
     assert CONTACT_M == 120.0
+
+
+def test_a_line_spot_past_the_enemy_is_clamped_short() -> None:
+    state = _state(_unit(2, 5, 0, 360), _unit(1, 4, 0, 150))
+    pulled, note = clamp_line_short(
+        state, 2, LineIntent(z=100, x_center=0, spacing=82), angle=180.0, current=(0.0, 360.0)
+    )
+    assert pulled.z == pytest.approx(300.0)
+    assert note == "line stops at z 300: enemy infantry 150 m beyond"
+
+
+def test_a_line_spot_already_200_m_short_is_unchanged() -> None:
+    state = _state(_unit(2, 5, 0, 360), _unit(1, 4, 0, 150))
+    kept, none = clamp_line_short(
+        state, 2, LineIntent(z=350, x_center=0, spacing=82), angle=180.0, current=(0.0, 360.0)
+    )
+    assert kept.z == 350
+    assert none is None
+
+
+def test_an_enemy_behind_the_current_line_does_not_move_the_spot() -> None:
+    state = _state(_unit(2, 5, 0, 360), _unit(1, 4, 0, 400))
+    kept, none = clamp_line_short(
+        state, 2, LineIntent(z=250, x_center=0, spacing=82), angle=180.0, current=(0.0, 360.0)
+    )
+    assert kept.z == 250
+    assert none is None
+
+
+def test_clamp_pose_short_uses_the_front_spacing() -> None:
+    state = _state(_unit(2, 5, 0, 200), _unit(1, 4, 0, 350))
+    pulled, note = clamp_pose_short(
+        state,
+        2,
+        (0.0, 400.0, 0.0, 90.0),
+        spacing=110.0,
+        current=(0.0, 200.0),
+    )
+    assert pulled[1] == pytest.approx(200.0)
+    assert note == "line stops at z 200: enemy infantry 150 m beyond"
+
+
+def _south_row(*, enemy_z: float, tick: int = 4) -> tuple[BattleState, AbilityBook]:
+    ours = [
+        _unit(2, 3, _share_x(0), 360),
+        _unit(2, 5, _share_x(1), 360),
+        _unit(2, 6, _share_x(2), 360),
+    ]
+    return _state(*ours, _unit(1, 4, 0, enemy_z), tick=tick), _book(3, 5, 6)
+
+
+def test_line_clamps_a_spot_past_the_enemy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    start, book = _south_row(enemy_z=150)
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 100}])
+    sent = decider.decide(start, "ignored")
+    group = _groups(sent.orders)[0]
+    assert group.z == pytest.approx(300.0)
+    notes = _result(tmp_path).get("notes")
+    assert isinstance(notes, list)
+    assert any("line stops at z 300: enemy infantry 150 m beyond" in str(note) for note in notes)
+
+
+def test_line_leaves_a_spot_already_200_m_short(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    start, book = _south_row(enemy_z=50)
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 250}])
+    sent = decider.decide(start, "ignored")
+    group = _groups(sent.orders)[0]
+    assert group.z == pytest.approx(250.0)
+    notes = _result(tmp_path).get("notes") or []
+    assert isinstance(notes, list)
+    assert not any("enemy infantry 150 m beyond" in str(note) for note in notes)
+
+
+def test_line_ignores_an_enemy_behind_the_current_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    start, book = _south_row(enemy_z=50)
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    behind = _state(
+        _unit(2, 3, _share_x(0), 360),
+        _unit(2, 5, _share_x(1), 360),
+        _unit(2, 6, _share_x(2), 360),
+        _unit(1, 4, 0, 50),
+        _unit(1, 7, 0, 400),
+        tick=4,
+    )
+    _drop(tmp_path, 4, [{"action": "line", "z": 250}])
+    sent = decider.decide(behind, "ignored")
+    group = _groups(sent.orders)[0]
+    assert group.z == pytest.approx(250.0)
+
+
+def _form_south(tmp_path: Path, decider: CommanderDecider) -> None:
+    start, _book_unused = _south_row(enemy_z=50)
+    del _book_unused
+    decider.decide(start, "ignored")
+    _drop(tmp_path, start.tick, [{"action": "line", "z": 300}])
+    decider.decide(start, "ignored")
+
+
+def test_line_advance_clamps_a_spot_past_the_enemy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    _start, book = _south_row(enemy_z=50)
+    decider = _decider(tmp_path, book)
+    _form_south(tmp_path, decider)
+    arrived = _state(
+        _unit(2, 3, _share_x(0), 300),
+        _unit(2, 5, _share_x(1), 300),
+        _unit(2, 6, _share_x(2), 300),
+        _unit(1, 4, 0, 140),
+        tick=5,
+    )
+    _drop(tmp_path, 5, [{"action": "line_advance", "distance": 200}])
+    advanced = decider.decide(arrived, "ignored")
+    step = _groups(advanced.orders)[0]
+    assert step.z == pytest.approx(290.0)
+    notes = _result(tmp_path).get("notes")
+    assert isinstance(notes, list)
+    assert any("line stops at z 290: enemy infantry 150 m beyond" in str(note) for note in notes)
+
+
+def test_line_advance_leaves_a_spot_already_200_m_short(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    _start, book = _south_row(enemy_z=50)
+    decider = _decider(tmp_path, book)
+    _form_south(tmp_path, decider)
+    arrived = _state(
+        _unit(2, 3, _share_x(0), 300),
+        _unit(2, 5, _share_x(1), 300),
+        _unit(2, 6, _share_x(2), 300),
+        _unit(1, 4, 0, 50),
+        tick=5,
+    )
+    _drop(tmp_path, 5, [{"action": "line_advance", "distance": 50}])
+    advanced = decider.decide(arrived, "ignored")
+    step = _groups(advanced.orders)[0]
+    assert step.z == pytest.approx(250.0)
+    notes = _result(tmp_path).get("notes") or []
+    assert isinstance(notes, list)
+    assert not any("enemy infantry 150 m beyond" in str(note) for note in notes)
+
+
+def test_line_advance_ignores_an_enemy_behind_the_current_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    _start, book = _south_row(enemy_z=50)
+    decider = _decider(tmp_path, book)
+    _form_south(tmp_path, decider)
+    arrived = _state(
+        _unit(2, 3, _share_x(0), 300),
+        _unit(2, 5, _share_x(1), 300),
+        _unit(2, 6, _share_x(2), 300),
+        _unit(1, 4, 0, 50),
+        _unit(1, 7, 0, 450),
+        tick=5,
+    )
+    _drop(tmp_path, 5, [{"action": "line_advance", "distance": 40}])
+    advanced = decider.decide(arrived, "ignored")
+    step = _groups(advanced.orders)[0]
+    assert step.z == pytest.approx(260.0)
