@@ -291,8 +291,8 @@ def test_commander_situation_uses_the_bridge_time_cap(tmp_path: Path) -> None:
     request = json.loads((commander / "request.json").read_text(encoding="utf-8"))
     report = str(request["report"])
     assert "waiting does not win" in report
-    # tick 1 is 3 s of battle, so a 6-minute cap leaves 5:57.
-    assert "5:57 left" in report
+    # The first request starts the real clock, so a 6-minute cap still shows 6:00.
+    assert "6:00 left" in report
 
 
 def test_test_run_uses_the_battle_file_side(

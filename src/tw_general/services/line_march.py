@@ -4,7 +4,7 @@ from collections.abc import Collection, Sequence
 
 from tw_general.models.battle_state import BattleState, Unit, UnitType
 from tw_general.models.decision import GroupMoveIntent, LineIntent, MoveIntent
-from tw_general.services.line_order import LineFront, line_width
+from tw_general.services.line_order import LineFront, group_slot_at, line_width
 from tw_general.services.report import distance
 
 LINE_MARCH_MARK = "line-march"
@@ -97,17 +97,36 @@ def group_march(
     )
 
 
-def arrived(state: BattleState, our_alliance: int, front: LineFront, units: Sequence[int]) -> bool:
-    """True when every living grouped unit is within 30 m of its slot."""
+def arrived(
+    state: BattleState,
+    our_alliance: int,
+    front: LineFront,
+    units: Sequence[int],
+    *,
+    facing: float | None = None,
+) -> bool:
+    """True when every living grouped unit is within 30 m of its turned slot."""
+    if front.z is None:
+        return False
     present = _our_units(state, our_alliance)
+    ordered = list(units)
+    width = row_march_width(front.spacing, len(ordered))
+    angle = front.angle if facing is None else facing
     living = 0
-    for index in units:
+    for slot_index, index in enumerate(ordered):
         unit = present.get(index)
         if unit is None or not _still_in_the_row(unit):
             continue
-        slot = front.slot_of(index)
-        if slot is None:
+        if index not in front.slots:
             return False
+        slot = group_slot_at(
+            front.x_center,
+            front.z,
+            angle,
+            width,
+            len(ordered),
+            slot_index,
+        )
         living += 1
         if distance(unit.x, unit.z, slot[0], slot[1]) > MARCH_ARRIVE_M:
             return False

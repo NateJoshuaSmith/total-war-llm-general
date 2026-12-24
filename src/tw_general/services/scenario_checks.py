@@ -15,6 +15,7 @@ from tw_general.models.scenario import (
     ReflexCheck,
     parse_unit_id,
 )
+from tw_general.services.line_order import group_slot_at
 
 
 def find_unit(state: BattleState, unit_id: str) -> Unit | None:
@@ -96,12 +97,10 @@ def expected_slots(
 ) -> list[tuple[str, float, float]]:
     """Slots along the line. Slot i sits at the centre of its share of the width."""
     count = len(ordered_ids)
-    share = 0.0 if count == 0 else width / count
-    right_x, right_z = line_right(angle)
     slots: list[tuple[str, float, float]] = []
     for index, unit_id in enumerate(ordered_ids):
-        offset = (index - (count - 1) / 2) * share
-        slots.append((unit_id, x + offset * right_x, z + offset * right_z))
+        slot_x, slot_z = group_slot_at(x, z, angle, width, count, index)
+        slots.append((unit_id, slot_x, slot_z))
     return slots
 
 

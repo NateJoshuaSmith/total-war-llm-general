@@ -5,7 +5,6 @@ from tw_general.services.line_advance import enemy_wins_on_time
 
 # Full battles stop after this many seconds unless test_run is given another cap.
 DEFAULT_TIME_CAP_S = 25 * 60.0
-SCRIPT_TICK_S = 3.0
 WIN_RATIO = 2.0
 
 
@@ -16,6 +15,7 @@ def situation_line(
     timeout_winner: int | None = None,
     our_side: int | None = None,
     time_cap_s: float = DEFAULT_TIME_CAP_S,
+    elapsed_s: float = 0.0,
 ) -> str:
     """One line: who the clock favours, men, the 2x rule, and time left."""
     ours, theirs = _living_men(state, our_alliance)
@@ -25,7 +25,7 @@ def situation_line(
     men = f"men {ours} v {theirs} ({ratio}x)"
     if has_2x:
         men = f"men {ours} v {theirs} ({ratio}x, have 2x)"
-    left = _time_left(state.tick, time_cap_s)
+    left = _time_left(elapsed_s, time_cap_s)
     return f"situation: {clock}; {men}; {left}"
 
 
@@ -71,9 +71,8 @@ def _has_2x(ours: int, theirs: int) -> bool:
     return ours > WIN_RATIO * theirs
 
 
-def _time_left(tick: int, time_cap_s: float) -> str:
-    elapsed = max(tick, 0) * SCRIPT_TICK_S
-    left = max(time_cap_s - elapsed, 0.0)
+def _time_left(elapsed_s: float, time_cap_s: float) -> str:
+    left = max(time_cap_s - max(elapsed_s, 0.0), 0.0)
     minutes = int(left // 60)
     seconds = int(left % 60)
     return f"{minutes}:{seconds:02d} left"
