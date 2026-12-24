@@ -52,15 +52,19 @@ from tw_general.services.contact import (
     LINE_FIGHTING,
     LINE_HALT_MARK,
     ContactTrack,
+    clamp_first_line_ahead,
     clamp_line_short,
     clamp_pose_short,
     fighting_reason,
+    free_reform_orders,
     line_in_contact,
     line_row_units,
     our_front_point,
     row_centre,
+    split_line_contact,
     threat_foes,
     unit_in_combat,
+    units_phrase,
 )
 from tw_general.services.gun_assault import (
     GUN_ASSAULT_MARK,
@@ -915,6 +919,46 @@ class CommanderDecider:
         grouped = self._line_march.active() or bool(self._line_march.left)
         if grouped:
             ordered -= set(self._line_march.units)
+        fighting, free = split_line_contact(
+            state,
+            self._our_alliance,
+            self._line_front,
+            abilities=self._abilities,
+            squared=self._squared,
+        )
+        if fighting:
+            if not free:
+                return [], []
+            if any(isinstance(order, GroupMoveIntent) for order in accepted):
+                return [], []
+            proposed = free_reform_orders(
+                state,
+                self._our_alliance,
+                self._line_front,
+                abilities=self._abilities,
+                squared=self._squared,
+                skip=ordered,
+            )
+            if not proposed:
+                return [], []
+            extra = self._validator.validate(
+                state,
+                self._our_alliance,
+                [*accepted, *proposed],
+                owner=self._wing,
+                owners=owners,
+                squared=self._squared,
+            )
+            kept = [order for order in extra.accepted if order in proposed]
+            refused = [
+                {
+                    "order": _order_json(item.intent, mark=REGROUP_MARK),
+                    "reason": f"{REGROUP_MARK}: {item.reason}",
+                }
+                for item in extra.rejected
+                if item.intent in proposed
+            ]
+            return kept, refused
         if grouped and self._contact.reform_blocked(self._clock()):
             return [], []
         proposed_moves = regroup_orders(
@@ -1072,11 +1116,21 @@ class CommanderDecider:
         if problem is not None:
             rejected.append({"order": _order_json(line), "reason": problem})
             return [], rejected
+        current = our_front_point(state, self._our_alliance, self._line_front)
+        if not self._line_front.has_template():
+            line, ahead_note = clamp_first_line_ahead(
+                state,
+                self._our_alliance,
+                line,
+                current=current,
+            )
+            if ahead_note is not None:
+                self._repeat_notes.append(ahead_note)
         line, stop_note = clamp_line_short(
             state,
             self._our_alliance,
             line,
-            current=our_front_point(state, self._our_alliance, self._line_front),
+            current=current,
         )
         if stop_note is not None:
             self._repeat_notes.append(stop_note)
@@ -1179,17 +1233,27 @@ class CommanderDecider:
                 for command in movers[1:]
             )
             movers = movers[:1]
-        if movers and line_in_contact(
+        fighting, free = split_line_contact(
             state,
             self._our_alliance,
             self._line_front,
             abilities=self._abilities,
             squared=self._squared,
-        ):
+        )
+        partial = bool(fighting) and bool(free)
+        if movers and fighting and not free:
             rejected.extend(
                 {"order": _order_json(command), "reason": LINE_FIGHTING} for command in movers
             )
             movers = []
+        elif movers and fighting:
+            kept_movers: list[OrderIntent] = []
+            for command in movers:
+                if isinstance(command, (LineAdvanceIntent, LineAttackIntent)):
+                    kept_movers.append(command)
+                else:
+                    rejected.append({"order": _order_json(command), "reason": LINE_FIGHTING})
+            movers = kept_movers
         foes = threat_foes(state, self._our_alliance)
         ours = {
             unit.index: unit
@@ -1247,6 +1311,9 @@ class CommanderDecider:
             self._line_front,
             squared=self._squared,
         )
+        if partial and movers:
+            free_ids = {unit.index for unit in free}
+            units = [unit for unit in units if unit in free_ids]
         run = bool(movers and getattr(movers[0], "run", False))
         order = group_for_pose(units, self._line_front, pose, run=run)
         if order is None:
@@ -1272,6 +1339,11 @@ class CommanderDecider:
         for item in kept:
             logged = {"mark": mark, **extra_log}
             self._line_log[id(item)] = logged
+        if kept and partial and movers:
+            action = movers[0].action
+            moved = units_phrase([unit.index for unit in free])
+            held = units_phrase([unit.index for unit in fighting])
+            self._repeat_notes.append(f"{action}: units {moved} move up; {held} are fighting")
         rejected.extend(
             {
                 "order": _order_json(item.intent, mark=mark),
@@ -1766,6 +1838,14 @@ class CommanderDecider:
     ) -> tuple[list[OrderIntent], list[dict[str, object]]]:
         """Drop leavers and keep the rest of the row in one group."""
         if self._wing is not None or not already_marching or not self._line_march.active():
+            return [], []
+        if line_in_contact(
+            state,
+            self._our_alliance,
+            self._line_front,
+            abilities=self._abilities,
+            squared=self._squared,
+        ):
             return [], []
         if self._contact.reform_blocked(self._clock()):
             return [], []

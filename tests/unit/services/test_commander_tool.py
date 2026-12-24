@@ -359,8 +359,10 @@ def test_playbook_is_one_page_of_tactics() -> None:
         "Openings are hints",
         "past enemy infantry",
         "within about 150 m of the units you move, run",
+        "160 m ahead of where we deployed",
     ):
         assert phrase in text
+    assert "Pick Z from the enemy front" not in text
     assert "camera is for tests only" in text
     assert "clock is against you" in text
 

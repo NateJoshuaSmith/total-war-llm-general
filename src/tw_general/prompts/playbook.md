@@ -16,7 +16,7 @@ Fight enemy infantry in front first. Never march past enemy infantry. Openings a
 
 In contact, stand and fight. Never wait for the line to form while fighting. You can only move units that are not fighting (no enemy within 120 m). A fighting unit stays and fires.
 
-1. First decision only: send `line` once, `{"action":"line","z":Z}`. Pick Z from the enemy front in the report, not from where we deployed. Stay 150 m short of that front. If the enemy is closing, form where you are and let them come into your fire. The bridge fills the row. Never send `line` again unless step 4 or 6 says so.
+1. First decision only: send `line` once, `{"action":"line","z":Z}`, Z about 160 m ahead of where we deployed. The bridge fills the row. Never send `line` again unless step 4 or 6 says so.
 2. `cav300` lists enemy cavalry: do nothing new. The game squares units itself. Do not advance.
 3. Every unit that is not `art` and not the general: `fire_at_will` on, once. Never `attack` enemy infantry with infantry.
 4. When no infantry unit of ours has an enemy in `within150`, do not move single units. When `situation` says waiting does not win, or the enemy holds still, `line_advance` or `line_attack` the infantry in front. Don't just hold. Wait only with a named trigger. The bridge moves the guns up behind the row.

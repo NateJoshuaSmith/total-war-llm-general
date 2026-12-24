@@ -6,15 +6,26 @@ import math
 from collections.abc import Collection, Sequence
 
 from tw_general.models.battle_state import BattleState, Unit, UnitType
-from tw_general.models.decision import LineIntent
-from tw_general.services.line_order import LineFront, enemy_centroid, is_light_infantry, line_facing
+from tw_general.models.decision import LineIntent, MoveIntent, OrderIntent
+from tw_general.services.line_march import group_march, row_march_width
+from tw_general.services.line_order import (
+    LineFront,
+    enemy_centroid,
+    group_slot_at,
+    is_light_infantry,
+    line_facing,
+    line_width,
+)
+from tw_general.services.line_orders import line_row_facing
 from tw_general.services.report import distance
 from tw_general.services.unit_abilities import AbilityBook
 
 CONTACT_M = 120.0
 REFORM_CLEAR_M = 150.0
 REFORM_WAIT_S = 20.0
+REFORM_SLOT_M = 30.0
 STOP_SHORT_M = 150.0
+FIRST_LINE_MAX_M = 250.0
 FRONT_CLOSE_M = 20.0
 FRONT_WINDOW_S = 30.0
 LINE_HALT_MARK = "line-halt"
@@ -95,6 +106,89 @@ def line_in_contact(
     )
 
 
+def split_line_contact(
+    state: BattleState,
+    our_alliance: int,
+    front: LineFront,
+    *,
+    abilities: AbilityBook | None = None,
+    squared: Collection[int] = (),
+) -> tuple[list[Unit], list[Unit]]:
+    """Fighting line units, then the line units that are free to move."""
+    foes = threat_foes(state, our_alliance)
+    fighting: list[Unit] = []
+    free: list[Unit] = []
+    for unit in line_row_units(state, our_alliance, front, abilities=abilities, squared=squared):
+        if unit_in_combat(unit, foes):
+            fighting.append(unit)
+        else:
+            free.append(unit)
+    return fighting, free
+
+
+def units_phrase(ids: Sequence[int]) -> str:
+    """``2, 3, 4`` or ``5 to 9`` for a last-result note."""
+    ordered = list(ids)
+    if not ordered:
+        return ""
+    if len(ordered) >= 3 and ordered == list(range(ordered[0], ordered[-1] + 1)):
+        return f"{ordered[0]} to {ordered[-1]}"
+    return ", ".join(str(unit) for unit in ordered)
+
+
+def free_reform_orders(
+    state: BattleState,
+    our_alliance: int,
+    front: LineFront,
+    *,
+    abilities: AbilityBook | None = None,
+    squared: Collection[int] = (),
+    skip: Collection[int] = (),
+) -> list[OrderIntent]:
+    """Walk free line units onto a row anchored on the fighting units."""
+    fighting, free = split_line_contact(
+        state, our_alliance, front, abilities=abilities, squared=squared
+    )
+    held = set(skip)
+    free = [unit for unit in free if unit.index not in held]
+    if not fighting or not free:
+        return []
+    centre = row_centre(fighting)
+    if centre is None:
+        return []
+    row = line_row_units(state, our_alliance, front, abilities=abilities, squared=squared)
+    facing = line_row_facing(state, our_alliance, front)
+    width = row_march_width(front.spacing, len(row))
+    slots = {
+        unit.index: group_slot_at(centre[0], centre[1], facing, width, len(row), index)
+        for index, unit in enumerate(row)
+    }
+    movers = [unit for unit in free if distance(unit.x, unit.z, *slots[unit.index]) > REFORM_SLOT_M]
+    if not movers:
+        return []
+    ids = [unit.index for unit in row if unit.index in {item.index for item in movers}]
+    if len(ids) == 1:
+        slot = slots[ids[0]]
+        return [
+            MoveIntent(
+                unit=ids[0],
+                x=slot[0],
+                z=slot[1],
+                run=False,
+                angle=facing,
+                width=line_width(front.spacing),
+            )
+        ]
+    dests = [slots[index] for index in ids]
+    line = LineIntent(
+        z=sum(spot[1] for spot in dests) / len(dests),
+        x_center=sum(spot[0] for spot in dests) / len(dests),
+        spacing=front.spacing,
+    )
+    group = group_march(ids, line, facing)
+    return [] if group is None else [group]
+
+
 def along_facing(from_x: float, from_z: float, to_x: float, to_z: float, angle: float) -> float:
     """Metres from ``from`` to ``to`` along ``angle`` (0 = +z, clockwise)."""
     radians = math.radians(angle)
@@ -144,6 +238,37 @@ def clamp_line_short(
         spacing=line.spacing,
     )
     note = f"line stops at z {_num(pulled.z)}: enemy infantry 150 m beyond"
+    return pulled, note
+
+
+def clamp_first_line_ahead(
+    state: BattleState,
+    our_alliance: int,
+    line: LineIntent,
+    *,
+    angle: float | None = None,
+    current: tuple[float, float] | None = None,
+) -> tuple[LineIntent, str | None]:
+    """Keep the first line at most 250 m ahead of our current infantry centre."""
+    here = current if current is not None else _infantry_centre(state, our_alliance)
+    if here is None:
+        here = (line.x_center, line.z)
+    facing = (
+        line_facing(here[0], here[1], enemy_centroid(state, our_alliance))
+        if angle is None
+        else angle
+    )
+    ahead = along_facing(here[0], here[1], line.x_center, line.z, facing)
+    if ahead <= FIRST_LINE_MAX_M:
+        return line, None
+    back = ahead - FIRST_LINE_MAX_M
+    radians = math.radians(facing)
+    pulled = LineIntent(
+        z=line.z - back * math.cos(radians),
+        x_center=line.x_center - back * math.sin(radians),
+        spacing=line.spacing,
+    )
+    note = f"line stops at z {_num(pulled.z)}: at most 250 m ahead"
     return pulled, note
 
 
