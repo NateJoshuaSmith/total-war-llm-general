@@ -4,6 +4,7 @@ from collections.abc import Collection, Mapping
 
 from tw_general.models.battle_state import BattleState, Unit, UnitType
 from tw_general.models.decision import MoveIntent
+from tw_general.services.contact import CONTACT_M, threat_foes, unit_in_combat
 from tw_general.services.line_order import (
     LineFront,
     enemy_centroid,
@@ -17,7 +18,7 @@ from tw_general.services.unit_abilities import AbilityBook
 REGROUP_MARK = "regroup"
 REGROUP_FACE_DEG = 40.0
 REGROUP_SLOT_M = 30.0
-REGROUP_ENGAGE_M = 120.0
+REGROUP_ENGAGE_M = CONTACT_M
 REGROUP_COOLDOWN_S = 60.0
 REGROUP_BACK_M = 15.0
 REGROUP_ENEMY_INF_M = 85.0
@@ -61,7 +62,7 @@ def regroup_orders(
     cooling = {} if cooldown_until is None else cooldown_until
     hurt = set(lost_men)
     enemy = enemy_centroid(state, our_alliance)
-    foes = _living_enemies(state, our_alliance)
+    foes = threat_foes(state, our_alliance)
     enemy_inf = [unit for unit in foes if unit.type is UnitType.inf]
     width = line_width(front.spacing)
     if front.z is None:
@@ -97,7 +98,7 @@ def _eligible(
     until = cooling.get(unit.index)
     if until is not None and now_s < until:
         return False
-    return not _engaged(unit, foes)
+    return not unit_in_combat(unit, foes, metres=REGROUP_ENGAGE_M)
 
 
 def _fix(
@@ -151,18 +152,6 @@ def _line_unit(unit: Unit, abilities: AbilityBook | None) -> bool:
     if _is_general(unit) or is_light_infantry(unit, abilities):
         return False
     return True
-
-
-def _living_enemies(state: BattleState, our_alliance: int) -> list[Unit]:
-    return [
-        unit
-        for unit in state.units
-        if unit.alliance != our_alliance and unit.army == 1 and unit.men > 0 and not unit.gone
-    ]
-
-
-def _engaged(unit: Unit, foes: list[Unit]) -> bool:
-    return any(distance(unit.x, unit.z, foe.x, foe.z) <= REGROUP_ENGAGE_M for foe in foes)
 
 
 def _too_close(x: float, z: float, enemy_inf: list[Unit]) -> bool:

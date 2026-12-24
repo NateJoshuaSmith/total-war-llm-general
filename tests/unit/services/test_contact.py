@@ -1,0 +1,456 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from tw_general.models.battle_state import BattleState, Unit, UnitType
+from tw_general.models.decision import (
+    GroupMoveIntent,
+    HaltIntent,
+    LineIntent,
+    MoveIntent,
+    ToggleIntent,
+)
+from tw_general.services.commander_decider import CommanderDecider
+from tw_general.services.contact import (
+    CONTACT_M,
+    clamp_line_short,
+    line_in_contact,
+    threat_foes,
+    unit_in_combat,
+)
+from tw_general.services.line_order import LineFront, line_width
+from tw_general.services.order_validator import OrderValidator
+from tw_general.services.overlay_display import describe_staff
+from tw_general.services.unit_abilities import AbilityBook
+
+_LINE = "Inf_Line_Austrian_German_Fusiliers"
+_TABLE = {_LINE: ["square_formation"]}
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _unit(
+    alliance: int,
+    index: int,
+    x: float,
+    z: float,
+    *,
+    kind: UnitType = UnitType.inf,
+    men: int = 100,
+    routing: bool = False,
+) -> Unit:
+    return Unit(
+        alliance=alliance,
+        army=1,
+        index=index,
+        x=x,
+        z=z,
+        men=men,
+        initial_men=100,
+        type=kind,
+        routing=routing,
+        shattered=False,
+        gone=False,
+        ammo=10,
+        bearing=0.0,
+    )
+
+
+def _state(*units: Unit, tick: int = 4) -> BattleState:
+    return BattleState(tick=tick, units=list(units), reflexes=[])
+
+
+def _book(*indexes: int) -> AbilityBook:
+    return AbilityBook(_TABLE, {index: _LINE for index in indexes})
+
+
+def _share_x(index: int, count: int = 3, spacing: float = 82.0) -> float:
+    front = line_width(spacing)
+    return (index - (count - 1) / 2) * front
+
+
+def _formed_row(*, enemy_z: float, tick: int = 4) -> tuple[BattleState, AbilityBook]:
+    ours = [
+        _unit(2, 3, _share_x(0), 200),
+        _unit(2, 5, _share_x(1), 200),
+        _unit(2, 6, _share_x(2), 200),
+    ]
+    return _state(*ours, _unit(1, 4, 0, enemy_z), tick=tick), _book(3, 5, 6)
+
+
+def _behind_row(*, enemy_z: float, tick: int = 4) -> tuple[BattleState, AbilityBook]:
+    ours = [
+        _unit(2, 3, _share_x(0), 0),
+        _unit(2, 5, _share_x(1), 0),
+        _unit(2, 6, _share_x(2), 0),
+    ]
+    return _state(*ours, _unit(1, 4, 0, enemy_z), tick=tick), _book(3, 5, 6)
+
+
+def _drop(tmp_path: Path, request_id: int, orders: list[dict[str, object]]) -> None:
+    folder = tmp_path / "commander"
+    folder.mkdir(parents=True, exist_ok=True)
+    payload = {"request_id": request_id, "plan": "Hold", "orders": orders}
+    (folder / "decision.json").write_text(json.dumps(payload), encoding="utf-8")
+
+
+def _result(tmp_path: Path) -> dict[str, object]:
+    return json.loads((tmp_path / "commander" / "result.json").read_text(encoding="utf-8"))
+
+
+def _report(tmp_path: Path) -> str:
+    payload = json.loads((tmp_path / "commander" / "request.json").read_text(encoding="utf-8"))
+    return str(payload["report"])
+
+
+def _decider(tmp_path: Path, book: AbilityBook, clock: _Clock | None = None) -> CommanderDecider:
+    kwargs: dict[str, object] = {"abilities": book}
+    if clock is not None:
+        kwargs["clock"] = clock
+    decider = CommanderDecider(tmp_path / "commander", tmp_path / "run", **kwargs)
+    decider.prepare()
+    return decider
+
+
+def _groups(orders: list[object]) -> list[GroupMoveIntent]:
+    return [order for order in orders if isinstance(order, GroupMoveIntent)]
+
+
+def _form_far(tmp_path: Path, decider: CommanderDecider, book: AbilityBook) -> BattleState:
+    start, _unused = _behind_row(enemy_z=500)
+    del book
+    decider.decide(start, "ignored")
+    _drop(tmp_path, start.tick, [{"action": "line", "z": 200}])
+    decider.decide(start, "ignored")
+    return start
+
+
+def test_contact_at_119_m_freezes_the_group_resend_and_121_m_does_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    _start, book = _formed_row(enemy_z=500)
+    decider = _decider(tmp_path, book)
+    _form_far(tmp_path, decider, book)
+    close = _state(
+        _unit(2, 3, _share_x(0) - 40, 200),
+        _unit(2, 5, _share_x(1), 200),
+        _unit(2, 6, _share_x(2), 200),
+        _unit(1, 4, 0, 200 + 119),
+        tick=5,
+    )
+    _drop(tmp_path, 5, [])
+    frozen = decider.decide(close, "ignored")
+    accepted = _result(tmp_path)["accepted"]
+    assert isinstance(accepted, list)
+    assert not any(isinstance(item, dict) and item.get("mark") == "line-march" for item in accepted)
+    del frozen
+    assert "line: in contact" in _report(tmp_path)
+
+    other = tmp_path / "open"
+    other.mkdir()
+    decider = _decider(other, book)
+    _form_far(other, decider, book)
+    apart = _state(
+        _unit(2, 3, _share_x(0) - 40, 200),
+        _unit(2, 5, _share_x(1), 200),
+        _unit(2, 6, _share_x(2), 200),
+        _unit(1, 4, _share_x(0) - 40, 200 + 121),
+        tick=5,
+    )
+    _drop(other, 5, [])
+    opened = decider.decide(apart, "ignored")
+    assert "line: in contact" not in _report(other)
+    assert len(_groups(opened.orders)) == 1
+
+
+def test_a_routing_enemy_does_not_count_as_contact() -> None:
+    ours = _unit(2, 5, 0, 200)
+    foe = _unit(1, 4, 0, 200 + 119, routing=True)
+    state = _state(ours, foe)
+    front = LineFront()
+    front.form(200, 0, 82, [5])
+    assert threat_foes(state, 2) == []
+    assert not unit_in_combat(ours, threat_foes(state, 2))
+    assert not line_in_contact(state, 2, front)
+
+
+def test_a_move_or_detach_is_refused_at_119_m_and_accepted_at_121_m(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    _close, book = _formed_row(enemy_z=500)
+    decider = _decider(tmp_path, book)
+    _form_far(tmp_path, decider, book)
+    close = _state(
+        _unit(2, 3, _share_x(0), 200),
+        _unit(2, 5, _share_x(1), 200),
+        _unit(2, 6, _share_x(2), 200),
+        _unit(1, 4, _share_x(2), 200 + 119),
+        tick=5,
+    )
+    _drop(
+        tmp_path,
+        5,
+        [
+            {"action": "detach", "unit": 6},
+            {"action": "move", "unit": 6, "x": 80, "z": 180, "run": False},
+        ],
+    )
+    refused = decider.decide(close, "ignored")
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    assert "unit 6 is fighting: it stays where it is" in reasons
+    assert not any(isinstance(order, MoveIntent) and order.unit == 6 for order in refused.orders)
+
+    open_state = _state(
+        _unit(2, 3, _share_x(0), 200),
+        _unit(2, 5, _share_x(1), 200),
+        _unit(2, 6, _share_x(2), 200),
+        _unit(1, 4, _share_x(2), 200 + 121),
+        tick=5,
+    )
+    other = tmp_path / "open-detach"
+    other.mkdir()
+    decider = _decider(other, book)
+    _form_far(other, decider, book)
+    _drop(other, 5, [{"action": "detach", "unit": 6}])
+    freed = decider.decide(open_state, "ignored")
+    reasons = [item["reason"] for item in _result(other)["rejected"]]  # type: ignore[index]
+    assert "unit 6 is fighting: it stays where it is" not in reasons
+    del freed
+
+
+def test_validator_holds_a_fighting_move_and_allows_fire_at_will() -> None:
+    ours = _unit(2, 5, 0, 0)
+    foe = _unit(1, 4, 0, 119)
+    state = _state(ours, foe)
+    move = MoveIntent(unit=5, x=10, z=0, run=False)
+    halt = HaltIntent(unit=5)
+    fire = ToggleIntent(unit=5, action="fire_at_will", on=True)
+    checked = OrderValidator().validate(state, 2, [move, halt, fire], hold_fighting=True)
+    assert fire in checked.accepted
+    assert [item.reason for item in checked.rejected] == [
+        "unit 5 is fighting: it stays where it is",
+        "unit 5 is fighting: it stays where it is",
+    ]
+    far = _state(ours, _unit(1, 4, 0, 121))
+    allowed = OrderValidator().validate(far, 2, [move], hold_fighting=True)
+    assert allowed.accepted == (move,)
+
+
+def test_line_attack_is_refused_while_the_line_is_in_contact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    _far, book = _formed_row(enemy_z=500)
+    decider = _decider(tmp_path, book)
+    _form_far(tmp_path, decider, book)
+    state = _formed_row(enemy_z=200 + 119, tick=5)[0]
+    _drop(tmp_path, 5, [{"action": "line_attack", "target": 4}])
+    sent = decider.decide(state, "ignored")
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    assert "the line is fighting: it stands where it is" in reasons
+    assert _groups(sent.orders) == []
+
+
+def test_reform_returns_only_after_20_s_with_no_enemy_within_150_m(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    clock = _Clock()
+    _start, book = _formed_row(enemy_z=500)
+    decider = _decider(tmp_path, book, clock)
+    _form_far(tmp_path, decider, book)
+    clock.now = 10.0
+    engaged = _state(
+        _unit(2, 3, _share_x(0) - 40, 200),
+        _unit(2, 5, _share_x(1), 200),
+        _unit(2, 6, _share_x(2), 200),
+        _unit(1, 4, 0, 200 + 119),
+        tick=5,
+    )
+    _drop(tmp_path, 5, [])
+    decider.decide(engaged, "ignored")
+    assert "line: in contact" in _report(tmp_path)
+    clock.now = 20.0
+    clear = _state(
+        _unit(2, 3, _share_x(0) - 40, 200),
+        _unit(2, 5, _share_x(1), 200),
+        _unit(2, 6, _share_x(2), 200),
+        _unit(1, 4, 0, 200 + 160),
+        tick=6,
+    )
+    _drop(tmp_path, 6, [])
+    waiting = decider.decide(clear, "ignored")
+    assert _groups(waiting.orders) == []
+    assert "line: re-forming" in _report(tmp_path)
+    clock.now = 29.0
+    _drop(tmp_path, 7, [])
+    still = decider.decide(_state(*clear.units, tick=7), "ignored")
+    assert _groups(still.orders) == []
+    clock.now = 31.0
+    _drop(tmp_path, 8, [])
+    reformed = decider.decide(_state(*clear.units, tick=8), "ignored")
+    assert len(_groups(reformed.orders)) == 1
+
+
+def test_line_and_line_advance_clamp_short_and_line_attack_does_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    start = _state(
+        _unit(2, 3, _share_x(0), 0),
+        _unit(2, 5, _share_x(1), 0),
+        _unit(2, 6, _share_x(2), 0),
+        _unit(1, 4, 0, 300),
+    )
+    book = _book(3, 5, 6)
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    sent = decider.decide(start, "ignored")
+    group = _groups(sent.orders)[0]
+    assert group.z == pytest.approx(150.0)
+    notes = _result(tmp_path).get("notes")
+    assert isinstance(notes, list)
+    assert any("line stops at z 150: enemy infantry 150 m beyond" in str(note) for note in notes)
+
+    arrived = _state(
+        _unit(2, 3, _share_x(0), 150),
+        _unit(2, 5, _share_x(1), 150),
+        _unit(2, 6, _share_x(2), 150),
+        _unit(1, 4, 0, 400),
+        tick=5,
+    )
+    _drop(tmp_path, 5, [{"action": "line_advance", "distance": 200}])
+    advanced = decider.decide(arrived, "ignored")
+    step = _groups(advanced.orders)[0]
+    assert step.z == pytest.approx(250.0)
+    notes = _result(tmp_path).get("notes")
+    assert isinstance(notes, list)
+    assert any("enemy infantry 150 m beyond" in str(note) for note in notes)
+
+    attack_state = _state(
+        _unit(2, 3, _share_x(0), 200),
+        _unit(2, 5, _share_x(1), 200),
+        _unit(2, 6, _share_x(2), 200),
+        _unit(1, 4, 0, 500),
+        tick=6,
+    )
+    other = tmp_path / "attack"
+    other.mkdir()
+    decider = _decider(other, book)
+    formed = _state(
+        _unit(2, 3, _share_x(0), 200),
+        _unit(2, 5, _share_x(1), 200),
+        _unit(2, 6, _share_x(2), 200),
+        _unit(1, 4, 0, 500),
+    )
+    _form_far(other, decider, book)
+    _drop(other, 5, [{"action": "line_attack", "target": 4}])
+    attacked = decider.decide(_state(*formed.units, tick=5), "ignored")
+    charge = _groups(attacked.orders)[0]
+    assert charge.z == pytest.approx(415.0)
+    del attack_state
+
+
+def test_the_march_halts_once_with_mark_line_halt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    start = _state(
+        _unit(2, 3, _share_x(0), 0),
+        _unit(2, 5, _share_x(1), 0),
+        _unit(2, 6, _share_x(2), 0),
+        _unit(1, 4, 0, 500),
+    )
+    book = _book(3, 5, 6)
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(start, "ignored")
+    closing = _state(
+        _unit(2, 3, _share_x(0), 80),
+        _unit(2, 5, _share_x(1), 80),
+        _unit(2, 6, _share_x(2), 80),
+        _unit(1, 4, 0, 80 + 119),
+        tick=5,
+    )
+    _drop(tmp_path, 5, [])
+    halted = decider.decide(closing, "ignored")
+    groups = _groups(halted.orders)
+    assert len(groups) == 1
+    assert groups[0].z == pytest.approx(80.0)
+    accepted = _result(tmp_path)["accepted"]
+    assert isinstance(accepted, list)
+    assert any(isinstance(item, dict) and item.get("mark") == "line-halt" for item in accepted)
+    _drop(tmp_path, 6, [])
+    again = decider.decide(_state(*closing.units, tick=6), "ignored")
+    accepted = _result(tmp_path)["accepted"]
+    assert isinstance(accepted, list)
+    assert not any(isinstance(item, dict) and item.get("mark") == "line-halt" for item in accepted)
+    assert _groups(again.orders) == []
+    assert describe_staff({"action": "group_move", "units": [3, 5, 6], "mark": "line-halt"}) == (
+        "The line halts and fights"
+    )
+
+
+def test_enemy_front_text_closing_and_holding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    clock = _Clock()
+    start, book = _formed_row(enemy_z=440)
+    decider = _decider(tmp_path, book, clock)
+    decider.decide(start, "ignored")
+    assert "enemy front: z 440, 240 m ahead, holding" in _report(tmp_path)
+    clock.now = 30.0
+    closer = _formed_row(enemy_z=410, tick=5)[0]
+    decider.decide(closer, "ignored")
+    assert "enemy front: z 410, 210 m ahead, closing" in _report(tmp_path)
+    clock.now = 60.0
+    held = _formed_row(enemy_z=400, tick=6)[0]
+    decider.decide(held, "ignored")
+    assert "enemy front: z 400, 200 m ahead, holding" in _report(tmp_path)
+
+
+def test_an_engaged_line_sends_no_line_march(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    _start, book = _formed_row(enemy_z=500)
+    decider = _decider(tmp_path, book)
+    _form_far(tmp_path, decider, book)
+    engaged = _state(
+        _unit(2, 3, _share_x(0) - 50, 200),
+        _unit(2, 5, _share_x(1) + 40, 210),
+        _unit(2, 6, _share_x(2), 190),
+        _unit(1, 4, 0, 250),
+        tick=5,
+    )
+    _drop(tmp_path, 5, [])
+    sent = decider.decide(engaged, "ignored")
+    accepted = _result(tmp_path)["accepted"]
+    assert isinstance(accepted, list)
+    assert not any(isinstance(item, dict) and item.get("mark") == "line-march" for item in accepted)
+    halt = [item for item in accepted if isinstance(item, dict) and item.get("mark") == "line-halt"]
+    groups = _groups(sent.orders)
+    assert groups == [] or (len(groups) == 1 and len(halt) == 1)
+
+
+def test_clamp_line_short_pulls_the_centre_back() -> None:
+    state = _state(_unit(2, 5, 0, 0), _unit(1, 4, 0, 300))
+    pulled, note = clamp_line_short(state, 2, LineIntent(z=200, x_center=0, spacing=82))
+    assert pulled.z == pytest.approx(150.0)
+    assert note == "line stops at z 150: enemy infantry 150 m beyond"
+    kept, none = clamp_line_short(state, 2, LineIntent(z=100, x_center=0, spacing=82))
+    assert kept.z == 100
+    assert none is None
+    assert CONTACT_M == 120.0

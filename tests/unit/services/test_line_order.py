@@ -867,10 +867,12 @@ def test_a_model_move_skips_withdraw(tmp_path: Path, monkeypatch: pytest.MonkeyP
     )
     _drop(tmp_path, [{"action": "move", "unit": 4, "x": 10, "z": 20, "run": False}])
     sent = decider.decide(threatened, "ignored")
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    assert "unit 4 is fighting: it stays where it is" in reasons
     moved = [order for order in sent.orders if isinstance(order, MoveIntent) and order.unit == 4]
     assert len(moved) == 1
-    assert moved[0].x == 10
-    assert moved[0].z == 20
+    assert moved[0].x == 0.0
+    assert moved[0].z == 185.0
     accepted = _result(tmp_path)["accepted"]
     assert isinstance(accepted, list)
-    assert all(not (isinstance(item, dict) and item.get("mark") == "withdraw") for item in accepted)
+    assert any(isinstance(item, dict) and item.get("mark") == "withdraw" for item in accepted)

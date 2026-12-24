@@ -1,0 +1,337 @@
+"""Stand and fight: contact, combat, stop-short, and the enemy front."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Collection, Sequence
+
+from tw_general.models.battle_state import BattleState, Unit, UnitType
+from tw_general.models.decision import LineIntent
+from tw_general.services.line_order import LineFront, enemy_centroid, is_light_infantry, line_facing
+from tw_general.services.report import distance
+from tw_general.services.unit_abilities import AbilityBook
+
+CONTACT_M = 120.0
+REFORM_CLEAR_M = 150.0
+REFORM_WAIT_S = 20.0
+STOP_SHORT_M = 150.0
+FRONT_CLOSE_M = 20.0
+FRONT_WINDOW_S = 30.0
+LINE_HALT_MARK = "line-halt"
+LINE_FIGHTING = "the line is fighting: it stands where it is"
+
+
+def fighting_reason(unit: int) -> str:
+    return f"unit {unit} is fighting: it stays where it is"
+
+
+def threat_foes(state: BattleState, our_alliance: int) -> list[Unit]:
+    """Living, non-routing enemy infantry and cavalry."""
+    found: list[Unit] = []
+    seen: set[tuple[int, int]] = set()
+    for unit in state.units:
+        if unit.alliance == our_alliance or unit.army != 1:
+            continue
+        key = (unit.alliance, unit.index)
+        if key in seen or not _living(unit) or unit.routing is True:
+            continue
+        if unit.type not in (UnitType.inf, UnitType.cav):
+            continue
+        seen.add(key)
+        found.append(unit)
+    return found
+
+
+def unit_in_combat(
+    unit: Unit,
+    foes: Sequence[Unit],
+    *,
+    metres: float = CONTACT_M,
+) -> bool:
+    """True when a living threat is within ``metres`` of this unit."""
+    if not _living(unit):
+        return False
+    return any(distance(unit.x, unit.z, foe.x, foe.z) <= metres for foe in foes)
+
+
+def line_row_units(
+    state: BattleState,
+    our_alliance: int,
+    front: LineFront,
+    *,
+    abilities: AbilityBook | None = None,
+    squared: Collection[int] = (),
+) -> list[Unit]:
+    """Living line units that are not in square and not detached."""
+    if not front.has_template():
+        return []
+    square = set(squared)
+    held = set(front.detached)
+    present = _our_units(state, our_alliance)
+    found: list[Unit] = []
+    for index in front.slots:
+        if index in square or index in held:
+            continue
+        unit = present.get(index)
+        if unit is None or not _line_body(unit, abilities):
+            continue
+        found.append(unit)
+    return found
+
+
+def line_in_contact(
+    state: BattleState,
+    our_alliance: int,
+    front: LineFront,
+    *,
+    abilities: AbilityBook | None = None,
+    squared: Collection[int] = (),
+    metres: float = CONTACT_M,
+) -> bool:
+    foes = threat_foes(state, our_alliance)
+    return any(
+        unit_in_combat(unit, foes, metres=metres)
+        for unit in line_row_units(state, our_alliance, front, abilities=abilities, squared=squared)
+    )
+
+
+def along_facing(from_x: float, from_z: float, to_x: float, to_z: float, angle: float) -> float:
+    """Metres from ``from`` to ``to`` along ``angle`` (0 = +z, clockwise)."""
+    radians = math.radians(angle)
+    return (to_x - from_x) * math.sin(radians) + (to_z - from_z) * math.cos(radians)
+
+
+def nearest_enemy_infantry(
+    state: BattleState,
+    our_alliance: int,
+    x: float,
+    z: float,
+) -> Unit | None:
+    foes = [
+        unit
+        for unit in state.units
+        if unit.alliance != our_alliance
+        and unit.army == 1
+        and unit.type is UnitType.inf
+        and _living(unit)
+    ]
+    if not foes:
+        return None
+    return min(foes, key=lambda unit: (distance(x, z, unit.x, unit.z), unit.index))
+
+
+def clamp_line_short(
+    state: BattleState,
+    our_alliance: int,
+    line: LineIntent,
+    *,
+    angle: float | None = None,
+) -> tuple[LineIntent, str | None]:
+    """Pull a line or advance spot back so it stops 150 m short of enemy infantry."""
+    facing = (
+        line_facing(line.x_center, line.z, enemy_centroid(state, our_alliance))
+        if angle is None
+        else angle
+    )
+    enemy = nearest_enemy_infantry(state, our_alliance, line.x_center, line.z)
+    if enemy is None:
+        return line, None
+    gap = along_facing(line.x_center, line.z, enemy.x, enemy.z, facing)
+    if gap <= 0.0 or gap >= STOP_SHORT_M:
+        return line, None
+    back = STOP_SHORT_M - gap
+    radians = math.radians(facing)
+    pulled = LineIntent(
+        z=line.z - back * math.cos(radians),
+        x_center=line.x_center - back * math.sin(radians),
+        spacing=line.spacing,
+    )
+    note = f"line stops at z {_num(pulled.z)}: enemy infantry 150 m beyond"
+    return pulled, note
+
+
+def clamp_pose_short(
+    state: BattleState,
+    our_alliance: int,
+    pose: tuple[float, float, float, float],
+) -> tuple[tuple[float, float, float, float], str | None]:
+    x, z, angle, axis = pose
+    line = LineIntent(z=z, x_center=x, spacing=82.0)
+    pulled, note = clamp_line_short(state, our_alliance, line, angle=angle)
+    return (pulled.x_center, pulled.z, angle, axis), note
+
+
+def row_centre(units: Sequence[Unit]) -> tuple[float, float] | None:
+    if not units:
+        return None
+    return (
+        sum(unit.x for unit in units) / len(units),
+        sum(unit.z for unit in units) / len(units),
+    )
+
+
+def our_front_point(
+    state: BattleState,
+    our_alliance: int,
+    front: LineFront,
+) -> tuple[float, float]:
+    if front.z is not None:
+        return front.x_center, front.z
+    ours = [
+        unit
+        for unit in _our_units(state, our_alliance).values()
+        if unit.type is UnitType.inf and _living(unit)
+    ]
+    if not ours:
+        return 0.0, 0.0
+    return (
+        sum(unit.x for unit in ours) / len(ours),
+        sum(unit.z for unit in ours) / len(ours),
+    )
+
+
+def enemy_front_gap(
+    state: BattleState,
+    our_alliance: int,
+    front: LineFront,
+) -> tuple[Unit, float, float] | None:
+    """Nearest living enemy infantry, its z, and metres ahead along our facing."""
+    x, z = our_front_point(state, our_alliance, front)
+    enemy = nearest_enemy_infantry(state, our_alliance, x, z)
+    if enemy is None:
+        return None
+    facing = (
+        front.angle
+        if front.has_template()
+        else line_facing(x, z, enemy_centroid(state, our_alliance))
+    )
+    gap = along_facing(x, z, enemy.x, enemy.z, facing)
+    return enemy, enemy.z, gap
+
+
+class ContactTrack:
+    """Battle memory for contact, the 20 s re-form wait, halt, and closing."""
+
+    def __init__(self) -> None:
+        self.last_near_s: float | None = None
+        self.had_contact = False
+        self.halted = False
+        self.front_history: list[tuple[float, float]] = []
+
+    def clear(self) -> None:
+        self.last_near_s = None
+        self.had_contact = False
+        self.halted = False
+        self.front_history = []
+
+    def observe(
+        self,
+        state: BattleState,
+        our_alliance: int,
+        front: LineFront,
+        *,
+        abilities: AbilityBook | None = None,
+        squared: Collection[int] = (),
+        now_s: float = 0.0,
+    ) -> None:
+        in_contact = line_in_contact(
+            state, our_alliance, front, abilities=abilities, squared=squared
+        )
+        if in_contact:
+            self.had_contact = True
+        if self.had_contact and line_in_contact(
+            state,
+            our_alliance,
+            front,
+            abilities=abilities,
+            squared=squared,
+            metres=REFORM_CLEAR_M,
+        ):
+            self.last_near_s = now_s
+        if not in_contact:
+            self.halted = False
+        seen = enemy_front_gap(state, our_alliance, front)
+        if seen is not None:
+            self.front_history.append((now_s, seen[2]))
+            self.front_history = [
+                item for item in self.front_history if now_s - item[0] <= FRONT_WINDOW_S
+            ]
+
+    def reform_blocked(self, now_s: float) -> bool:
+        if not self.had_contact or self.last_near_s is None:
+            return False
+        if now_s - self.last_near_s < REFORM_WAIT_S:
+            return True
+        self.had_contact = False
+        return False
+
+    def report_state(
+        self,
+        state: BattleState,
+        our_alliance: int,
+        front: LineFront,
+        *,
+        abilities: AbilityBook | None = None,
+        squared: Collection[int] = (),
+        now_s: float = 0.0,
+    ) -> str | None:
+        if not front.has_template():
+            return None
+        if line_in_contact(state, our_alliance, front, abilities=abilities, squared=squared):
+            return "in contact"
+        if self.reform_blocked(now_s):
+            return "re-forming"
+        return None
+
+    def enemy_front_text(
+        self,
+        state: BattleState,
+        our_alliance: int,
+        front: LineFront,
+        *,
+        now_s: float = 0.0,
+    ) -> str | None:
+        seen = enemy_front_gap(state, our_alliance, front)
+        if seen is None:
+            return None
+        _enemy, enemy_z, gap = seen
+        pace = "holding"
+        older = [item for item in self.front_history if now_s - item[0] >= FRONT_WINDOW_S - 0.05]
+        if older and older[0][1] - gap > FRONT_CLOSE_M:
+            pace = "closing"
+        elif self.front_history:
+            oldest = self.front_history[0]
+            if now_s - oldest[0] >= FRONT_WINDOW_S - 0.05 and oldest[1] - gap > FRONT_CLOSE_M:
+                pace = "closing"
+        ahead = max(gap, 0.0)
+        return f"enemy front: z {_num(enemy_z)}, {_num(ahead)} m ahead, {pace}"
+
+
+def _living(unit: Unit) -> bool:
+    return not unit.gone and unit.men > 0
+
+
+def _line_body(unit: Unit, abilities: AbilityBook | None) -> bool:
+    if unit.type is not UnitType.inf:
+        return False
+    if not _living(unit) or unit.shattered or unit.routing:
+        return False
+    return not is_light_infantry(unit, abilities)
+
+
+def _our_units(state: BattleState, our_alliance: int) -> dict[int, Unit]:
+    found: dict[int, Unit] = {}
+    for unit in state.units:
+        if unit.alliance != our_alliance or unit.army != 1:
+            continue
+        if unit.index in found:
+            continue
+        found[unit.index] = unit
+    return found
+
+
+def _num(value: float) -> str:
+    whole = int(round(value))
+    if abs(value - whole) < 0.05:
+        return str(whole)
+    return f"{value:.0f}"

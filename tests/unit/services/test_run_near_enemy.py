@@ -149,7 +149,7 @@ def test_commander_sets_run_on_a_near_move_and_attack(
     monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
     ours = _unit(2, 3, 0, 0)
     other = _unit(2, 4, 20, 0)
-    enemy = _unit(1, 1, 0, 100)
+    enemy = _unit(1, 1, 0, 140)
     state = _state(ours, other, enemy)
     decider = CommanderDecider(tmp_path / "commander", tmp_path / "run")
     decider.prepare()

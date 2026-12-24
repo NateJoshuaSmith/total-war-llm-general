@@ -18,6 +18,7 @@ from tw_general.models.decision import (
     intent_units,
 )
 from tw_general.models.wing import WING_NAME_ERROR, is_owner_name, is_wing_name
+from tw_general.services.contact import fighting_reason, threat_foes, unit_in_combat
 from tw_general.services.unit_abilities import AbilityBook
 
 # Same cap as Lua's MAX_ORDERS. Orders past this are not written.
@@ -51,6 +52,7 @@ ReasonKind = Literal[
     "general_exposed",
     "line",
     "in_square",
+    "fighting",
 ]
 
 # One of these per unit per batch. Toggles, abilities and camera are not movement.
@@ -106,10 +108,12 @@ class OrderValidator:
         owner: str | None = None,
         owners: Mapping[int, str] | None = None,
         squared: Collection[int] | None = None,
+        hold_fighting: bool = False,
     ) -> OrderValidation:
         ours = _our_first_army(state, our_alliance)
         enemies = _enemy_first_army(state, our_alliance)
         square = frozenset() if squared is None else frozenset(squared)
+        foes = threat_foes(state, our_alliance) if hold_fighting else []
         accepted: list[OrderIntent] = []
         rejected: list[RejectedOrder] = []
         moved: set[int] = set()
@@ -119,6 +123,8 @@ class OrderValidator:
                 rejected.append(RejectedOrder(intent, f"more than {MAX_ORDERS} orders", "too_many"))
                 continue
             problem = self._problem(intent, ours, enemies, owner, owners, square)
+            if problem is None and hold_fighting:
+                problem = _fighting_problem(intent, ours, foes)
             if problem is None and _is_movement(intent):
                 clash = next((unit for unit in intent_units(intent) if unit in moved), None)
                 if clash is not None:
@@ -472,6 +478,21 @@ def _alive_cavalry(unit: Unit) -> bool:
         and not unit.routing
         and not unit.shattered
     )
+
+
+def _fighting_problem(
+    intent: OrderIntent,
+    ours: dict[int, Unit],
+    foes: Sequence[Unit],
+) -> RejectedOrder | None:
+    if not isinstance(intent, (MoveIntent, AttackIntent, HaltIntent)):
+        return None
+    unit = ours.get(intent.unit)
+    if unit is None or unit.routing:
+        return None
+    if not unit_in_combat(unit, foes):
+        return None
+    return RejectedOrder(intent, fighting_reason(intent.unit), "fighting")
 
 
 def _in_square_problem(
