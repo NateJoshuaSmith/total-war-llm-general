@@ -270,6 +270,10 @@ def describe_staff(order: object) -> str:
         prefix = f"Unit {unit}: "
     if mark == "line-march":
         return _with_running("The line marches to its position", order)
+    if mark == "line-halt":
+        return "The line halts and fights"
+    if mark == "line-close":
+        return "the enemy is closing: the line stands and fires"
     if mark == "line-advance":
         distance = _number(order.get("distance"))
         if distance is None:

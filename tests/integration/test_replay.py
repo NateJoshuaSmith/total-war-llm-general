@@ -265,22 +265,19 @@ def test_two_wings_merge_into_one_orders_file(tmp_path: Path) -> None:
 
     _write(
         commander_dir / "decision.json",
-        [
-            {"action": "move", "unit": 1, "x": 10, "z": -20, "run": True},
-            {"action": "move", "unit": 7, "x": 1, "z": 2, "run": True},
-        ],
+        [{"action": "move", "unit": 1, "x": 10, "z": -20, "run": True}],
         "Hold the centre",
     )
     _write(
         commander_dir / "left" / "decision.json",
-        [{"action": "move", "unit": 4, "x": -100, "z": 300, "run": False}],
+        [{"action": "fire_at_will", "unit": 4, "on": False}],
         "Guard the flank",
     )
     _write(
         commander_dir / "right" / "decision.json",
         [
-            {"action": "move", "unit": 6, "x": 90, "z": 300, "run": True},
-            {"action": "move", "unit": 7, "x": 200, "z": 300, "run": True},
+            {"action": "fire_at_will", "unit": 6, "on": False},
+            {"action": "fire_at_will", "unit": 7, "on": False},
         ],
         "Push",
     )
@@ -291,12 +288,11 @@ def test_two_wings_merge_into_one_orders_file(tmp_path: Path) -> None:
     assert "plan=Hold the centre" in lines
     assert "Guard the flank" not in orders_path.read_text(encoding="ascii")
     by_unit = {item["unit"]: item for item in _batch_orders(orders_path)}
-    assert {"1", "4", "6", "7"} <= set(by_unit)
+    assert "1" in by_unit
     assert by_unit["1"]["x"] == "10.0"
-    assert by_unit["7"]["x"] == "1.0"
-    assert by_unit["7"]["z"] == "2.0"
-    assert by_unit["6"]["x"] == "90.0"
-    assert by_unit["4"]["z"] == "300.0"
+    assert by_unit["4"]["action"] == "fire_at_will"
+    assert by_unit["6"]["action"] == "fire_at_will"
+    assert by_unit["7"]["action"] == "fire_at_will"
     assert (run_dir / "decisions" / f"{request_id}.json").is_file()
     assert (run_dir / "decisions" / f"left-{request_id}.json").is_file()
     assert (run_dir / "decisions" / f"right-{request_id}.json").is_file()

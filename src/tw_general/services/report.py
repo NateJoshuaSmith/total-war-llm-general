@@ -77,6 +77,7 @@ def build_report(
     join: str | None = None,
     advance: str | None = None,
     line: str | None = None,
+    enemy_front: str | None = None,
     situation: str | None = None,
     opportunities: str | None = None,
 ) -> str:
@@ -92,6 +93,7 @@ def build_report(
     ``join`` is the text after ``join:``. Left out, that line is absent.
     ``advance`` is the text after ``advance:``. Left out, that line is absent.
     ``line`` is the text after ``line:``. Left out, that line is absent.
+    ``enemy_front`` is the full ``enemy front:`` line. Left out, that line is absent.
     ``situation`` is the full situation line. Left out, that line is absent.
     ``opportunities`` is the full opportunities line. Left out, that line is absent.
     """
@@ -124,6 +126,8 @@ def build_report(
         lines.append("advance: " + advance)
     if line is not None:
         lines.append("line: " + line)
+    if enemy_front is not None:
+        lines.append(enemy_front)
     lines.append(_battle_line(state, our_alliance, battle))
     if situation is not None:
         lines.append(situation)
@@ -162,6 +166,7 @@ def build_change_report(
     join: str | None = None,
     advance: str | None = None,
     line: str | None = None,
+    enemy_front: str | None = None,
     situation: str | None = None,
     opportunities: str | None = None,
 ) -> str:
@@ -228,6 +233,8 @@ def build_change_report(
         lines.append("advance: " + advance)
     if line is not None:
         lines.append("line: " + line)
+    if enemy_front is not None:
+        lines.append(enemy_front)
     lines.append(_battle_line(state, our_alliance, battle))
     if situation is not None:
         lines.append(situation)

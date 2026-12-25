@@ -8,6 +8,8 @@ from tw_general.models.battle_state import BattleState, Unit, UnitType
 from tw_general.models.decision import HaltIntent, MoveIntent, ReleaseIntent, ToggleIntent
 from tw_general.models.wing import Wing, WingRoster
 from tw_general.repositories.wing_roster import WingRosterRepository
+from tw_general.services.contact import ContactTrack
+from tw_general.services.line_order import LineFront
 from tw_general.services.opportunities import opportunities_line
 from tw_general.services.report import build_report, label_report
 from tw_general.services.situation import situation_line
@@ -102,6 +104,13 @@ def _move(unit: int, x: float = 10, z: float = 0) -> dict[str, object]:
     return {"action": "move", "unit": unit, "x": x, "z": z, "run": True}
 
 
+def _enemy_front(state: BattleState, our_alliance: int = 2) -> str | None:
+    track = ContactTrack()
+    front = LineFront()
+    track.observe(state, our_alliance, front)
+    return track.enemy_front_text(state, our_alliance, front)
+
+
 def test_no_roster_matches_todays_files(tmp_path: Path) -> None:
     loops = _loops(tmp_path)
     state = BattleState(tick=4, units=[_unit(1, 0), _unit(1, 5, alliance=1)])
@@ -124,6 +133,7 @@ def test_no_roster_matches_todays_files(tmp_path: Path) -> None:
         build_report(
             state,
             advance="off",
+            enemy_front=_enemy_front(state),
             situation=situation_line(state, 2),
             opportunities=opportunities_line(state, 2, situation=situation_line(state, 2)),
         ),
@@ -222,7 +232,7 @@ def test_a_wing_order_for_someone_elses_unit_is_refused(tmp_path: Path) -> None:
 
 def test_the_general_overrides_a_wing_and_one_movement_order_is_kept(tmp_path: Path) -> None:
     loops = _loops(tmp_path)
-    units = [_unit(1, -20), _unit(2, 0), _unit(7, 40), _unit(1, 0, alliance=1, z=80)]
+    units = [_unit(1, -20), _unit(2, 0), _unit(7, 40), _unit(1, 0, alliance=1, z=140)]
     _save(
         tmp_path,
         WingRoster(

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from tw_general.models.battle_state import BattleState, ReflexKind
+from tw_general.models.battle_state import BattleState, ReflexKind, Unit
 from tw_general.models.commander import AssignOrder, CommanderDecision, IntentOrder
 from tw_general.models.decision import (
     LINE_COMMANDS,
@@ -47,6 +47,26 @@ from tw_general.services.cavalry_orders import (
     CavalryTrack,
     cavalry_orders,
     cavalry_report,
+)
+from tw_general.services.contact import (
+    ENEMY_CLOSING,
+    LINE_CLOSE_MARK,
+    LINE_FIGHTING,
+    LINE_HALT_MARK,
+    ContactTrack,
+    clamp_first_line_ahead,
+    clamp_line_short,
+    clamp_pose_short,
+    contact_facing,
+    fighting_reason,
+    free_reform_orders,
+    line_in_contact,
+    line_row_units,
+    our_front_point,
+    split_line_contact,
+    threat_foes,
+    unit_in_combat,
+    units_phrase,
 )
 from tw_general.services.gun_assault import (
     GUN_ASSAULT_MARK,
@@ -216,6 +236,7 @@ class CommanderDecider:
         self._battle_watch = BattleWatch()
         self._line_front = line_front if line_front is not None else LineFront()
         self._line_march = LineMarch()
+        self._contact = ContactTrack()
         self._line_log: dict[int, dict[str, object]] = {}
         self._must_attack = must_attack and wing is None
         self._timeout_winner = timeout_winner
@@ -254,6 +275,7 @@ class CommanderDecider:
         self._battle_watch.clear()
         self._line_front.clear()
         self._line_march.clear()
+        self._contact.clear()
         self._line_log = {}
         self._advance.clear()
         self._skirmish_started = False
@@ -289,6 +311,7 @@ class CommanderDecider:
         self._note_reflexes(state)
         # Handle a waiting decision first so this request carries its result.
         handled = self._take_decision(state)
+        self._observe_contact(state)
         self._write_request(state, report)
         if handled is not None:
             return handled
@@ -388,6 +411,7 @@ class CommanderDecider:
                 join=join_report(state, self._our_alliance, self._join_tracks),
                 advance=self._advance_text(),
                 line=self._line_text(state),
+                enemy_front=self._enemy_front_text(state),
                 situation=situation,
                 opportunities=opportunities,
             )
@@ -409,6 +433,7 @@ class CommanderDecider:
                 join=join_report(state, self._our_alliance, self._join_tracks),
                 advance=self._advance_text(),
                 line=self._line_text(state),
+                enemy_front=self._enemy_front_text(state),
                 situation=situation,
                 opportunities=opportunities,
             )
@@ -530,6 +555,7 @@ class CommanderDecider:
     def _accept(self, parsed: CommanderDecision, state: BattleState) -> Decision:
         self._assault_holding = set()
         self._join_holding = join_holding(state, self._our_alliance, self._join_tracks)
+        self._observe_contact(state)
         self._line_log = {}
         owners = self._roster.owners() if self._wing is not None and self._roster else None
         model_orders, line_orders, line_commands = _split_line(parsed.orders)
@@ -550,6 +576,7 @@ class CommanderDecider:
             owner=self._wing,
             owners=owners,
             squared=self._squared,
+            hold_fighting=True,
         )
         sender = "general" if self._wing is None else self._wing
         rejected = [
@@ -623,6 +650,16 @@ class CommanderDecider:
         )
         accepted.extend(advance_accepted)
         rejected.extend(advance_rejected)
+        halt_accepted, halt_rejected = self._line_halt_step(state, owners)
+        if halt_accepted:
+            halted = {unit for order in halt_accepted for unit in intent_units(order)}
+            accepted = _without_moved(accepted, halted)
+            line_accepted = _without_moved(line_accepted, halted)
+            command_accepted = _without_moved(command_accepted, halted)
+            follow_accepted = _without_moved(follow_accepted, halted)
+            advance_accepted = _without_moved(advance_accepted, halted)
+        accepted.extend(halt_accepted)
+        rejected.extend(halt_rejected)
         march_accepted, march_rejected = self._line_march_step(
             state,
             accepted,
@@ -684,6 +721,7 @@ class CommanderDecider:
         withdraw_accepted = _remap(withdraw_accepted, swapped)
         spot_accepted = _remap(spot_accepted, swapped)
         regroup_accepted = _remap(regroup_accepted, swapped)
+        halt_accepted = _remap(halt_accepted, swapped)
         march_accepted = _remap(march_accepted, swapped)
         march_accepted = _keep_walk(march_accepted)
         accepted = _replace_orders(accepted, march_accepted)
@@ -711,6 +749,7 @@ class CommanderDecider:
         withdraw_ids = {id(order) for order in withdraw_accepted}
         spot_ids = {id(order) for order in spot_accepted}
         regroup_ids = {id(order) for order in regroup_accepted}
+        halt_ids = {id(order) for order in halt_accepted}
         march_ids = {id(order) for order in march_accepted}
         start_ids = {id(order) for order in start_accepted}
         light_ids = {id(order) for order in light_accepted}
@@ -731,6 +770,7 @@ class CommanderDecider:
                     withdraw_ids,
                     spot_ids,
                     regroup_ids,
+                    halt_ids,
                     march_ids,
                     start_ids,
                     light_ids,
@@ -876,6 +916,55 @@ class CommanderDecider:
         grouped = self._line_march.active() or bool(self._line_march.left)
         if grouped:
             ordered -= set(self._line_march.units)
+        fighting, free = split_line_contact(
+            state,
+            self._our_alliance,
+            self._line_front,
+            abilities=self._abilities,
+            squared=self._squared,
+        )
+        if fighting:
+            if not free:
+                return [], []
+            if any(isinstance(order, GroupMoveIntent) for order in accepted):
+                return [], []
+            facing = contact_facing(
+                self._line_front,
+                self._line_march.angle if self._line_march.active() else None,
+            )
+            proposed = free_reform_orders(
+                state,
+                self._our_alliance,
+                self._line_front,
+                abilities=self._abilities,
+                squared=self._squared,
+                skip=ordered,
+                facing=facing,
+            )
+            if not proposed:
+                return [], []
+            extra = self._validator.validate(
+                state,
+                self._our_alliance,
+                [*accepted, *proposed],
+                owner=self._wing,
+                owners=owners,
+                squared=self._squared,
+            )
+            kept = [order for order in extra.accepted if order in proposed]
+            refused = [
+                {
+                    "order": _order_json(item.intent, mark=REGROUP_MARK),
+                    "reason": f"{REGROUP_MARK}: {item.reason}",
+                }
+                for item in extra.rejected
+                if item.intent in proposed
+            ]
+            return kept, refused
+        if self._line_blocked(state):
+            return [], []
+        if grouped and self._contact.reform_blocked(self._clock()):
+            return [], []
         proposed_moves = regroup_orders(
             state,
             self._our_alliance,
@@ -1031,6 +1120,28 @@ class CommanderDecider:
         if problem is not None:
             rejected.append({"order": _order_json(line), "reason": problem})
             return [], rejected
+        current = our_front_point(state, self._our_alliance, self._line_front)
+        first_line = not self._line_front.has_template()
+        if first_line:
+            line, ahead_note = clamp_first_line_ahead(
+                state,
+                self._our_alliance,
+                line,
+                current=current,
+            )
+            if ahead_note is not None:
+                self._repeat_notes.append(ahead_note)
+        line, stop_note = clamp_line_short(
+            state,
+            self._our_alliance,
+            line,
+            current=current,
+        )
+        if stop_note is not None:
+            self._repeat_notes.append(stop_note)
+        if first_line and self._closing_now(state):
+            line = LineIntent(z=current[1], x_center=current[0], spacing=line.spacing)
+            self._repeat_notes.append(ENEMY_CLOSING)
         self._line_front.remember_line(state, self._our_alliance, line, self._abilities)
         named = {unit for order in model_orders for unit in intent_units(order)}
         placed = {
@@ -1130,6 +1241,52 @@ class CommanderDecider:
                 for command in movers[1:]
             )
             movers = movers[:1]
+        fighting, free = split_line_contact(
+            state,
+            self._our_alliance,
+            self._line_front,
+            abilities=self._abilities,
+            squared=self._squared,
+        )
+        partial = bool(fighting) and bool(free)
+        if movers and self._line_blocked(state):
+            kept_movers: list[OrderIntent] = []
+            for command in movers:
+                if isinstance(command, (LineAdvanceIntent, LineAttackIntent)):
+                    rejected.append({"order": _order_json(command), "reason": ENEMY_CLOSING})
+                else:
+                    kept_movers.append(command)
+            movers = kept_movers
+        if movers and fighting and not free:
+            rejected.extend(
+                {"order": _order_json(command), "reason": LINE_FIGHTING} for command in movers
+            )
+            movers = []
+        elif movers and fighting:
+            kept_movers: list[OrderIntent] = []
+            for command in movers:
+                if isinstance(command, (LineAdvanceIntent, LineAttackIntent)):
+                    kept_movers.append(command)
+                else:
+                    rejected.append({"order": _order_json(command), "reason": LINE_FIGHTING})
+            movers = kept_movers
+        foes = threat_foes(state, self._our_alliance)
+        ours = {
+            unit.index: unit
+            for unit in state.units
+            if unit.alliance == self._our_alliance and unit.army == 1
+        }
+        kept_extras: list[OrderIntent] = []
+        for command in extras:
+            if isinstance(command, DetachIntent):
+                unit = ours.get(command.unit)
+                if unit is not None and unit_in_combat(unit, foes):
+                    rejected.append(
+                        {"order": _order_json(command), "reason": fighting_reason(command.unit)}
+                    )
+                    continue
+            kept_extras.append(command)
+        extras = kept_extras
         for command in extras:
             problem = self._apply_detach_or_rejoin(command)
             if problem is not None:
@@ -1142,6 +1299,15 @@ class CommanderDecider:
             problem = line_command_problem(self._line_front)
             if problem is not None:
                 rejected.append({"order": _order_json(command), "reason": problem})
+            elif partial and isinstance(command, (LineAdvanceIntent, LineAttackIntent)):
+                return self._close_up_while_fighting(
+                    state,
+                    accepted,
+                    command,
+                    fighting,
+                    owners,
+                    rejected,
+                )
             else:
                 built = self._pose_for_command(state, command)
                 if isinstance(built, str):
@@ -1195,6 +1361,81 @@ class CommanderDecider:
         for item in kept:
             logged = {"mark": mark, **extra_log}
             self._line_log[id(item)] = logged
+        rejected.extend(
+            {
+                "order": _order_json(item.intent, mark=mark),
+                "reason": f"{mark}: {item.reason}",
+            }
+            for item in extra.rejected
+            if item.intent in proposed
+        )
+        return kept, rejected
+
+    def _close_up_while_fighting(
+        self,
+        state: BattleState,
+        accepted: list[OrderIntent],
+        command: OrderIntent,
+        fighting: Sequence[Unit],
+        owners: dict[int, str] | None,
+        rejected: list[dict[str, object]],
+    ) -> tuple[list[OrderIntent], list[dict[str, object]]]:
+        """Keep the row still: free units only close up beside the fighting units."""
+        if isinstance(command, LineAttackIntent):
+            target = enemy_target(state, self._our_alliance, command.target)
+            problem = attack_target_problem(target, command.target)
+            if problem is not None or target is None:
+                rejected.append(
+                    {
+                        "order": _order_json(command),
+                        "reason": problem or f"target {command.target}: no such unit",
+                    }
+                )
+                return [], rejected
+            past = attack_past_infantry_problem(state, self._our_alliance, self._line_front, target)
+            if past is not None:
+                rejected.append({"order": _order_json(command), "reason": past})
+                return [], rejected
+            mark = LINE_ATTACK_MARK
+            extra_log: dict[str, object] = {
+                "target_id": f"a{target.alliance}.{target.army}.{target.index}"
+            }
+        else:
+            mark = LINE_ADVANCE_MARK
+            extra_log = {"distance": getattr(command, "distance", 0)}
+        facing = contact_facing(
+            self._line_front,
+            self._line_march.angle if self._line_march.active() else None,
+        )
+        proposed = free_reform_orders(
+            state,
+            self._our_alliance,
+            self._line_front,
+            abilities=self._abilities,
+            squared=self._squared,
+            facing=facing,
+        )
+        if not proposed:
+            rejected.append({"order": _order_json(command), "reason": LINE_FIGHTING})
+            return [], rejected
+        extra = self._validator.validate(
+            state,
+            self._our_alliance,
+            [*accepted, *proposed],
+            owner=self._wing,
+            owners=owners,
+            squared=self._squared,
+        )
+        kept = [item for item in extra.accepted if item in proposed]
+        for item in kept:
+            self._line_log[id(item)] = {"mark": mark, **extra_log}
+        if kept:
+            moved = units_phrase(sorted({unit for order in kept for unit in intent_units(order)}))
+            held = units_phrase([unit.index for unit in fighting])
+            self._repeat_notes.append(
+                f"{command.action}: units {moved} close up beside the fighting units; "
+                f"{held} are fighting"
+            )
         rejected.extend(
             {
                 "order": _order_json(item.intent, mark=mark),
@@ -1271,8 +1512,17 @@ class CommanderDecider:
     ) -> tuple[tuple[float, float, float, float], str, dict[str, object]] | str:
         if isinstance(command, LineAdvanceIntent):
             self._line_front.clear_attack()
-            return (
+            pose, stop_note = clamp_pose_short(
+                state,
+                self._our_alliance,
                 advance_pose(self._line_front, command.distance),
+                spacing=self._line_front.spacing,
+                current=(self._line_front.x_center, self._line_front.z or 0.0),
+            )
+            if stop_note is not None:
+                self._repeat_notes.append(stop_note)
+            return (
+                pose,
                 LINE_ADVANCE_MARK,
                 {"distance": command.distance},
             )
@@ -1317,6 +1567,16 @@ class CommanderDecider:
     ) -> tuple[list[OrderIntent], list[dict[str, object]]]:
         """Keep the line 85 m from a moving attack target."""
         if self._wing is not None or self._line_front.attack_target is None:
+            return [], []
+        if line_in_contact(
+            state,
+            self._our_alliance,
+            self._line_front,
+            abilities=self._abilities,
+            squared=self._squared,
+        ):
+            return [], []
+        if self._line_blocked(state):
             return [], []
         if line_orders or any(
             isinstance(
@@ -1390,6 +1650,9 @@ class CommanderDecider:
             self._advance.note = "off"
             return [], []
         if self._line_front.attack_target is not None:
+            return [], []
+        if self._line_blocked(state):
+            self._advance.note = "holding (enemy closing)"
             return [], []
         now_s = state.tick * SCRIPT_TICK_S
         line = plan_advance(
@@ -1500,13 +1763,136 @@ class CommanderDecider:
             facing=facing,
         )
         marching = self._line_march.active() and not formed
+        contact = self._contact.report_state(
+            state,
+            self._our_alliance,
+            self._line_front,
+            abilities=self._abilities,
+            squared=self._squared,
+            now_s=self._clock(),
+        )
         return line_report(
             state,
             self._our_alliance,
             self._line_front,
             formed=formed or (self._line_front.has_template() and not marching),
             marching=marching,
+            contact=contact,
         )
+
+    def _observe_contact(self, state: BattleState) -> None:
+        self._contact.observe(
+            state,
+            self._our_alliance,
+            self._line_front,
+            abilities=self._abilities,
+            squared=self._squared,
+            now_s=self._clock(),
+            game_s=state.tick * SCRIPT_TICK_S,
+        )
+
+    def _game_s(self, state: BattleState) -> float:
+        return state.tick * SCRIPT_TICK_S
+
+    def _closing_now(self, state: BattleState) -> bool:
+        return self._contact.closing_within(
+            state,
+            self._our_alliance,
+            self._line_front,
+            self._game_s(state),
+        )
+
+    def _line_blocked(self, state: BattleState) -> bool:
+        if self._wing is not None:
+            return False
+        return self._contact.line_orders_blocked(
+            state,
+            self._our_alliance,
+            self._line_front,
+            self._game_s(state),
+        )
+
+    def _enemy_front_text(self, state: BattleState) -> str | None:
+        if self._wing is not None:
+            return None
+        return self._contact.enemy_front_text(
+            state,
+            self._our_alliance,
+            self._line_front,
+            now_s=self._game_s(state),
+        )
+
+    def _line_halt_step(
+        self,
+        state: BattleState,
+        owners: dict[int, str] | None,
+    ) -> tuple[list[OrderIntent], list[dict[str, object]]]:
+        """Halt each marching line unit in place once when contact starts or the enemy closes."""
+        if self._wing is not None:
+            return [], []
+        closing = self._closing_now(state) and (
+            self._line_march.active() or self._line_front.attack_target is not None
+        )
+        contact_halt = False
+        if not self._contact.halted and self._line_march.active():
+            facing = self._line_march.angle
+            formed = arrived(
+                state,
+                self._our_alliance,
+                self._line_front,
+                self._line_march.units,
+                facing=facing,
+            )
+            contact_halt = (not formed) and line_in_contact(
+                state,
+                self._our_alliance,
+                self._line_front,
+                abilities=self._abilities,
+                squared=self._squared,
+            )
+        if closing and self._contact.closing_halted:
+            closing = False
+        if not closing and not contact_halt:
+            return [], []
+        row = line_row_units(
+            state,
+            self._our_alliance,
+            self._line_front,
+            abilities=self._abilities,
+            squared=self._squared,
+        )
+        if not row:
+            return [], []
+        mark = LINE_CLOSE_MARK if closing else LINE_HALT_MARK
+        proposed: list[OrderIntent] = [HaltIntent(unit=unit.index) for unit in row]
+        extra = self._validator.validate(
+            state,
+            self._our_alliance,
+            proposed,
+            owner=self._wing,
+            owners=owners,
+            squared=self._squared,
+        )
+        kept = [order for order in extra.accepted if order in proposed]
+        if kept:
+            if contact_halt:
+                self._contact.halted = True
+            if closing:
+                self._contact.closing_halted = True
+                self._line_march.clear()
+                self._line_front.clear_attack()
+                self._repeat_notes.append(ENEMY_CLOSING)
+            for item in kept:
+                self._line_log[id(item)] = {"mark": mark}
+        refused = [
+            {
+                "order": _order_json(item.intent, mark=mark),
+                "reason": f"{mark}: {item.reason}",
+            }
+            for item in extra.rejected
+            if item.intent in proposed
+        ]
+        return kept, refused
 
     def _maybe_march_row(
         self,
@@ -1567,6 +1953,18 @@ class CommanderDecider:
     ) -> tuple[list[OrderIntent], list[dict[str, object]]]:
         """Drop leavers and keep the rest of the row in one group."""
         if self._wing is not None or not already_marching or not self._line_march.active():
+            return [], []
+        if line_in_contact(
+            state,
+            self._our_alliance,
+            self._line_front,
+            abilities=self._abilities,
+            squared=self._squared,
+        ):
+            return [], []
+        if self._line_blocked(state):
+            return [], []
+        if self._contact.reform_blocked(self._clock()):
             return [], []
         now_s = state.tick * SCRIPT_TICK_S
         general_moved = {
@@ -2327,6 +2725,16 @@ def _replace_orders(
     return updated
 
 
+def _without_moved(orders: list[OrderIntent], halted: set[int]) -> list[OrderIntent]:
+    """Drop movement orders for units the line halt is about to stop."""
+    movement = (MoveIntent, GroupMoveIntent, HaltIntent, AttackIntent, ReleaseIntent)
+    return [
+        order
+        for order in orders
+        if not (isinstance(order, movement) and set(intent_units(order)) & halted)
+    ]
+
+
 def _split_line(
     orders: list[OrderIntent],
 ) -> tuple[list[OrderIntent], list[LineIntent], list[OrderIntent]]:
@@ -2357,6 +2765,7 @@ def _mark(
     withdraw_ids: set[int],
     spot_ids: set[int],
     regroup_ids: set[int],
+    halt_ids: set[int],
     march_ids: set[int],
     start_ids: set[int],
     light_ids: set[int],
@@ -2375,6 +2784,8 @@ def _mark(
         return WITHDRAW_MARK
     if id(order) in spot_ids:
         return SKIRMISH_SPOT_MARK
+    if id(order) in halt_ids:
+        return LINE_HALT_MARK
     if id(order) in march_ids:
         return LINE_MARCH_MARK
     if isinstance(order, GroupMoveIntent) and (

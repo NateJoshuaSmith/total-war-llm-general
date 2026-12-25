@@ -233,12 +233,15 @@ def line_report(
     front: LineFront,
     formed: bool,
     marching: bool,
+    contact: str | None = None,
 ) -> str | None:
     """Short ``line:`` text once a template exists."""
     if not front.has_template():
         return None
     parts: list[str] = []
-    if front.attack_target is not None:
+    if contact in {"in contact", "re-forming"}:
+        parts.append(contact)
+    elif front.attack_target is not None:
         target = enemy_target(state, our_alliance, front.attack_target)
         if target is not None and target.men > 0 and not target.gone and not target.routing:
             gap = distance(front.x_center, front.z or 0.0, target.x, target.z)

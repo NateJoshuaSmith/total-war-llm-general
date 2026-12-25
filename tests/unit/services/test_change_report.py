@@ -5,6 +5,8 @@ from tw_general.models.battle_state import BattleState, Reflex, ReflexKind, Unit
 from tw_general.models.wing import Wing, WingRoster
 from tw_general.repositories.wing_roster import WingRosterRepository
 from tw_general.services.commander_decider import CommanderDecider
+from tw_general.services.contact import ContactTrack
+from tw_general.services.line_order import LineFront
 from tw_general.services.opportunities import opportunities_line
 from tw_general.services.report import build_change_report, build_report, label_report
 from tw_general.services.situation import situation_line
@@ -68,6 +70,13 @@ def _pair() -> tuple[BattleState, BattleState]:
         _unit(1, 2, 40, 400),
     )
     return previous, current
+
+
+def _enemy_front(state: BattleState, our_alliance: int = 2) -> str | None:
+    track = ContactTrack()
+    front = LineFront()
+    track.observe(state, our_alliance, front)
+    return track.enemy_front_text(state, our_alliance, front)
 
 
 def test_a_move_under_10m_stays_collapsed() -> None:
@@ -189,6 +198,7 @@ def test_the_first_request_is_full_and_the_next_is_changes(tmp_path: Path) -> No
         build_report(
             previous,
             advance="off",
+            enemy_front=_enemy_front(previous),
             situation=situation_line(previous, 2),
             opportunities=opportunities_line(previous, 2, situation=situation_line(previous, 2)),
         ),
