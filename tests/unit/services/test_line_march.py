@@ -297,12 +297,9 @@ def test_a_general_move_drops_a_grouped_unit_and_the_group_is_resent(
         ],
     )
     sent = decider.decide(later, "ignored")
-    groups = _groups(sent.orders)
-    assert len(groups) == 1
-    assert groups[0].units == [3, 5]
-    kept = next(order for order in _moves(sent.orders) if order.unit == 6)
-    assert kept.x == 40
-    assert kept.z == 10
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    assert "flanking is off for now: the line fights as a group" in reasons
+    assert not any(isinstance(order, MoveIntent) and order.unit == 6 for order in sent.orders)
     assert not any(isinstance(order, ReleaseIntent) for order in sent.orders)
 
 
@@ -430,7 +427,7 @@ def test_grouped_units_do_not_join_a_fight_elsewhere(
     )
 
 
-def test_a_unit_that_left_the_group_can_still_join(
+def test_a_line_unit_does_not_join_even_when_far_from_the_fight(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
@@ -440,31 +437,17 @@ def test_a_unit_that_left_the_group_can_still_join(
     decider.decide(start, "ignored")
     _drop(tmp_path, 4, [{"action": "line", "z": 200}])
     decider.decide(start, "ignored")
-    later = _state(*ours, _unit(1, 1, 0, 500), tick=5)
-    _drop(
-        tmp_path,
-        5,
-        [
-            {"action": "detach", "unit": 7},
-            {"action": "move", "unit": 7, "x": 220, "z": 0, "run": False},
-        ],
-    )
-    dropped = decider.decide(later, "ignored")
-    assert _groups(dropped.orders)[0].units == [3, 5, 6]
     fight = _state(
         _unit(2, 3, -105, 0),
         _unit(2, 5, -35, 160, men=120),
         _unit(2, 6, 35, 0),
         _unit(2, 7, 220, 0),
         _unit(1, 1, 0, 200),
-        tick=6,
+        tick=5,
     )
-    _drop(tmp_path, 6, [])
+    _drop(tmp_path, 5, [])
     sent = decider.decide(fight, "ignored")
-    joined = [order for order in _moves(sent.orders) if order.unit == 7]
-    assert len(joined) == 1
-    assert joined[0].run is True
-    assert any(item.get("mark") == "join" and item.get("unit") == 7 for item in _marks(tmp_path))
+    assert not any(item.get("mark") == "join" for item in _marks(tmp_path))
     assert [order.unit for order in _moves(sent.orders) if order.unit in {3, 5, 6}] == []
 
 
@@ -499,42 +482,39 @@ def test_grouped_units_are_not_auto_engaged(
     )
 
 
-def test_a_unit_that_left_the_group_can_still_auto_engage(
+def test_light_infantry_outside_the_line_can_still_auto_engage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("TWLLM_AUTO_ENGAGE", raising=False)
-    ours, book = _four_row()
-    far = _state(*ours, _unit(1, 1, 0, 500))
+    ours, _unused = _four_row()
+    light_type = "Inf_Light_Austrian_Grenzers"
+    book = AbilityBook(
+        {_LINE: ["square_formation"], light_type: ["light_infantry_behaviour"]},
+        {3: _LINE, 4: light_type, 5: _LINE, 6: _LINE, 7: _LINE},
+    )
+    light = _unit(2, 4, 220, 0)
+    far = _state(*ours, light, _unit(1, 1, 0, 500))
     decider = _decider(tmp_path, book)
     for tick in range(1, 5):
         decider.decide(_state(*far.units, tick=tick), "ignored")
     _drop(tmp_path, 4, [{"action": "line", "z": 200}])
     decider.decide(far, "ignored")
-    later = _state(*ours, _unit(1, 1, 0, 500), tick=5)
-    _drop(
-        tmp_path,
-        5,
-        [
-            {"action": "detach", "unit": 7},
-            {"action": "move", "unit": 7, "x": 220, "z": 0, "run": False},
-        ],
-    )
-    decider.decide(later, "ignored")
     close_units = [
-        _unit(2, 3, -105, 0),
-        _unit(2, 5, -35, 160, men=120),
-        _unit(2, 6, 35, 0),
-        _unit(2, 7, 220, 0),
-        _unit(1, 1, 220, 140),
+        _unit(2, 3, -105, 200),
+        _unit(2, 4, 70, 208),
+        _unit(2, 5, -35, 200, men=120),
+        _unit(2, 6, 35, 200),
+        _unit(2, 7, 105, 200),
+        _unit(1, 1, 70, 348),
     ]
-    for tick in range(6, IDLE_AFTER_TICKS + 7):
+    for tick in range(5, IDLE_AFTER_TICKS + 6):
         decider.decide(_state(*close_units, tick=tick), "ignored")
-    hold_tick = IDLE_AFTER_TICKS + 7
+    hold_tick = IDLE_AFTER_TICKS + 6
     _drop(tmp_path, hold_tick - 1, [])
     sent = decider.decide(_state(*close_units, tick=hold_tick), "ignored")
-    engaged = [order for order in _moves(sent.orders) if order.unit == 7]
+    engaged = [order for order in _moves(sent.orders) if order.unit == 4]
     assert len(engaged) == 1
     assert any(
-        item.get("mark") == "auto-engage" and item.get("unit") == 7 for item in _marks(tmp_path)
+        item.get("mark") == "auto-engage" and item.get("unit") == 4 for item in _marks(tmp_path)
     )
-    assert [order.unit for order in _moves(sent.orders) if order.unit in {3, 5, 6}] == []
+    assert [order.unit for order in _moves(sent.orders) if order.unit in {3, 5, 6, 7}] == []

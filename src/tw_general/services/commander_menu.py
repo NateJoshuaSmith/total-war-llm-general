@@ -18,7 +18,7 @@ from tw_general.models.decision import (
 from tw_general.services.order_validator import MAX_WIDTH_M, MIN_WIDTH_M
 
 # The camera order is a test tool. The general's menu does not offer it.
-NOT_FOR_THE_GENERAL = frozenset({"camera"})
+NOT_FOR_THE_GENERAL = frozenset({"camera", "line_shift", "line_wheel", "detach", "rejoin"})
 # A wing commands its own units. The line is the general's.
 NOT_FOR_A_WING = frozenset(
     {"line", "line_advance", "line_attack", "line_shift", "line_wheel", "detach", "rejoin"}

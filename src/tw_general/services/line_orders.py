@@ -40,7 +40,8 @@ def line_command_problem(front: LineFront) -> str | None:
 
 
 def in_line_reason(unit: int) -> str:
-    return f"unit {unit} is in the line: detach it first"
+    del unit
+    return "flanking is off for now: the line fights as a group"
 
 
 def advance_pose(front: LineFront, distance_m: float) -> tuple[float, float, float, float]:
@@ -234,6 +235,7 @@ def line_report(
     formed: bool,
     marching: bool,
     contact: str | None = None,
+    side: str | None = None,
 ) -> str | None:
     """Short ``line:`` text once a template exists."""
     if not front.has_template():
@@ -258,6 +260,8 @@ def line_report(
     if front.detached:
         listed = ", ".join(str(unit) for unit in sorted(front.detached))
         parts.append(f"detached: {listed}")
+    if side:
+        parts.append("side: " + side)
     if not parts:
         return None
     return ", ".join(parts)

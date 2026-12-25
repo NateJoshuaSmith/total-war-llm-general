@@ -24,6 +24,7 @@ _MARK_PHRASES = {
     "light-start": "turns on light infantry mode",
     "auto-engage": "closes to musket range",
     "join": "joins the fight",
+    "side": "moves up beside the fight",
 }
 
 
@@ -311,6 +312,10 @@ def describe_staff(order: object) -> str:
         if prefix:
             return prefix + "forms the line"
         return describe_order(order)
+    if mark == "side":
+        if isinstance(unit, int) and not isinstance(unit, bool):
+            return f"Unit {unit} moves up beside the fight"
+        return "A unit moves up beside the fight"
     if mark == "regroup":
         x = _number(order.get("x"))
         z = _number(order.get("z"))

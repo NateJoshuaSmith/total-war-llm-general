@@ -49,6 +49,7 @@ def join_fight_orders(
     squared: Collection[int] = (),
     memory: MutableMapping[int, JoinTrack] | None = None,
     now_s: float = 0.0,
+    skip: Collection[int] = (),
 ) -> tuple[list[MoveIntent], set[int]]:
     """Run idle line infantry to a fight, and name units later steps must leave alone.
 
@@ -75,7 +76,12 @@ def join_fight_orders(
     enemies = _living_enemies(state, our_alliance)
     engaged = _engaged_infantry(state, our_alliance)
     fire_foes = _fire_infantry(state, our_alliance)
-    joiners = _joiners(state, our_alliance, front, abilities)
+    held_line = set(skip)
+    joiners = [
+        unit
+        for unit in _joiners(state, our_alliance, front, abilities)
+        if unit.index not in held_line
+    ]
     target = _pick_target(engaged)
     orders: list[MoveIntent] = []
     if target is None:
