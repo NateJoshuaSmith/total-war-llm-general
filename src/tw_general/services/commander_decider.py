@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from tw_general.models.battle_state import BattleState, ReflexKind, Unit
+from tw_general.models.battle_state import BattleState, ReflexKind
 from tw_general.models.commander import AssignOrder, CommanderDecision, IntentOrder
 from tw_general.models.decision import (
     LINE_COMMANDS,
@@ -65,7 +65,6 @@ from tw_general.services.contact import (
     split_line_contact,
     threat_foes,
     unit_in_combat,
-    units_phrase,
 )
 from tw_general.services.gun_assault import (
     GUN_ASSAULT_MARK,
@@ -1046,7 +1045,7 @@ class CommanderDecider:
         grouped = self._line_march.active() or bool(self._line_march.left)
         if grouped:
             ordered -= set(self._line_march.units)
-        fighting, free = split_line_contact(
+        fighting, _free = split_line_contact(
             state,
             self._our_alliance,
             self._line_front,
@@ -1055,7 +1054,6 @@ class CommanderDecider:
         )
         if fighting:
             return [], []
-        del free
         if self._line_blocked(state):
             return [], []
         if grouped and self._contact.reform_blocked(self._clock()):
@@ -1409,10 +1407,7 @@ class CommanderDecider:
             elif partial and isinstance(command, (LineAdvanceIntent, LineAttackIntent)):
                 return self._close_up_while_fighting(
                     state,
-                    accepted,
                     command,
-                    fighting,
-                    owners,
                     rejected,
                 )
             else:
@@ -1481,10 +1476,7 @@ class CommanderDecider:
     def _close_up_while_fighting(
         self,
         state: BattleState,
-        accepted: list[OrderIntent],
         command: OrderIntent,
-        fighting: Sequence[Unit],
-        owners: dict[int, str] | None,
         rejected: list[dict[str, object]],
     ) -> tuple[list[OrderIntent], list[dict[str, object]]]:
         """Keep the row still: free units only close up beside the fighting units."""
@@ -1503,17 +1495,9 @@ class CommanderDecider:
             if past is not None:
                 rejected.append({"order": _order_json(command), "reason": past})
                 return [], rejected
-            mark = LINE_ATTACK_MARK
-            extra_log: dict[str, object] = {
-                "target_id": f"a{target.alliance}.{target.army}.{target.index}"
-            }
-        else:
-            mark = LINE_ADVANCE_MARK
-            extra_log = {"distance": getattr(command, "distance", 0)}
-        del accepted, owners, mark, extra_log
-        held = units_phrase([unit.index for unit in fighting])
         self._repeat_notes.append(
-            f"{command.action}: free units move up beside the fight; {held} are fighting"
+            f"{command.action}: the line is fighting; "
+            "free units move up beside the fight on their own"
         )
         return [], rejected
 

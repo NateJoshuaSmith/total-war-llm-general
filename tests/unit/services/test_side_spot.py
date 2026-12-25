@@ -15,9 +15,11 @@ from tw_general.services.line_regroup import regroup_orders
 from tw_general.services.report import distance
 from tw_general.services.side_spot import (
     SIDE_CLEAR_M,
+    SIDE_REACH_M,
     SIDE_STEP_M,
     fighting_line_ids,
     pick_side_spots,
+    side_report,
     side_spot_orders,
     spot_is_free,
 )
@@ -34,6 +36,7 @@ _EIGHT = (2, 3, 4, 5, 6, 7, 8, 9)
 _EIGHT_X = (-175.0, -125.0, -75.0, -25.0, 25.0, 75.0, 125.0, 175.0)
 _FLANK = "flanking is off for now: the line fights as a group"
 REPLAY = Path(__file__).resolve().parents[2] / "fixtures" / "replay" / "test9_side"
+TICK_194 = Path(__file__).resolve().parents[2] / "fixtures" / "replay" / "test9_tick194.txt"
 
 
 def _unit(
@@ -294,6 +297,37 @@ def test_the_report_has_no_open_flank_and_names_side_moves(
     assert "flank" not in report or "open:" not in report
     assert "side:" in report
     assert "left of the fight" in report or "right of the fight" in report
+
+
+def test_tick_194_unit_3_gets_no_order_when_the_spot_is_across_the_line() -> None:
+    state = parse_state(TICK_194.read_text(encoding="ascii"))
+    unit3 = next(unit for unit in state.units if unit.alliance == 1 and unit.index == 3)
+    assert unit3.x == pytest.approx(-175.3, abs=0.1)
+    assert unit3.z == pytest.approx(199.5, abs=0.1)
+    front = LineFront()
+    ours = [
+        unit
+        for unit in state.units
+        if unit.alliance == 1 and unit.army == 1 and unit.type is UnitType.inf and unit.men > 0
+    ]
+    ordered = sorted(ours, key=lambda unit: (unit.x, unit.index))
+    front.form(
+        sum(unit.z for unit in ordered) / len(ordered),
+        0.0,
+        82.0,
+        [unit.index for unit in ordered],
+    )
+    front.angle = 180.0
+    orders, picks = side_spot_orders(state, 1, front, facing=180.0)
+    assert not any(order.unit == 3 for order in orders)
+    pick3 = next(pick for pick in picks if pick.unit == 3)
+    assert pick3.holding
+    assert pick3.spot is None
+    report = side_report(picks)
+    assert report is not None
+    assert "unit 3 holding (no free spot)" in report
+    far = (174.2, 188.9)
+    assert distance(unit3.x, unit3.z, far[0], far[1]) > SIDE_REACH_M
 
 
 def test_replay_side_spots_keep_line_destinations_45_m_apart() -> None:

@@ -1014,7 +1014,11 @@ def test_partial_line_advance_sends_free_units_to_their_full_row_slots(
             assert distance(first[0], first[1], second[0], second[1]) >= 45.0
     notes = _result(tmp_path).get("notes")
     assert isinstance(notes, list)
-    assert any("free units move up beside the fight" in str(note) for note in notes)
+    assert any(
+        "line_advance: the line is fighting; free units move up beside the fight on their own"
+        in str(note)
+        for note in notes
+    )
 
 
 def test_a_halt_in_contact_stops_each_line_unit_and_moves_nobody(
@@ -1084,8 +1088,11 @@ def test_decision_112_line_attack_does_not_turn_or_leave_the_row(
     assert moved.isdisjoint({3, 4, 5, 6, 7, 8})
     notes = _result(tmp_path).get("notes")
     assert isinstance(notes, list)
-    assert any("free units move up beside the fight" in str(note) for note in notes)
-    assert any("3 to 8 are fighting" in str(note) for note in notes)
+    assert any(
+        "line_attack: the line is fighting; free units move up beside the fight on their own"
+        in str(note)
+        for note in notes
+    )
 
 
 def test_decision_112_formed_ends_refuse_a_line_attack_that_would_turn_the_row(

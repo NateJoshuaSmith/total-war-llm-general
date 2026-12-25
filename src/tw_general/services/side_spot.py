@@ -24,6 +24,7 @@ from tw_general.services.unit_abilities import AbilityBook
 SIDE_MARK = "side"
 SIDE_STEP_M = 50.0
 SIDE_CLEAR_M = 45.0
+SIDE_REACH_M = 150.0
 SIDE_SLOT_M = 30.0
 SIDE_RESEND_S = 15.0
 SIDE_STEPS = 8
@@ -86,7 +87,9 @@ def side_spot_orders(
     """Send each free line unit to its own spot beside the fight.
 
     Fighting units are never moved. A free unit takes the nearest free spot on
-    its own side of the fight first. With no free spot it holds where it is.
+    its own side of the fight first, and only within 150 m of where it stands.
+    The other side is allowed only when that spot is also within 150 m. With no
+    such spot it holds where it is.
     """
     tracks = {} if memory is None else memory
     fighting, free = split_line_contact(
@@ -144,7 +147,11 @@ def pick_side_spots(
     reserved: Sequence[tuple[float, float]] = (),
     memory: MutableMapping[int, SideTrack] | None = None,
 ) -> list[SidePick]:
-    """Choose a side spot for each free unit, nearest first on its own side."""
+    """Choose a side spot for each free unit, nearest first on its own side.
+
+    A spot farther than 150 m from the unit is skipped, including on the other
+    side of the fight.
+    """
     if not fighting or not free:
         return []
     spots = candidate_spots(state, our_alliance, fighting, facing)
@@ -359,7 +366,8 @@ def _nearest_free(
     free_spots = [
         spot
         for spot in spots.get(side, [])
-        if spot_is_free(
+        if distance(unit.x, unit.z, spot[0], spot[1]) <= SIDE_REACH_M
+        and spot_is_free(
             spot,
             friends=own_friends,
             reserved=reserved,
