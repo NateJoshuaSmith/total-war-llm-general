@@ -25,6 +25,7 @@ _MARK_PHRASES = {
     "auto-engage": "closes to musket range",
     "join": "joins the fight",
     "side": "moves up beside the fight",
+    "forward": "moves up to musket range",
 }
 
 
@@ -316,6 +317,10 @@ def describe_staff(order: object) -> str:
         if isinstance(unit, int) and not isinstance(unit, bool):
             return f"Unit {unit} moves up beside the fight"
         return "A unit moves up beside the fight"
+    if mark == "forward":
+        if isinstance(unit, int) and not isinstance(unit, bool):
+            return f"Unit {unit} moves up to musket range"
+        return "A unit moves up to musket range"
     if mark == "regroup":
         x = _number(order.get("x"))
         z = _number(order.get("z"))

@@ -14,9 +14,11 @@ from tw_general.services.line_order import LineFront
 from tw_general.services.line_regroup import regroup_orders
 from tw_general.services.report import distance
 from tw_general.services.side_spot import (
+    FORWARD_SIDE_M,
     SIDE_CLEAR_M,
     SIDE_REACH_M,
     SIDE_STEP_M,
+    across_facing,
     fighting_line_ids,
     pick_side_spots,
     side_report,
@@ -37,6 +39,7 @@ _EIGHT_X = (-175.0, -125.0, -75.0, -25.0, 25.0, 75.0, 125.0, 175.0)
 _FLANK = "flanking is off for now: the line fights as a group"
 REPLAY = Path(__file__).resolve().parents[2] / "fixtures" / "replay" / "test9_side"
 TICK_194 = Path(__file__).resolve().parents[2] / "fixtures" / "replay" / "test9_tick194.txt"
+TICK_150 = Path(__file__).resolve().parents[2] / "fixtures" / "replay" / "test9_tick150.txt"
 
 
 def _unit(
@@ -199,7 +202,7 @@ def test_a_spot_behind_a_fighting_unit_is_never_chosen() -> None:
             assert abs(pick.spot[0] - fighter.x) >= SIDE_CLEAR_M
 
 
-def test_no_enemy_within_120_m_of_any_candidate_gives_no_order() -> None:
+def test_no_side_spot_in_musket_range_walks_forward_in_lane() -> None:
     ours = [
         _unit(2, 2, -175.0, 80.0),
         _unit(2, 4, -75.0, 200.0),
@@ -212,8 +215,13 @@ def test_no_enemy_within_120_m_of_any_candidate_gives_no_order() -> None:
     front.form(200.0, 0.0, 82.0, [2, 4, 5])
     front.angle = 0.0
     orders, picks = side_spot_orders(state, 2, front, abilities=book, facing=0.0)
-    assert orders == []
-    assert picks[0].holding
+    by_unit = {order.unit: order for order in orders}
+    assert 2 in by_unit
+    assert by_unit[2].x == pytest.approx(-175.0)
+    assert by_unit[2].z == pytest.approx(280.0 - STAND_OFF_M)
+    pick2 = next(pick for pick in picks if pick.unit == 2)
+    assert pick2.kind == "forward"
+    assert pick2.spot is not None
 
 
 def test_fighting_units_get_no_move_from_regroup_march_or_side() -> None:
@@ -328,6 +336,50 @@ def test_tick_194_unit_3_gets_no_order_when_the_spot_is_across_the_line() -> Non
     assert "unit 3 holding (no free spot)" in report
     far = (174.2, 188.9)
     assert distance(unit3.x, unit3.z, far[0], far[1]) > SIDE_REACH_M
+    for order in orders:
+        unit = next(item for item in state.units if item.alliance == 1 and item.index == order.unit)
+        sideways = abs(
+            across_facing(order.x, order.z, 180.0) - across_facing(unit.x, unit.z, 180.0)
+        )
+        assert sideways <= FORWARD_SIDE_M
+
+
+def test_tick_150_units_3_to_6_walk_forward_in_their_lanes() -> None:
+    state = parse_state(TICK_150.read_text(encoding="ascii"))
+    front = LineFront()
+    ours = [
+        unit
+        for unit in state.units
+        if unit.alliance == 1 and unit.army == 1 and unit.type is UnitType.inf and unit.men > 0
+    ]
+    ordered = sorted(ours, key=lambda unit: (unit.x, unit.index))
+    front.form(
+        sum(unit.z for unit in ordered) / len(ordered),
+        0.0,
+        82.0,
+        [unit.index for unit in ordered],
+    )
+    front.angle = 183.2
+    fighting, free = split_line_contact(state, 1, front)
+    assert fighting == []
+    assert {unit.index for unit in free} >= {3, 4, 5, 6}
+    orders, picks = side_spot_orders(state, 1, front, facing=183.2)
+    by_unit = {order.unit: order for order in orders}
+    assert {3, 4, 5, 6} <= set(by_unit)
+    dests: list[tuple[float, float]] = []
+    for unit_id in (3, 4, 5, 6):
+        unit = next(item for item in ours if item.index == unit_id)
+        order = by_unit[unit_id]
+        sideways = abs(
+            across_facing(order.x, order.z, 183.2) - across_facing(unit.x, unit.z, 183.2)
+        )
+        assert sideways <= FORWARD_SIDE_M
+        pick = next(item for item in picks if item.unit == unit_id)
+        assert pick.kind == "forward"
+        dests.append((order.x, order.z))
+    for index, first in enumerate(dests):
+        for second in dests[index + 1 :]:
+            assert distance(first[0], first[1], second[0], second[1]) >= SIDE_CLEAR_M
 
 
 def test_replay_side_spots_keep_line_destinations_45_m_apart() -> None:

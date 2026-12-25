@@ -863,7 +863,7 @@ def test_a_model_move_skips_withdraw(tmp_path: Path, monkeypatch: pytest.MonkeyP
     decider.decide(state, "ignored")
     threatened = _state(
         *[unit for unit in _ahead(state).units if unit.alliance == 2],
-        _unit(1, 1, 0, 400),
+        _unit(1, 1, 0, 380),
     )
     _drop(tmp_path, [{"action": "move", "unit": 4, "x": 10, "z": 20, "run": False}])
     sent = decider.decide(threatened, "ignored")

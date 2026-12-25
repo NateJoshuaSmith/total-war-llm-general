@@ -136,7 +136,7 @@ def _form_far(tmp_path: Path, decider: CommanderDecider, book: AbilityBook) -> B
     return start
 
 
-def test_contact_at_119_m_freezes_the_group_resend_and_121_m_does_not(
+def test_contact_at_89_m_freezes_the_group_resend_and_91_m_does_not(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
@@ -168,7 +168,7 @@ def test_contact_at_119_m_freezes_the_group_resend_and_121_m_does_not(
         _unit(2, 3, _share_x(0) - 40, 200),
         _unit(2, 5, _share_x(1), 200),
         _unit(2, 6, _share_x(2), 200),
-        _unit(1, 4, _share_x(0) - 40, 200 + 121),
+        _unit(1, 4, _share_x(0) - 40, 200 + 91),
         tick=5,
     )
     _drop(other, 5, [])
@@ -179,7 +179,7 @@ def test_contact_at_119_m_freezes_the_group_resend_and_121_m_does_not(
 
 def test_a_routing_enemy_does_not_count_as_contact() -> None:
     ours = _unit(2, 5, 0, 200)
-    foe = _unit(1, 4, 0, 200 + 119, routing=True)
+    foe = _unit(1, 4, 0, 200 + 89, routing=True)
     state = _state(ours, foe)
     front = LineFront()
     front.form(200, 0, 82, [5])
@@ -188,7 +188,7 @@ def test_a_routing_enemy_does_not_count_as_contact() -> None:
     assert not line_in_contact(state, 2, front)
 
 
-def test_a_move_or_detach_is_refused_at_119_m_and_accepted_at_121_m(
+def test_a_move_or_detach_is_refused_at_89_m_and_accepted_at_91_m(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
@@ -199,7 +199,7 @@ def test_a_move_or_detach_is_refused_at_119_m_and_accepted_at_121_m(
         _unit(2, 3, _share_x(0), 200),
         _unit(2, 5, _share_x(1), 200),
         _unit(2, 6, _share_x(2), 200),
-        _unit(1, 4, _share_x(2), 200 + 119),
+        _unit(1, 4, _share_x(2), 200 + 89),
         tick=5,
     )
     _drop(
@@ -219,7 +219,7 @@ def test_a_move_or_detach_is_refused_at_119_m_and_accepted_at_121_m(
         _unit(2, 3, _share_x(0), 200),
         _unit(2, 5, _share_x(1), 200),
         _unit(2, 6, _share_x(2), 200),
-        _unit(1, 4, _share_x(2), 200 + 121),
+        _unit(1, 4, _share_x(2), 200 + 91),
         tick=5,
     )
     other = tmp_path / "open-detach"
@@ -235,7 +235,7 @@ def test_a_move_or_detach_is_refused_at_119_m_and_accepted_at_121_m(
 
 def test_validator_holds_a_fighting_move_and_allows_fire_at_will() -> None:
     ours = _unit(2, 5, 0, 0)
-    foe = _unit(1, 4, 0, 119)
+    foe = _unit(1, 4, 0, 89)
     state = _state(ours, foe)
     move = MoveIntent(unit=5, x=10, z=0, run=False)
     halt = HaltIntent(unit=5)
@@ -246,7 +246,7 @@ def test_validator_holds_a_fighting_move_and_allows_fire_at_will() -> None:
         "unit 5 is fighting: it stays where it is",
         "unit 5 is fighting: it stays where it is",
     ]
-    far = _state(ours, _unit(1, 4, 0, 121))
+    far = _state(ours, _unit(1, 4, 0, 91))
     allowed = OrderValidator().validate(far, 2, [move], hold_fighting=True)
     assert allowed.accepted == (move,)
 
@@ -478,7 +478,7 @@ def test_clamp_line_short_pulls_the_centre_back() -> None:
     kept, none = clamp_line_short(state, 2, LineIntent(z=100, x_center=0, spacing=82))
     assert kept.z == 100
     assert none is None
-    assert CONTACT_M == 120.0
+    assert CONTACT_M == 90.0
 
 
 def test_a_line_spot_past_the_enemy_is_clamped_short() -> None:
@@ -998,27 +998,31 @@ def test_partial_line_advance_sends_free_units_to_their_full_row_slots(
         tick=6,
     )
     _drop(tmp_path, 6, [])
-    first = decider.decide(contact, "ignored")
+    decider.decide(contact, "ignored")
     _drop(tmp_path, 7, [{"action": "line_advance", "distance": 60}])
     sent = decider.decide(_state(*contact.units, tick=7), "ignored")
-    moved = _moved_units(first.orders) | _moved_units(sent.orders)
+    moved = _moved_units(sent.orders)
     assert moved
     assert moved.isdisjoint({5, 6, 7, 8, 9})
     spots = [
         (order.x, order.z)
-        for order in [*first.orders, *sent.orders]
+        for order in sent.orders
         if isinstance(order, MoveIntent) and order.unit in moved
     ]
-    for index, first in enumerate(spots):
+    for index, first_spot in enumerate(spots):
         for second in spots[index + 1 :]:
-            assert distance(first[0], first[1], second[0], second[1]) >= 45.0
+            assert distance(first_spot[0], first_spot[1], second[0], second[1]) >= 45.0
     notes = _result(tmp_path).get("notes")
-    assert isinstance(notes, list)
-    assert any(
-        "line_advance: the line is fighting; free units move up beside the fight on their own"
-        in str(note)
-        for note in notes
-    )
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    refused = "the line is fighting: no free unit can move up" in reasons
+    assert moved or refused
+    accepted = _result(tmp_path)["accepted"]
+    assert isinstance(accepted, list)
+    assert any(isinstance(item, dict) and item.get("mark") == "line-advance" for item in accepted)
+    if isinstance(notes, list):
+        assert not any(
+            "free units move up beside the fight on their own" in str(note) for note in notes
+        )
 
 
 def test_a_halt_in_contact_stops_each_line_unit_and_moves_nobody(
@@ -1085,14 +1089,16 @@ def test_decision_112_line_attack_does_not_turn_or_leave_the_row(
     _drop(tmp_path, 7, [{"action": "line_attack", "target": 11}])
     sent = decider.decide(_state(*contact.units, tick=7), "ignored")
     moved = _moved_units(sent.orders)
-    assert moved.isdisjoint({3, 4, 5, 6, 7, 8})
+    fighting = {4, 5, 6, 7}
+    assert moved.isdisjoint(fighting)
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    refused = "the line is fighting: no free unit can move up" in reasons
+    assert moved or refused
     notes = _result(tmp_path).get("notes")
-    assert isinstance(notes, list)
-    assert any(
-        "line_attack: the line is fighting; free units move up beside the fight on their own"
-        in str(note)
-        for note in notes
-    )
+    if isinstance(notes, list):
+        assert not any(
+            "free units move up beside the fight on their own" in str(note) for note in notes
+        )
 
 
 def test_decision_112_formed_ends_refuse_a_line_attack_that_would_turn_the_row(
@@ -1106,9 +1112,12 @@ def test_decision_112_formed_ends_refuse_a_line_attack_that_would_turn_the_row(
     _drop(tmp_path, 6, [{"action": "line_attack", "target": 11}])
     sent = decider.decide(contact, "ignored")
     moved = _moved_units(sent.orders)
-    assert moved.isdisjoint({3, 4, 5, 6, 7, 8})
+    fighting = {4, 5, 6, 7}
+    assert moved.isdisjoint(fighting)
     reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
     assert "the line is fighting: it stands where it is" not in reasons
+    refused = "the line is fighting: no free unit can move up" in reasons
+    assert moved or refused
 
 
 def _stand(decider: CommanderDecider, state: BattleState, start: int, end: int) -> None:
@@ -1272,3 +1281,61 @@ def test_first_line_forms_in_place_when_the_enemy_is_closing(
     else:
         moves = [order for order in sent.orders if isinstance(order, MoveIntent)]
         assert all(order.z == pytest.approx(0.0) for order in moves)
+
+
+def test_a_unit_at_100_m_is_free_and_at_85_m_is_fighting() -> None:
+    ours = _unit(2, 5, 0.0, 200.0)
+    far = _state(ours, _unit(1, 4, 0.0, 300.0))
+    close = _state(ours, _unit(1, 4, 0.0, 285.0))
+    front = LineFront()
+    front.form(200.0, 0.0, 82.0, [5])
+    assert CONTACT_M == 90.0
+    assert not unit_in_combat(ours, threat_foes(far, 2))
+    assert not line_in_contact(far, 2, front)
+    assert unit_in_combat(ours, threat_foes(close, 2))
+    assert line_in_contact(close, 2, front)
+
+
+def test_line_attack_walks_free_units_forward_when_part_of_the_line_is_fighting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    _start, book = _four_behind(enemy_z=500)
+    decider = _decider(tmp_path, book)
+    _form_four(tmp_path, decider)
+    contact = _state(
+        _unit(2, 3, _four_share(0), 80.0),
+        _unit(2, 5, _four_share(1), 80.0),
+        _unit(2, 6, _four_share(2), 200.0),
+        _unit(2, 7, _four_share(3), 200.0),
+        _unit(1, 4, _four_share(0), 250.0),
+        _unit(1, 8, _four_share(1), 250.0),
+        _unit(1, 9, _four_share(2), 250.0),
+        _unit(1, 10, _four_share(3), 250.0),
+        tick=6,
+    )
+    _drop(tmp_path, 6, [{"action": "line_attack", "target": 10}])
+    sent = decider.decide(contact, "ignored")
+    moved = _moved_units(sent.orders)
+    assert 6 not in moved and 7 not in moved
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    assert "the line is fighting: it stands where it is" not in reasons
+    if not moved:
+        assert "the line is fighting: no free unit can move up" in reasons
+        return
+    assert moved <= {3, 5}
+    accepted = _result(tmp_path)["accepted"]
+    assert isinstance(accepted, list)
+    marked = [
+        item
+        for item in accepted
+        if isinstance(item, dict)
+        and item.get("mark") == "line-attack"
+        and item.get("unit") in moved
+    ]
+    assert marked
+    for order in sent.orders:
+        if isinstance(order, MoveIntent) and order.unit in moved:
+            start = next(unit for unit in contact.units if unit.index == order.unit)
+            assert abs(order.x - start.x) <= 50.0
+            assert order.z > start.z

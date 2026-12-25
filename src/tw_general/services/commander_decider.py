@@ -153,9 +153,12 @@ from tw_general.services.report import (
 from tw_general.services.run_near_enemy import run_near_enemy
 from tw_general.services.side_spot import (
     FLANKING_OFF,
+    FORWARD_MARK,
+    NO_FREE_MOVE,
     SIDE_MARK,
     SideTrack,
     fighting_line_ids,
+    lane_close_orders,
     line_unit_ids,
     side_report,
     side_spot_orders,
@@ -262,6 +265,7 @@ class CommanderDecider:
         self._join_holding: set[int] = set()
         self._side_tracks: dict[int, SideTrack] = {}
         self._side_text: str | None = None
+        self._forward_units: set[int] = set()
         self._men_history: list[dict[int, int]] = []
         self._enemy_men: list[tuple[int, dict[tuple[int, int, int], int]]] = []
         self._toggles = ToggleTrack()
@@ -298,6 +302,7 @@ class CommanderDecider:
         self._join_holding = set()
         self._side_tracks = {}
         self._side_text = None
+        self._forward_units = set()
         self._men_history = []
         self._enemy_men = []
         self._toggles.clear()
@@ -568,6 +573,7 @@ class CommanderDecider:
         self._observe_contact(state)
         self._line_log = {}
         self._side_text = None
+        self._forward_units = set()
         owners = self._roster.owners() if self._wing is not None and self._roster else None
         model_orders, line_orders, line_commands = _split_line(parsed.orders)
         held = held_line_units(self._line_front, model_orders)
@@ -761,7 +767,12 @@ class CommanderDecider:
                 self._idle_watch.note_order(unit, self._our_alliance)
         auto_ids = {id(order) for order in auto_accepted}
         join_ids = {id(order) for order in join_accepted}
-        side_ids = {id(order) for order in side_accepted}
+        forward_ids = {
+            id(order)
+            for order in side_accepted
+            if isinstance(order, MoveIntent) and order.unit in self._forward_units
+        }
+        side_ids = {id(order) for order in side_accepted} - forward_ids
         line_ids = {id(order) for order in line_accepted}
         command_ids = {id(order) for order in command_accepted}
         follow_ids = {id(order) for order in follow_accepted}
@@ -784,6 +795,7 @@ class CommanderDecider:
                     auto_ids,
                     join_ids,
                     side_ids,
+                    forward_ids,
                     line_ids,
                     command_ids,
                     follow_ids,
@@ -944,7 +956,7 @@ class CommanderDecider:
             abilities=self._abilities,
             squared=self._squared,
         )
-        if not fighting or not free:
+        if not free or (not fighting and not self._contact.had_contact):
             self._side_text = None
             return [], []
         ordered = {
@@ -975,6 +987,7 @@ class CommanderDecider:
             facing=facing,
         )
         self._side_text = side_report(picks)
+        self._forward_units = {pick.unit for pick in picks if pick.kind == "forward"}
         held = fighting_line_ids(
             state,
             self._our_alliance,
@@ -1014,8 +1027,15 @@ class CommanderDecider:
             track.last_order_s = None
         refused = [
             {
-                "order": _order_json(item.intent, mark=SIDE_MARK),
-                "reason": f"{SIDE_MARK}: {item.reason}",
+                "order": _order_json(
+                    item.intent,
+                    mark=FORWARD_MARK if item.intent.unit in self._forward_units else SIDE_MARK,
+                ),
+                "reason": (
+                    f"{FORWARD_MARK}: {item.reason}"
+                    if item.intent.unit in self._forward_units
+                    else f"{SIDE_MARK}: {item.reason}"
+                ),
             }
             for item in extra.rejected
             if isinstance(item.intent, MoveIntent) and item.intent in proposed
@@ -1408,7 +1428,11 @@ class CommanderDecider:
                 return self._close_up_while_fighting(
                     state,
                     command,
+                    accepted,
+                    owners,
                     rejected,
+                    fighting,
+                    free,
                 )
             else:
                 built = self._pose_for_command(state, command)
@@ -1477,10 +1501,19 @@ class CommanderDecider:
         self,
         state: BattleState,
         command: OrderIntent,
+        accepted: list[OrderIntent],
+        owners: dict[int, str] | None,
         rejected: list[dict[str, object]],
+        fighting: Sequence,
+        free: Sequence,
     ) -> tuple[list[OrderIntent], list[dict[str, object]]]:
-        """Keep the row still: free units only close up beside the fighting units."""
+        """Walk free units forward in lane. Fighting units stay. Never stay silent."""
+        target = None
+        advance_m = None
+        mark = LINE_ADVANCE_MARK
+        extra_log: dict[str, object] = {}
         if isinstance(command, LineAttackIntent):
+            mark = LINE_ATTACK_MARK
             target = enemy_target(state, self._our_alliance, command.target)
             problem = attack_target_problem(target, command.target)
             if problem is not None or target is None:
@@ -1495,11 +1528,75 @@ class CommanderDecider:
             if past is not None:
                 rejected.append({"order": _order_json(command), "reason": past})
                 return [], rejected
-        self._repeat_notes.append(
-            f"{command.action}: the line is fighting; "
-            "free units move up beside the fight on their own"
+            extra_log = {"target_id": f"a{target.alliance}.{target.army}.{target.index}"}
+            self._line_front.attack_target = target.index
+            self._line_front.attack_x = target.x
+            self._line_front.attack_z = target.z
+        elif isinstance(command, LineAdvanceIntent):
+            advance_m = float(command.distance)
+        facing = contact_facing(
+            self._line_front,
+            self._line_march.angle if self._line_march.active() else None,
         )
-        return [], rejected
+        busy = {
+            unit
+            for order in accepted
+            if isinstance(
+                order,
+                (MoveIntent, GroupMoveIntent, AttackIntent, ReleaseIntent),
+            )
+            for unit in intent_units(order)
+        }
+        movers = [unit for unit in free if unit.index not in busy]
+        proposed = lane_close_orders(
+            state,
+            self._our_alliance,
+            self._line_front,
+            movers,
+            fighting,
+            facing,
+            reserved=_destinations(accepted),
+            target=target,
+            advance_m=advance_m,
+        )
+        if not proposed:
+            rejected.append({"order": _order_json(command), "reason": NO_FREE_MOVE})
+            return [], rejected
+        extra = self._validator.validate(
+            state,
+            self._our_alliance,
+            [*accepted, *proposed],
+            owner=self._wing,
+            owners=owners,
+            squared=self._squared,
+        )
+        kept = [
+            order for order in extra.accepted if isinstance(order, MoveIntent) and order in proposed
+        ]
+        if not kept:
+            rejected.append({"order": _order_json(command), "reason": NO_FREE_MOVE})
+            rejected.extend(
+                {
+                    "order": _order_json(item.intent, mark=mark),
+                    "reason": f"{mark}: {item.reason}",
+                }
+                for item in extra.rejected
+                if isinstance(item.intent, MoveIntent) and item.intent in proposed
+            )
+            return [], rejected
+        for item in kept:
+            self._line_log[id(item)] = {"mark": mark, **extra_log}
+        rejected.extend(
+            {
+                "order": _order_json(item.intent, mark=mark),
+                "reason": f"{mark}: {item.reason}",
+            }
+            for item in extra.rejected
+            if isinstance(item.intent, MoveIntent) and item.intent in proposed
+        )
+        moved = ", ".join(str(order.unit) for order in kept)
+        self._repeat_notes.append(f"{command.action}: units {moved} move up; fighting units stay")
+        return kept, rejected
 
     def _halt_detached(
         self,
@@ -2830,6 +2927,7 @@ def _mark(
     auto_ids: set[int],
     join_ids: set[int],
     side_ids: set[int],
+    forward_ids: set[int],
     line_ids: set[int],
     command_ids: set[int],
     follow_ids: set[int],
@@ -2851,6 +2949,8 @@ def _mark(
         return JOIN_MARK
     if id(order) in side_ids:
         return SIDE_MARK
+    if id(order) in forward_ids:
+        return FORWARD_MARK
     if id(order) in position_ids:
         return GUNS_MARK
     if id(order) in gun_ids:

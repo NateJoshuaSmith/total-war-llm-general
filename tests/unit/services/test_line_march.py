@@ -421,10 +421,15 @@ def test_grouped_units_do_not_join_a_fight_elsewhere(
     _drop(tmp_path, 5, [])
     sent = decider.decide(fight, "ignored")
     grouped = {3, 5, 6, 7}
-    assert [order.unit for order in _moves(sent.orders) if order.unit in grouped] == []
+    moved = [order for order in _moves(sent.orders) if order.unit in grouped]
+    assert 5 not in {order.unit for order in moved}
     assert not any(
         item.get("mark") == "join" and item.get("unit") in grouped for item in _marks(tmp_path)
     )
+    starts = {unit.index: unit for unit in fight.units if unit.alliance == 2}
+    for order in moved:
+        start = starts[order.unit]
+        assert abs(order.x - start.x) <= 50.0
 
 
 def test_a_line_unit_does_not_join_even_when_far_from_the_fight(
@@ -448,7 +453,12 @@ def test_a_line_unit_does_not_join_even_when_far_from_the_fight(
     _drop(tmp_path, 5, [])
     sent = decider.decide(fight, "ignored")
     assert not any(item.get("mark") == "join" for item in _marks(tmp_path))
-    assert [order.unit for order in _moves(sent.orders) if order.unit in {3, 5, 6}] == []
+    moved = [order for order in _moves(sent.orders) if order.unit in {3, 5, 6}]
+    assert 5 not in {order.unit for order in moved}
+    starts = {unit.index: unit for unit in fight.units if unit.alliance == 2}
+    for order in moved:
+        start = starts[order.unit]
+        assert abs(order.x - start.x) <= 50.0
 
 
 def test_grouped_units_are_not_auto_engaged(
@@ -475,11 +485,16 @@ def test_grouped_units_are_not_auto_engaged(
     _drop(tmp_path, hold_tick - 1, [])
     sent = decider.decide(_state(*close_units, tick=hold_tick), "ignored")
     grouped = {3, 5, 6, 7}
-    assert [order.unit for order in _moves(sent.orders) if order.unit in grouped] == []
+    moved = [order for order in _moves(sent.orders) if order.unit in grouped]
+    assert 5 not in {order.unit for order in moved}
     assert not any(
         item.get("mark") == "auto-engage" and item.get("unit") in grouped
         for item in _marks(tmp_path)
     )
+    starts = {unit.index: unit for unit in close_units if unit.alliance == 2}
+    for order in moved:
+        start = starts[order.unit]
+        assert abs(order.x - start.x) <= 50.0
 
 
 def test_light_infantry_outside_the_line_can_still_auto_engage(

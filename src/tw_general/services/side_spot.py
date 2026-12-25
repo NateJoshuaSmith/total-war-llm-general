@@ -22,13 +22,17 @@ from tw_general.services.report import distance
 from tw_general.services.unit_abilities import AbilityBook
 
 SIDE_MARK = "side"
+FORWARD_MARK = "forward"
 SIDE_STEP_M = 50.0
 SIDE_CLEAR_M = 45.0
 SIDE_REACH_M = 150.0
 SIDE_SLOT_M = 30.0
 SIDE_RESEND_S = 15.0
 SIDE_STEPS = 8
+LANE_M = 45.0
+FORWARD_SIDE_M = 50.0
 FLANKING_OFF = "flanking is off for now: the line fights as a group"
+NO_FREE_MOVE = "the line is fighting: no free unit can move up"
 
 
 @dataclass
@@ -43,12 +47,13 @@ class SideTrack:
 
 @dataclass(frozen=True)
 class SidePick:
-    """One free unit's side spot, or a hold when none is free."""
+    """One free unit's side spot, forward walk, or a hold when none is free."""
 
     unit: int
     side: str | None
     spot: tuple[float, float] | None
     holding: bool
+    kind: str = "side"
 
 
 def across_facing(x: float, z: float, facing: float) -> float:
@@ -89,7 +94,8 @@ def side_spot_orders(
     Fighting units are never moved. A free unit takes the nearest free spot on
     its own side of the fight first, and only within 150 m of where it stands.
     The other side is allowed only when that spot is also within 150 m. With no
-    such spot it holds where it is.
+    such spot it walks forward in its own lane to musket range. With no forward
+    spot either it holds where it is.
     """
     tracks = {} if memory is None else memory
     fighting, free = split_line_contact(
@@ -97,14 +103,27 @@ def side_spot_orders(
     )
     busy = set(ordered)
     free = [unit for unit in free if unit.index not in busy]
-    if not fighting or not free:
+    if not free:
         return [], []
     angle = contact_facing(front, facing)
-    picks = pick_side_spots(
+    if fighting:
+        picks = pick_side_spots(
+            state,
+            our_alliance,
+            fighting,
+            free,
+            angle,
+            reserved=list(destinations),
+            memory=tracks,
+        )
+    else:
+        picks = [SidePick(unit.index, None, None, True) for unit in free]
+    picks = fill_forward_picks(
         state,
         our_alliance,
         fighting,
         free,
+        picks,
         angle,
         reserved=list(destinations),
         memory=tracks,
@@ -260,13 +279,221 @@ def spot_is_free(
     return any(distance(spot[0], spot[1], foe.x, foe.z) <= CONTACT_M for foe in enemies)
 
 
+def fill_forward_picks(
+    state: BattleState,
+    our_alliance: int,
+    fighting: Sequence[Unit],
+    free: Sequence[Unit],
+    picks: Sequence[SidePick],
+    facing: float,
+    *,
+    reserved: Sequence[tuple[float, float]] = (),
+    memory: MutableMapping[int, SideTrack] | None = None,
+    target: Unit | None = None,
+    advance_m: float | None = None,
+) -> list[SidePick]:
+    """Give a holding free unit a forward walk in its own lane."""
+    if not free:
+        return list(picks)
+    by_unit = {pick.unit: pick for pick in picks}
+    tracks = {} if memory is None else memory
+    taken = list(reserved)
+    for pick in picks:
+        if pick.spot is not None:
+            taken.append(pick.spot)
+    friends = _friendly_points(state, our_alliance)
+    enemies = _living_enemy_infantry(state, our_alliance)
+    filled: list[SidePick] = []
+    for unit in sorted(free, key=lambda item: item.index):
+        current = by_unit.get(unit.index, SidePick(unit.index, None, None, True))
+        if current.spot is not None:
+            filled.append(current)
+            continue
+        held = taken + _walking_to(tracks, free, skip=unit.index)
+        spot = forward_spot(
+            unit,
+            enemies,
+            facing,
+            friends=friends,
+            reserved=held,
+            fighting=fighting,
+            target=target,
+            advance_m=advance_m,
+        )
+        if spot is None:
+            filled.append(SidePick(unit.index, None, None, True, "side"))
+            continue
+        taken.append(spot)
+        filled.append(SidePick(unit.index, None, spot, False, "forward"))
+    return filled
+
+
+def forward_spot(
+    unit: Unit,
+    enemies: Sequence[Unit],
+    facing: float,
+    *,
+    friends: Sequence[tuple[float, float]],
+    reserved: Sequence[tuple[float, float]],
+    fighting: Sequence[Unit],
+    target: Unit | None = None,
+    advance_m: float | None = None,
+) -> tuple[float, float] | None:
+    """A spot ahead in this unit's lane, or None when it cannot walk up."""
+    enemy = lane_enemy(unit, enemies, facing, target=target)
+    if enemy is None and advance_m is None:
+        return None
+    across = across_facing(unit.x, unit.z, facing)
+    along = along_facing(unit.x, unit.z, facing)
+    if advance_m is not None:
+        dest_along = along + advance_m
+        if enemy is not None:
+            stand = along_facing(enemy.x, enemy.z, facing) - STAND_OFF_M
+            if dest_along > stand:
+                dest_along = stand
+        if dest_along <= along + 1.0:
+            return None
+    else:
+        if enemy is None:
+            return None
+        dest_along = along_facing(enemy.x, enemy.z, facing) - STAND_OFF_M
+        if dest_along <= along + 1.0:
+            return None
+    spot = point_at(across, dest_along, facing)
+    sideways = abs(across_facing(spot[0], spot[1], facing) - across)
+    if sideways > FORWARD_SIDE_M:
+        return None
+    own_friends = [point for point in friends if distance(unit.x, unit.z, point[0], point[1]) > 0.1]
+    if not forward_spot_is_free(
+        spot,
+        friends=own_friends,
+        reserved=reserved,
+        fighting=fighting,
+        facing=facing,
+    ):
+        return None
+    return spot
+
+
+def lane_enemy(
+    unit: Unit,
+    enemies: Sequence[Unit],
+    facing: float,
+    *,
+    target: Unit | None = None,
+) -> Unit | None:
+    """Enemy in this lane, else the nearest living infantry still ahead."""
+    unit_across = across_facing(unit.x, unit.z, facing)
+    ahead = [
+        enemy for enemy in enemies if _along_from(unit.x, unit.z, enemy.x, enemy.z, facing) > 0.0
+    ]
+    if not ahead:
+        return None
+    in_lane = [
+        enemy
+        for enemy in ahead
+        if abs(across_facing(enemy.x, enemy.z, facing) - unit_across) <= LANE_M
+    ]
+    if target is not None and any(enemy.index == target.index for enemy in ahead):
+        target_across = abs(across_facing(target.x, target.z, facing) - unit_across)
+        if target_across <= LANE_M:
+            return target
+    pool = in_lane or ahead
+    closing = [
+        enemy
+        for enemy in pool
+        if _along_from(unit.x, unit.z, enemy.x, enemy.z, facing) > STAND_OFF_M
+    ]
+    chosen = closing or pool
+    return min(
+        chosen,
+        key=lambda enemy: (
+            _along_from(unit.x, unit.z, enemy.x, enemy.z, facing),
+            enemy.index,
+        ),
+    )
+
+
+def forward_spot_is_free(
+    spot: tuple[float, float],
+    *,
+    friends: Sequence[tuple[float, float]],
+    reserved: Sequence[tuple[float, float]],
+    fighting: Sequence[Unit],
+    facing: float,
+) -> bool:
+    """True when the forward spot is clear and not behind a fighting friend."""
+    if any(distance(spot[0], spot[1], x, z) < SIDE_CLEAR_M for x, z in friends):
+        return False
+    if any(distance(spot[0], spot[1], x, z) < SIDE_CLEAR_M for x, z in reserved):
+        return False
+    spot_along = along_facing(spot[0], spot[1], facing)
+    spot_across = across_facing(spot[0], spot[1], facing)
+    for unit in fighting:
+        if abs(spot_across - across_facing(unit.x, unit.z, facing)) >= SIDE_CLEAR_M:
+            continue
+        if spot_along + 1.0 < along_facing(unit.x, unit.z, facing):
+            return False
+    return True
+
+
+def lane_close_orders(
+    state: BattleState,
+    our_alliance: int,
+    front: LineFront,
+    free: Sequence[Unit],
+    fighting: Sequence[Unit],
+    facing: float,
+    *,
+    reserved: Sequence[tuple[float, float]] = (),
+    target: Unit | None = None,
+    advance_m: float | None = None,
+) -> list[MoveIntent]:
+    """Walk each free unit forward in its lane. Fighting units stay."""
+    picks = fill_forward_picks(
+        state,
+        our_alliance,
+        fighting,
+        free,
+        [SidePick(unit.index, None, None, True) for unit in free],
+        facing,
+        reserved=reserved,
+        target=target,
+        advance_m=advance_m,
+    )
+    width = line_width(front.spacing)
+    orders: list[MoveIntent] = []
+    by_index = {unit.index: unit for unit in free}
+    for pick in picks:
+        if pick.spot is None:
+            continue
+        unit = by_index[pick.unit]
+        if distance(unit.x, unit.z, pick.spot[0], pick.spot[1]) <= 1.0:
+            continue
+        orders.append(
+            MoveIntent(
+                unit=pick.unit,
+                x=pick.spot[0],
+                z=pick.spot[1],
+                run=False,
+                angle=facing,
+                width=width,
+            )
+        )
+    return orders
+
+
 def side_report(picks: Sequence[SidePick]) -> str | None:
-    """``unit 2 → left of the fight, unit 9 holding (no free spot)``."""
+    """``unit 2 → left of the fight, unit 3 → musket range, unit 9 holding``."""
     if not picks:
         return None
     parts: list[str] = []
     for pick in picks:
-        if pick.holding or pick.spot is None or pick.side is None:
+        if pick.holding or pick.spot is None:
+            parts.append(f"unit {pick.unit} holding (no free spot)")
+        elif pick.kind == "forward":
+            parts.append(f"unit {pick.unit} → musket range")
+        elif pick.side is None:
             parts.append(f"unit {pick.unit} holding (no free spot)")
         else:
             parts.append(f"unit {pick.unit} → {pick.side} of the fight")

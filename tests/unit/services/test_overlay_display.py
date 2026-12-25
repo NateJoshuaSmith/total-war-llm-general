@@ -309,6 +309,9 @@ def test_marked_phrases_cover_the_known_marks_and_unknown_marks_fall_back() -> N
     assert describe_staff({"action": "move", "unit": 5, "mark": "side"}) == (
         "Unit 5 moves up beside the fight"
     )
+    assert describe_staff({"action": "move", "unit": 5, "mark": "forward"}) == (
+        "Unit 5 moves up to musket range"
+    )
     assert describe_staff({"action": "attack", "unit": 1, "target": 9, "mark": "cavalry"}) == (
         "Unit 1: cavalry charge"
     )

@@ -14,7 +14,7 @@ Keep a solid infantry line. Prefer `line_advance` and `line_attack` over single-
 
 Fight enemy infantry in front first. Never march past enemy infantry. Openings are hints, not orders.
 
-Line infantry fight as a group: the bridge moves free units beside the fight. You don't move single line units.
+Line infantry fight as a group: the bridge moves free units up to musket range. You don't move single line units.
 
 In contact, stand and fight. Never wait for the line to form while fighting. A fighting unit stays and fires.
 
@@ -24,7 +24,7 @@ When `enemy front` says closing within 200 m, don't advance: hold and fire. Adva
 2. `cav300` lists enemy cavalry: do nothing new. The game squares units itself. Do not advance.
 3. Every unit that is not `art` and not the general: `fire_at_will` on, once. Never `attack` enemy infantry with infantry.
 4. When no infantry unit of ours has an enemy in `within150`, do not move single units. When `situation` says waiting does not win, or the enemy holds still, `line_advance` or `line_attack` the infantry in front. Don't just hold. Wait only with a named trigger. The bridge moves the guns up behind the row.
-5. When at least one of our infantry units has an enemy in `within150`, `line_attack` that enemy. Free line units move up beside the fight on their own.
+5. When at least one of our infantry units has an enemy in `within150`, `line_attack` that enemy. Free line units walk up to musket range on their own.
 6. `battle` reads `winning`, `cav300` is none: `line_advance` about 60 m, then wait 3 minutes. If `battle` is level, advance once after the lines have held 3 minutes. If enemy infantry is marching at us, hold and name that trigger.
 7. An enemy unit listed routing or under 35%, and one of ours has at least twice its men: `attack` it with that unit. Otherwise never melee.
 8. Units in `idle` need a job from steps 3 to 7. Walk when no enemy is within 150 m; the bridge makes units run when one is.
