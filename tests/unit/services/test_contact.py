@@ -404,19 +404,25 @@ def test_the_march_halts_once_with_mark_line_halt(
     )
     _drop(tmp_path, 5, [])
     halted = decider.decide(closing, "ignored")
-    groups = _groups(halted.orders)
-    assert len(groups) == 1
-    assert groups[0].z == pytest.approx(80.0)
+    assert _groups(halted.orders) == []
+    assert _moved_units(halted.orders) == set()
+    halts = [order for order in halted.orders if isinstance(order, HaltIntent)]
+    assert {order.unit for order in halts} == {3, 5, 6}
+    assert len(halts) == 3
     accepted = _result(tmp_path)["accepted"]
     assert isinstance(accepted, list)
-    assert any(isinstance(item, dict) and item.get("mark") == "line-halt" for item in accepted)
+    halt_marks = [
+        item for item in accepted if isinstance(item, dict) and item.get("mark") == "line-halt"
+    ]
+    assert len(halt_marks) == 3
+    assert all(item.get("action") == "halt" for item in halt_marks)
     _drop(tmp_path, 6, [])
     again = decider.decide(_state(*closing.units, tick=6), "ignored")
     accepted = _result(tmp_path)["accepted"]
     assert isinstance(accepted, list)
     assert not any(isinstance(item, dict) and item.get("mark") == "line-halt" for item in accepted)
     assert _groups(again.orders) == []
-    assert describe_staff({"action": "group_move", "units": [3, 5, 6], "mark": "line-halt"}) == (
+    assert describe_staff({"action": "halt", "unit": 3, "mark": "line-halt"}) == (
         "The line halts and fights"
     )
 
@@ -463,7 +469,8 @@ def test_an_engaged_line_sends_no_line_march(
     assert not any(isinstance(item, dict) and item.get("mark") == "line-march" for item in accepted)
     halt = [item for item in accepted if isinstance(item, dict) and item.get("mark") == "line-halt"]
     groups = _groups(sent.orders)
-    assert groups == [] or (len(groups) == 1 and len(halt) == 1)
+    assert groups == []
+    assert halt == [] or all(item.get("action") == "halt" for item in halt)
 
 
 def test_clamp_line_short_pulls_the_centre_back() -> None:
@@ -568,7 +575,7 @@ def test_line_ignores_an_enemy_behind_the_current_line(
         _unit(2, 5, _share_x(1), 360),
         _unit(2, 6, _share_x(2), 360),
         _unit(1, 4, 0, 50),
-        _unit(1, 7, 0, 400),
+        _unit(1, 7, 0, 500),
         tick=4,
     )
     _drop(tmp_path, 4, [{"action": "line", "z": 250}])
@@ -773,10 +780,9 @@ def test_line_attack_moves_only_free_units_when_partly_in_contact(
     sent = decider.decide(contact, "ignored")
     moved = _moved_units(sent.orders)
     assert 6 not in moved and 7 not in moved
-    assert {3, 5} <= moved
-    notes = _result(tmp_path).get("notes")
-    assert isinstance(notes, list)
-    assert any("line_attack: units 3, 5 move up; 6, 7 are fighting" in str(note) for note in notes)
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    assert moved == set()
+    assert "the line is fighting: it stands where it is" in reasons
 
 
 def test_line_advance_moves_only_free_units_when_partly_in_contact(
@@ -798,10 +804,9 @@ def test_line_advance_moves_only_free_units_when_partly_in_contact(
     sent = decider.decide(contact, "ignored")
     moved = _moved_units(sent.orders)
     assert 6 not in moved and 7 not in moved
-    assert {3, 5} <= moved
-    notes = _result(tmp_path).get("notes")
-    assert isinstance(notes, list)
-    assert any("line_advance: units 3, 5 move up; 6, 7 are fighting" in str(note) for note in notes)
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    assert moved == set()
+    assert "the line is fighting: it stands where it is" in reasons
 
 
 def test_line_advance_is_refused_when_every_line_unit_is_fighting(
@@ -980,19 +985,132 @@ def test_partial_line_advance_sends_free_units_to_their_full_row_slots(
     decider = _decider(tmp_path, book)
     _form_eight(tmp_path, decider)
     contact = _state(
-        *[_unit(2, unit, x, 206.0) for unit, x in zip(_EIGHT, _EIGHT_X, strict=True)],
-        _unit(1, 11, 250.0, 230.0),
+        _unit(2, 2, -175.0, 300.0),
+        _unit(2, 3, -125.0, 300.0),
+        _unit(2, 4, -75.0, 250.0),
+        _unit(2, 5, -25.0, 206.0),
+        _unit(2, 6, 25.0, 206.0),
+        _unit(2, 7, 75.0, 206.0),
+        _unit(2, 8, 125.0, 206.0),
+        _unit(2, 9, 175.0, 206.0),
+        _unit(1, 11, 75.0, 146.0),
+        _unit(1, 12, 125.0, 146.0),
+        _unit(1, 13, 175.0, 146.0),
         tick=6,
     )
-    _drop(tmp_path, 6, [{"action": "line_advance", "distance": 60}])
-    sent = decider.decide(contact, "ignored")
+    _drop(tmp_path, 6, [])
+    decider.decide(contact, "ignored")
+    _drop(tmp_path, 7, [{"action": "line_advance", "distance": 60}])
+    sent = decider.decide(_state(*contact.units, tick=7), "ignored")
     moved = _moved_units(sent.orders)
-    fighting = {unit for unit in _EIGHT if unit not in moved}
-    assert fighting
     assert moved
-    assert moved.isdisjoint(fighting)
+    assert moved.isdisjoint({5, 6, 7, 8, 9})
     _assert_slots(
         sent.orders,
-        {unit: (_EIGHT_X[_EIGHT.index(unit)], 146.0) for unit in moved},
+        {unit: (_EIGHT_X[_EIGHT.index(unit)], 206.0) for unit in moved},
         180.0,
     )
+    notes = _result(tmp_path).get("notes")
+    assert isinstance(notes, list)
+    assert any("close up beside the fighting units" in str(note) for note in notes)
+
+
+def test_a_halt_in_contact_stops_each_line_unit_and_moves_nobody(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    start = _state(
+        _unit(2, 3, _share_x(0), 0),
+        _unit(2, 5, _share_x(1), 0),
+        _unit(2, 6, _share_x(2), 0),
+        _unit(1, 4, 0, 500),
+    )
+    book = _book(3, 5, 6)
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(start, "ignored")
+    closing = _state(
+        _unit(2, 3, _share_x(0), 80),
+        _unit(2, 5, _share_x(1), 80),
+        _unit(2, 6, _share_x(2), 80),
+        _unit(1, 4, _share_x(0), 80 + 50),
+        _unit(1, 7, _share_x(1), 80 + 50),
+        _unit(1, 8, _share_x(2), 80 + 50),
+        tick=5,
+    )
+    _drop(tmp_path, 5, [])
+    halted = decider.decide(closing, "ignored")
+    assert _groups(halted.orders) == []
+    assert not any(isinstance(order, MoveIntent) for order in halted.orders)
+    halts = [order for order in halted.orders if isinstance(order, HaltIntent)]
+    assert sorted(order.unit for order in halts) == [3, 5, 6]
+
+
+def _decision_112_contact(*, lag_ends: bool) -> BattleState:
+    ends_z = 280.0 if lag_ends else 206.0
+    return _state(
+        _unit(2, 2, -175.0, ends_z),
+        _unit(2, 3, -125.0, 206.0),
+        _unit(2, 4, -75.0, 206.0),
+        _unit(2, 5, -25.0, 206.0),
+        _unit(2, 6, 25.0, 206.0),
+        _unit(2, 7, 75.0, 206.0),
+        _unit(2, 8, 125.0, 206.0),
+        _unit(2, 9, 175.0, ends_z),
+        _unit(1, 11, -75.0, 120.0),
+        _unit(1, 12, -25.0, 120.0),
+        _unit(1, 13, 25.0, 120.0),
+        _unit(1, 14, 75.0, 120.0),
+        tick=6,
+    )
+
+
+def test_decision_112_line_attack_does_not_turn_or_leave_the_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    book = _book(*_EIGHT)
+    decider = _decider(tmp_path, book)
+    _form_eight(tmp_path, decider)
+    contact = _decision_112_contact(lag_ends=True)
+    _drop(tmp_path, 6, [])
+    decider.decide(contact, "ignored")
+    _drop(tmp_path, 7, [{"action": "line_attack", "target": 11}])
+    sent = decider.decide(_state(*contact.units, tick=7), "ignored")
+    moved = _moved_units(sent.orders)
+    assert moved == {2, 9}
+    slots = _order_slots(sent.orders)
+    for unit, (x, z, angle) in slots.items():
+        assert angle == pytest.approx(180.0)
+        assert abs(z - 206.0) <= 30.0
+        if unit == 9:
+            assert z >= 206.0 - 1.0
+        del x
+    notes = _result(tmp_path).get("notes")
+    assert isinstance(notes, list)
+    assert any(
+        "line_attack: units 2, 9 close up beside the fighting units" in str(note) for note in notes
+    )
+    assert any("3 to 8 are fighting" in str(note) for note in notes)
+
+
+def test_decision_112_formed_ends_refuse_a_line_attack_that_would_turn_the_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    book = _book(*_EIGHT)
+    decider = _decider(tmp_path, book)
+    _form_eight(tmp_path, decider)
+    contact = _decision_112_contact(lag_ends=False)
+    _drop(tmp_path, 6, [{"action": "line_attack", "target": 11}])
+    sent = decider.decide(contact, "ignored")
+    slots = _order_slots(sent.orders)
+    for _unit, (_x, z, angle) in slots.items():
+        assert angle == pytest.approx(180.0)
+        assert abs(z - 206.0) <= 30.0
+        assert z >= 205.0
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    assert "the line is fighting: it stands where it is" in reasons
+    assert _moved_units(sent.orders) == set()
+    assert slots == {}
