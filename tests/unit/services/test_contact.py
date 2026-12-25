@@ -17,15 +17,16 @@ from tw_general.services.contact import (
     clamp_first_line_ahead,
     clamp_line_short,
     clamp_pose_short,
+    free_reform_orders,
     line_in_contact,
     threat_foes,
     unit_in_combat,
 )
 from tw_general.services.line_march import row_march_width
 from tw_general.services.line_order import LineFront, group_slot_at, line_width
-from tw_general.services.line_orders import line_row_facing
 from tw_general.services.order_validator import OrderValidator
 from tw_general.services.overlay_display import describe_staff
+from tw_general.services.report import distance
 from tw_general.services.unit_abilities import AbilityBook
 
 _LINE = "Inf_Line_Austrian_German_Fusiliers"
@@ -722,19 +723,11 @@ def test_free_units_reform_beside_the_fighting_end(
     groups = _groups(sent.orders)
     assert len(groups) == 1
     assert set(groups[0].units) == {3, 5}
-    front = LineFront()
-    front.form(200, 0, 82, [3, 5, 6, 7])
-    facing = line_row_facing(contact, 2, front)
-    fighting = [unit for unit in contact.units if unit.index in {6, 7}]
-    centre = (
-        sum(unit.x for unit in fighting) / 2,
-        sum(unit.z for unit in fighting) / 2,
-    )
     width = row_march_width(82, 4)
-    slots = [group_slot_at(centre[0], centre[1], facing, width, 4, index) for index in (0, 1)]
+    slots = [group_slot_at(0.0, 200.0, 0.0, width, 4, index) for index in (0, 1)]
     assert groups[0].x == pytest.approx(sum(slot[0] for slot in slots) / 2)
     assert groups[0].z == pytest.approx(sum(slot[1] for slot in slots) / 2)
-    assert groups[0].angle == pytest.approx(facing)
+    assert groups[0].angle == pytest.approx(0.0)
 
 
 def test_every_fighting_line_unit_sends_no_resend(
@@ -870,3 +863,136 @@ def test_clamp_first_line_ahead_caps_a_far_spot() -> None:
     )
     assert kept.z == 160
     assert none is None
+
+
+_EIGHT = (2, 3, 4, 5, 6, 7, 8, 9)
+_EIGHT_X = (-175.0, -125.0, -75.0, -25.0, 25.0, 75.0, 125.0, 175.0)
+
+
+def _eight_front() -> LineFront:
+    front = LineFront()
+    front.form(206.0, 0.0, 82.0, list(_EIGHT))
+    front.angle = 180.0
+    front.axis = 90.0
+    return front
+
+
+def _order_slots(orders: list[object]) -> dict[int, tuple[float, float, float]]:
+    found: dict[int, tuple[float, float, float]] = {}
+    for order in orders:
+        if isinstance(order, MoveIntent) and order.angle is not None:
+            found[order.unit] = (order.x, order.z, order.angle)
+        elif isinstance(order, GroupMoveIntent):
+            count = len(order.units)
+            for index, unit in enumerate(order.units):
+                x, z = group_slot_at(order.x, order.z, order.angle, order.width, count, index)
+                found[unit] = (x, z, order.angle)
+    return found
+
+
+def _assert_slots(
+    orders: list[object],
+    expected: dict[int, tuple[float, float]],
+    facing: float,
+) -> None:
+    slots = _order_slots(orders)
+    assert set(slots) == set(expected)
+    for unit, (x, z) in expected.items():
+        got_x, got_z, angle = slots[unit]
+        assert distance(got_x, got_z, x, z) <= 10.0
+        assert angle == pytest.approx(facing)
+
+
+def test_free_units_reform_beside_the_right_fighting_end() -> None:
+    book = _book(*_EIGHT)
+    front = _eight_front()
+    state = _state(
+        _unit(2, 2, -175.0, 300.0),
+        _unit(2, 3, -125.0, 300.0),
+        _unit(2, 4, -75.0, 250.0),
+        _unit(2, 5, -25.0, 206.0),
+        _unit(2, 6, 25.0, 206.0),
+        _unit(2, 7, 75.0, 206.0),
+        _unit(2, 8, 125.0, 206.0),
+        _unit(2, 9, 175.0, 206.0),
+        _unit(1, 11, 75.0, 146.0),
+        _unit(1, 12, 125.0, 146.0),
+        _unit(1, 13, 175.0, 146.0),
+    )
+    orders = free_reform_orders(state, 2, front, abilities=book, facing=180.0)
+    _assert_slots(
+        orders,
+        {2: (-175.0, 206.0), 3: (-125.0, 206.0), 4: (-75.0, 206.0)},
+        180.0,
+    )
+
+
+def test_free_units_reform_beside_the_left_fighting_end() -> None:
+    book = _book(*_EIGHT)
+    front = _eight_front()
+    state = _state(
+        _unit(2, 2, -175.0, 206.0),
+        _unit(2, 3, -125.0, 206.0),
+        _unit(2, 4, -75.0, 206.0),
+        _unit(2, 5, -25.0, 206.0),
+        _unit(2, 6, 25.0, 250.0),
+        _unit(2, 7, 75.0, 300.0),
+        _unit(2, 8, 125.0, 300.0),
+        _unit(2, 9, 175.0, 300.0),
+        _unit(1, 11, -175.0, 146.0),
+        _unit(1, 12, -125.0, 146.0),
+        _unit(1, 13, -75.0, 146.0),
+    )
+    orders = free_reform_orders(state, 2, front, abilities=book, facing=180.0)
+    moved = _moved_units(orders)
+    assert moved <= {6, 7, 8, 9}
+    assert {7, 8, 9} <= moved
+    _assert_slots(
+        orders,
+        {unit: (_EIGHT_X[_EIGHT.index(unit)], 206.0) for unit in moved},
+        180.0,
+    )
+
+
+def _form_eight(tmp_path: Path, decider: CommanderDecider) -> None:
+    start = _state(
+        *[_unit(2, unit, x, 360.0) for unit, x in zip(_EIGHT, _EIGHT_X, strict=True)],
+        _unit(1, 11, 0.0, -360.0),
+        tick=4,
+    )
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 206}])
+    decider.decide(start, "ignored")
+    arrived = _state(
+        *[_unit(2, unit, x, 206.0) for unit, x in zip(_EIGHT, _EIGHT_X, strict=True)],
+        _unit(1, 11, 0.0, -360.0),
+        tick=5,
+    )
+    _drop(tmp_path, 5, [])
+    decider.decide(arrived, "ignored")
+
+
+def test_partial_line_advance_sends_free_units_to_their_full_row_slots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    book = _book(*_EIGHT)
+    decider = _decider(tmp_path, book)
+    _form_eight(tmp_path, decider)
+    contact = _state(
+        *[_unit(2, unit, x, 206.0) for unit, x in zip(_EIGHT, _EIGHT_X, strict=True)],
+        _unit(1, 11, 250.0, 230.0),
+        tick=6,
+    )
+    _drop(tmp_path, 6, [{"action": "line_advance", "distance": 60}])
+    sent = decider.decide(contact, "ignored")
+    moved = _moved_units(sent.orders)
+    fighting = {unit for unit in _EIGHT if unit not in moved}
+    assert fighting
+    assert moved
+    assert moved.isdisjoint(fighting)
+    _assert_slots(
+        sent.orders,
+        {unit: (_EIGHT_X[_EIGHT.index(unit)], 146.0) for unit in moved},
+        180.0,
+    )

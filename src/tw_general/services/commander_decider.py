@@ -55,10 +55,12 @@ from tw_general.services.contact import (
     clamp_first_line_ahead,
     clamp_line_short,
     clamp_pose_short,
+    contact_facing,
     fighting_reason,
     free_reform_orders,
     line_in_contact,
     line_row_units,
+    orders_to_row_slots,
     our_front_point,
     row_centre,
     split_line_contact,
@@ -931,6 +933,10 @@ class CommanderDecider:
                 return [], []
             if any(isinstance(order, GroupMoveIntent) for order in accepted):
                 return [], []
+            facing = contact_facing(
+                self._line_front,
+                self._line_march.angle if self._line_march.active() else None,
+            )
             proposed = free_reform_orders(
                 state,
                 self._our_alliance,
@@ -938,6 +944,7 @@ class CommanderDecider:
                 abilities=self._abilities,
                 squared=self._squared,
                 skip=ordered,
+                facing=facing,
             )
             if not proposed:
                 return [], []
@@ -1311,22 +1318,43 @@ class CommanderDecider:
             self._line_front,
             squared=self._squared,
         )
+        run = bool(movers and getattr(movers[0], "run", False))
         if partial and movers:
             free_ids = {unit.index for unit in free}
-            units = [unit for unit in units if unit in free_ids]
-        run = bool(movers and getattr(movers[0], "run", False))
-        order = group_for_pose(units, self._line_front, pose, run=run)
-        if order is None:
-            return [], rejected
-        self._line_march.start(
-            units if len(units) >= 2 else [],
-            started_s=state.tick * SCRIPT_TICK_S,
-            x_center=pose[0],
-            z=pose[1],
-            spacing=self._line_front.spacing,
-            angle=pose[2],
-        )
-        proposed.append(order)
+            movers_ids = [unit for unit in units if unit in free_ids]
+            proposed.extend(
+                orders_to_row_slots(
+                    movers_ids,
+                    units,
+                    (pose[0], pose[1]),
+                    pose[2],
+                    self._line_front.spacing,
+                    run=run,
+                )
+            )
+            if not proposed:
+                return [], rejected
+            self._line_march.start(
+                movers_ids if len(movers_ids) >= 2 else [],
+                started_s=state.tick * SCRIPT_TICK_S,
+                x_center=pose[0],
+                z=pose[1],
+                spacing=self._line_front.spacing,
+                angle=pose[2],
+            )
+        else:
+            order = group_for_pose(units, self._line_front, pose, run=run)
+            if order is None:
+                return [], rejected
+            self._line_march.start(
+                units if len(units) >= 2 else [],
+                started_s=state.tick * SCRIPT_TICK_S,
+                x_center=pose[0],
+                z=pose[1],
+                spacing=self._line_front.spacing,
+                angle=pose[2],
+            )
+            proposed.append(order)
         extra = self._validator.validate(
             state,
             self._our_alliance,
@@ -1743,7 +1771,10 @@ class CommanderDecider:
         if line is None:
             return [], []
         hold = line.model_copy(update={"x_center": centre[0], "z": centre[1]})
-        angle = line_row_facing(state, self._our_alliance, self._line_front)
+        angle = contact_facing(
+            self._line_front,
+            self._line_march.angle if self._line_march.active() else None,
+        )
         group_ids = [unit.index for unit in row]
         group = group_march(group_ids, hold, angle)
         if group is None:

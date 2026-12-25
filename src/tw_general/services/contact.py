@@ -6,8 +6,8 @@ import math
 from collections.abc import Collection, Sequence
 
 from tw_general.models.battle_state import BattleState, Unit, UnitType
-from tw_general.models.decision import LineIntent, MoveIntent, OrderIntent
-from tw_general.services.line_march import group_march, row_march_width
+from tw_general.models.decision import GroupMoveIntent, LineIntent, MoveIntent, OrderIntent
+from tw_general.services.line_march import row_march_width
 from tw_general.services.line_order import (
     LineFront,
     enemy_centroid,
@@ -16,7 +16,6 @@ from tw_general.services.line_order import (
     line_facing,
     line_width,
 )
-from tw_general.services.line_orders import line_row_facing
 from tw_general.services.report import distance
 from tw_general.services.unit_abilities import AbilityBook
 
@@ -136,6 +135,105 @@ def units_phrase(ids: Sequence[int]) -> str:
     return ", ".join(str(unit) for unit in ordered)
 
 
+def contact_facing(front: LineFront, march_angle: float | None = None) -> float:
+    """Keep the line's current shared facing while any unit is fighting."""
+    if march_angle is not None:
+        return march_angle
+    return front.angle
+
+
+def full_row_slots(
+    centre: tuple[float, float],
+    facing: float,
+    spacing: float,
+    count: int,
+) -> list[tuple[float, float]]:
+    """Full-row slots around ``centre``, in slot order."""
+    width = row_march_width(spacing, count)
+    return [
+        group_slot_at(centre[0], centre[1], facing, width, count, index) for index in range(count)
+    ]
+
+
+def anchored_row_centre(
+    fighting: Sequence[Unit],
+    row: Sequence[Unit],
+    facing: float,
+    spacing: float,
+) -> tuple[float, float] | None:
+    """Centre that puts the fighting units' slots on where they stand."""
+    if not fighting or not row:
+        return None
+    width = row_march_width(spacing, len(row))
+    index_of = {unit.index: index for index, unit in enumerate(row)}
+    offsets: list[tuple[float, float]] = []
+    for unit in fighting:
+        index = index_of.get(unit.index)
+        if index is None:
+            continue
+        offsets.append(group_slot_at(0.0, 0.0, facing, width, len(row), index))
+    if not offsets:
+        return None
+    mean_pos = row_centre(fighting)
+    if mean_pos is None:
+        return None
+    mean_off = (
+        sum(spot[0] for spot in offsets) / len(offsets),
+        sum(spot[1] for spot in offsets) / len(offsets),
+    )
+    return (mean_pos[0] - mean_off[0], mean_pos[1] - mean_off[1])
+
+
+def orders_to_row_slots(
+    movers: Sequence[int],
+    row: Sequence[int],
+    centre: tuple[float, float],
+    facing: float,
+    spacing: float,
+    *,
+    run: bool = False,
+) -> list[OrderIntent]:
+    """Send each mover to its own slot in the full row."""
+    if not movers or not row:
+        return []
+    slots = {
+        unit: spot
+        for unit, spot in zip(row, full_row_slots(centre, facing, spacing, len(row)), strict=True)
+    }
+    ordered = [unit for unit in row if unit in set(movers) and unit in slots]
+    if not ordered:
+        return []
+    width = row_march_width(spacing, len(row))
+    share = width / len(row)
+    orders: list[OrderIntent] = []
+    for run_ids in _consecutive_runs(ordered, list(row)):
+        if len(run_ids) == 1:
+            slot = slots[run_ids[0]]
+            orders.append(
+                MoveIntent(
+                    unit=run_ids[0],
+                    x=slot[0],
+                    z=slot[1],
+                    run=run,
+                    angle=facing,
+                    width=line_width(spacing),
+                )
+            )
+            continue
+        dests = [slots[unit] for unit in run_ids]
+        orders.append(
+            GroupMoveIntent(
+                units=run_ids,
+                x=sum(spot[0] for spot in dests) / len(dests),
+                z=sum(spot[1] for spot in dests) / len(dests),
+                angle=facing,
+                width=share * len(run_ids),
+                run=run,
+            )
+        )
+    return orders
+
+
 def free_reform_orders(
     state: BattleState,
     our_alliance: int,
@@ -144,8 +242,9 @@ def free_reform_orders(
     abilities: AbilityBook | None = None,
     squared: Collection[int] = (),
     skip: Collection[int] = (),
+    facing: float | None = None,
 ) -> list[OrderIntent]:
-    """Walk free line units onto a row anchored on the fighting units."""
+    """Walk free line units onto a row anchored on the fighting units' own slots."""
     fighting, free = split_line_contact(
         state, our_alliance, front, abilities=abilities, squared=squared
     )
@@ -153,40 +252,24 @@ def free_reform_orders(
     free = [unit for unit in free if unit.index not in held]
     if not fighting or not free:
         return []
-    centre = row_centre(fighting)
+    row = line_row_units(state, our_alliance, front, abilities=abilities, squared=squared)
+    angle = contact_facing(front, facing)
+    centre = anchored_row_centre(fighting, row, angle, front.spacing)
     if centre is None:
         return []
-    row = line_row_units(state, our_alliance, front, abilities=abilities, squared=squared)
-    facing = line_row_facing(state, our_alliance, front)
-    width = row_march_width(front.spacing, len(row))
     slots = {
-        unit.index: group_slot_at(centre[0], centre[1], facing, width, len(row), index)
-        for index, unit in enumerate(row)
+        unit: spot
+        for unit, spot in zip(
+            [item.index for item in row],
+            full_row_slots(centre, angle, front.spacing, len(row)),
+            strict=True,
+        )
     }
     movers = [unit for unit in free if distance(unit.x, unit.z, *slots[unit.index]) > REFORM_SLOT_M]
     if not movers:
         return []
     ids = [unit.index for unit in row if unit.index in {item.index for item in movers}]
-    if len(ids) == 1:
-        slot = slots[ids[0]]
-        return [
-            MoveIntent(
-                unit=ids[0],
-                x=slot[0],
-                z=slot[1],
-                run=False,
-                angle=facing,
-                width=line_width(front.spacing),
-            )
-        ]
-    dests = [slots[index] for index in ids]
-    line = LineIntent(
-        z=sum(spot[1] for spot in dests) / len(dests),
-        x_center=sum(spot[0] for spot in dests) / len(dests),
-        spacing=front.spacing,
-    )
-    group = group_march(ids, line, facing)
-    return [] if group is None else [group]
+    return orders_to_row_slots(ids, [unit.index for unit in row], centre, angle, front.spacing)
 
 
 def along_facing(from_x: float, from_z: float, to_x: float, to_z: float, angle: float) -> float:
@@ -497,6 +580,25 @@ def _our_units(state: BattleState, our_alliance: int) -> dict[int, Unit]:
             continue
         found[unit.index] = unit
     return found
+
+
+def _consecutive_runs(ids: Sequence[int], row: Sequence[int]) -> list[list[int]]:
+    """Split movers into runs that sit next to each other in the full row."""
+    place = {unit: index for index, unit in enumerate(row)}
+    runs: list[list[int]] = []
+    current: list[int] = []
+    last: int | None = None
+    for unit in ids:
+        index = place[unit]
+        if last is None or index == last + 1:
+            current.append(unit)
+        else:
+            runs.append(current)
+            current = [unit]
+        last = index
+    if current:
+        runs.append(current)
+    return runs
 
 
 def _num(value: float) -> str:
