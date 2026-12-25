@@ -25,10 +25,15 @@ REFORM_WAIT_S = 20.0
 REFORM_SLOT_M = 30.0
 STOP_SHORT_M = 150.0
 FIRST_LINE_MAX_M = 250.0
-FRONT_CLOSE_M = 20.0
-FRONT_WINDOW_S = 30.0
+FRONT_CLOSE_M = 15.0
+FRONT_WINDOW_S = 15.0
+FRONT_HOLD_S = 15.0
+FRONT_KEEP_S = 18.0
+ENEMY_CLOSING_STOP_M = 200.0
 LINE_HALT_MARK = "line-halt"
+LINE_CLOSE_MARK = "line-close"
 LINE_FIGHTING = "the line is fighting: it stands where it is"
+ENEMY_CLOSING = "the enemy is closing: the line stands and fires"
 
 
 def fighting_reason(unit: int) -> str:
@@ -398,23 +403,61 @@ def our_front_point(
     )
 
 
+def line_front_facing(
+    state: BattleState,
+    our_alliance: int,
+    front: LineFront,
+) -> float:
+    x, z = our_front_point(state, our_alliance, front)
+    if front.has_template():
+        return front.angle
+    return line_facing(x, z, enemy_centroid(state, our_alliance))
+
+
+def nearest_ahead_enemy_infantry(
+    state: BattleState,
+    our_alliance: int,
+    front: LineFront,
+) -> Unit | None:
+    """Nearest living enemy infantry ahead of our line along the facing."""
+    x, z = our_front_point(state, our_alliance, front)
+    return _nearest_ahead_infantry(
+        state, our_alliance, x, z, line_front_facing(state, our_alliance, front)
+    )
+
+
 def enemy_front_gap(
     state: BattleState,
     our_alliance: int,
     front: LineFront,
 ) -> tuple[Unit, float, float] | None:
-    """Nearest living enemy infantry, its z, and metres ahead along our facing."""
+    """Nearest-ahead living enemy infantry, its z, and metres ahead along our facing."""
     x, z = our_front_point(state, our_alliance, front)
-    enemy = nearest_enemy_infantry(state, our_alliance, x, z)
+    facing = line_front_facing(state, our_alliance, front)
+    enemy = _nearest_ahead_infantry(state, our_alliance, x, z, facing)
     if enemy is None:
-        return None
-    facing = (
-        front.angle
-        if front.has_template()
-        else line_facing(x, z, enemy_centroid(state, our_alliance))
-    )
+        enemy = nearest_enemy_infantry(state, our_alliance, x, z)
+        if enemy is None:
+            return None
     gap = along_facing(x, z, enemy.x, enemy.z, facing)
     return enemy, enemy.z, gap
+
+
+def enemy_front_along(
+    state: BattleState,
+    our_alliance: int,
+    front: LineFront,
+    origin: tuple[float, float],
+    facing: float,
+) -> float | None:
+    """Nearest-ahead enemy infantry position along ``facing`` from a fixed origin."""
+    enemy = nearest_ahead_enemy_infantry(state, our_alliance, front)
+    if enemy is None:
+        seen = enemy_front_gap(state, our_alliance, front)
+        if seen is None:
+            return None
+        enemy = seen[0]
+    return along_facing(origin[0], origin[1], enemy.x, enemy.z, facing)
 
 
 class ContactTrack:
@@ -424,13 +467,23 @@ class ContactTrack:
         self.last_near_s: float | None = None
         self.had_contact = False
         self.halted = False
+        self.closing_halted = False
         self.front_history: list[tuple[float, float]] = []
+        self.front_origin: tuple[float, float] | None = None
+        self.front_facing: float | None = None
+        self.hold_since_s: float | None = None
+        self.line_blocked = False
 
     def clear(self) -> None:
         self.last_near_s = None
         self.had_contact = False
         self.halted = False
+        self.closing_halted = False
         self.front_history = []
+        self.front_origin = None
+        self.front_facing = None
+        self.hold_since_s = None
+        self.line_blocked = False
 
     def observe(
         self,
@@ -441,6 +494,7 @@ class ContactTrack:
         abilities: AbilityBook | None = None,
         squared: Collection[int] = (),
         now_s: float = 0.0,
+        game_s: float | None = None,
     ) -> None:
         in_contact = line_in_contact(
             state, our_alliance, front, abilities=abilities, squared=squared
@@ -458,12 +512,11 @@ class ContactTrack:
             self.last_near_s = now_s
         if not in_contact:
             self.halted = False
-        seen = enemy_front_gap(state, our_alliance, front)
-        if seen is not None:
-            self.front_history.append((now_s, seen[2]))
-            self.front_history = [
-                item for item in self.front_history if now_s - item[0] <= FRONT_WINDOW_S
-            ]
+        stamp = now_s if game_s is None else game_s
+        self._record_front(state, our_alliance, front, stamp)
+        self._note_hold(state, our_alliance, front, stamp)
+        if not self.closing_within(state, our_alliance, front, stamp):
+            self.closing_halted = False
 
     def reform_blocked(self, now_s: float) -> bool:
         if not self.had_contact or self.last_near_s is None:
@@ -503,16 +556,107 @@ class ContactTrack:
         if seen is None:
             return None
         _enemy, enemy_z, gap = seen
-        pace = "holding"
-        older = [item for item in self.front_history if now_s - item[0] >= FRONT_WINDOW_S - 0.05]
-        if older and older[0][1] - gap > FRONT_CLOSE_M:
-            pace = "closing"
-        elif self.front_history:
-            oldest = self.front_history[0]
-            if now_s - oldest[0] >= FRONT_WINDOW_S - 0.05 and oldest[1] - gap > FRONT_CLOSE_M:
-                pace = "closing"
+        pace = "closing" if self.enemy_is_closing(now_s) else "holding"
         ahead = max(gap, 0.0)
         return f"enemy front: z {_num(enemy_z)}, {_num(ahead)} m ahead, {pace}"
+
+    def enemy_is_closing(self, now_s: float) -> bool:
+        """True when the enemy front moved at least 15 m toward us in the last 15 s."""
+        if len(self.front_history) < 2:
+            return False
+        current = self.front_history[-1]
+        baseline = self._front_baseline(now_s)
+        if baseline is None:
+            return False
+        return baseline[1] - current[1] >= FRONT_CLOSE_M
+
+    def closing_within(
+        self,
+        state: BattleState,
+        our_alliance: int,
+        front: LineFront,
+        now_s: float,
+    ) -> bool:
+        """True when a closing enemy front is within 200 m ahead."""
+        if not self.enemy_is_closing(now_s):
+            return False
+        seen = enemy_front_gap(state, our_alliance, front)
+        if seen is None:
+            return False
+        gap = seen[2]
+        return 0.0 < gap <= ENEMY_CLOSING_STOP_M
+
+    def line_orders_blocked(
+        self,
+        state: BattleState,
+        our_alliance: int,
+        front: LineFront,
+        now_s: float,
+    ) -> bool:
+        """True while a close enemy is closing, or has held for less than 15 s."""
+        if self.closing_within(state, our_alliance, front, now_s):
+            return True
+        if not self.line_blocked:
+            return False
+        if self.hold_since_s is None:
+            return True
+        return now_s - self.hold_since_s < FRONT_HOLD_S
+
+    def _record_front(
+        self,
+        state: BattleState,
+        our_alliance: int,
+        front: LineFront,
+        now_s: float,
+    ) -> None:
+        if self.front_origin is None:
+            self.front_origin = our_front_point(state, our_alliance, front)
+            self.front_facing = line_front_facing(state, our_alliance, front)
+        origin = self.front_origin
+        facing = (
+            self.front_facing
+            if self.front_facing is not None
+            else line_front_facing(state, our_alliance, front)
+        )
+        along = enemy_front_along(state, our_alliance, front, origin, facing)
+        if along is None:
+            return
+        if self.front_history and self.front_history[-1][0] == now_s:
+            self.front_history[-1] = (now_s, along)
+        else:
+            self.front_history.append((now_s, along))
+        self.front_history = [
+            item for item in self.front_history if now_s - item[0] <= FRONT_KEEP_S
+        ]
+
+    def _front_baseline(self, now_s: float) -> tuple[float, float] | None:
+        older = [item for item in self.front_history if now_s - item[0] >= FRONT_WINDOW_S - 0.05]
+        if not older:
+            return None
+        return older[-1]
+
+    def _note_hold(
+        self,
+        state: BattleState,
+        our_alliance: int,
+        front: LineFront,
+        now_s: float,
+    ) -> None:
+        if self.closing_within(state, our_alliance, front, now_s):
+            self.line_blocked = True
+            self.hold_since_s = None
+            return
+        if not self.line_blocked:
+            return
+        if self.enemy_is_closing(now_s):
+            self.hold_since_s = None
+            return
+        if self.hold_since_s is None:
+            self.hold_since_s = now_s
+            return
+        if now_s - self.hold_since_s >= FRONT_HOLD_S:
+            self.line_blocked = False
+            self.hold_since_s = None
 
 
 def _living_enemy_infantry(state: BattleState, our_alliance: int) -> list[Unit]:

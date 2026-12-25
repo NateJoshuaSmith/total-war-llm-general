@@ -431,19 +431,17 @@ def test_enemy_front_text_closing_and_holding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
-    clock = _Clock()
     start, book = _formed_row(enemy_z=440)
-    decider = _decider(tmp_path, book, clock)
+    decider = _decider(tmp_path, book)
     decider.decide(start, "ignored")
     assert "enemy front: z 440, 240 m ahead, holding" in _report(tmp_path)
-    clock.now = 30.0
-    closer = _formed_row(enemy_z=410, tick=5)[0]
+    _stand(decider, start, 5, 8)
+    closer = _formed_row(enemy_z=420, tick=9)[0]
     decider.decide(closer, "ignored")
-    assert "enemy front: z 410, 210 m ahead, closing" in _report(tmp_path)
-    clock.now = 60.0
-    held = _formed_row(enemy_z=400, tick=6)[0]
-    decider.decide(held, "ignored")
-    assert "enemy front: z 400, 200 m ahead, holding" in _report(tmp_path)
+    assert "enemy front: z 420, 220 m ahead, closing" in _report(tmp_path)
+    held = _formed_row(enemy_z=420, tick=14)[0]
+    _stand(decider, held, 10, 14)
+    assert "enemy front: z 420, 220 m ahead, holding" in _report(tmp_path)
 
 
 def test_an_engaged_line_sends_no_line_march(
@@ -1114,3 +1112,172 @@ def test_decision_112_formed_ends_refuse_a_line_attack_that_would_turn_the_row(
     assert "the line is fighting: it stands where it is" in reasons
     assert _moved_units(sent.orders) == set()
     assert slots == {}
+
+
+def _stand(decider: CommanderDecider, state: BattleState, start: int, end: int) -> None:
+    for tick in range(start, end + 1):
+        decider.decide(_state(*state.units, tick=tick), "ignored")
+
+
+def _row_at(z: float, enemy_z: float, *, tick: int) -> BattleState:
+    return _state(
+        _unit(2, 3, _share_x(0), z),
+        _unit(2, 5, _share_x(1), z),
+        _unit(2, 6, _share_x(2), z),
+        _unit(1, 4, 0, enemy_z),
+        tick=tick,
+    )
+
+
+def test_enemy_front_moves_20_m_in_15_s_while_the_line_stands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    start, book = _formed_row(enemy_z=440)
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(start, "ignored")
+    _stand(decider, start, 5, 8)
+    closer = _formed_row(enemy_z=420, tick=9)[0]
+    decider.decide(closer, "ignored")
+    assert "enemy front: z 420, 220 m ahead, closing" in _report(tmp_path)
+
+
+def test_our_line_marching_40_m_while_the_enemy_stands_is_holding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    start, book = _behind_row(enemy_z=500)
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(start, "ignored")
+    for tick, z in ((5, 8.0), (6, 16.0), (7, 24.0), (8, 32.0), (9, 40.0)):
+        decider.decide(_row_at(z, 500, tick=tick), "ignored")
+    assert "holding" in _report(tmp_path)
+    assert "closing" not in _report(tmp_path).split("enemy front:")[-1]
+
+
+def test_closing_at_180_m_halts_a_line_march(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    start, book = _behind_row(enemy_z=400)
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    marched = decider.decide(start, "ignored")
+    assert _groups(marched.orders)
+    _stand(decider, _row_at(40, 400, tick=5), 5, 8)
+    close = _row_at(80, 380, tick=9)
+    _drop(tmp_path, 9, [])
+    halted = decider.decide(close, "ignored")
+    assert _groups(halted.orders) == []
+    assert not any(isinstance(order, MoveIntent) for order in halted.orders)
+    halts = [order for order in halted.orders if isinstance(order, HaltIntent)]
+    assert sorted(order.unit for order in halts) == [3, 5, 6]
+    notes = _result(tmp_path).get("notes")
+    assert isinstance(notes, list)
+    assert any("the enemy is closing: the line stands and fires" in str(note) for note in notes)
+    _drop(tmp_path, 10, [])
+    again = decider.decide(_state(*close.units, tick=10), "ignored")
+    assert _groups(again.orders) == []
+    assert describe_staff({"action": "halt", "unit": 3, "mark": "line-close"}) == (
+        "the enemy is closing: the line stands and fires"
+    )
+
+
+def test_closing_at_260_m_does_not_halt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    start, book = _behind_row(enemy_z=480)
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(start, "ignored")
+    _stand(decider, _row_at(40, 480, tick=5), 5, 8)
+    close = _row_at(80, 460, tick=9)
+    _drop(tmp_path, 9, [])
+    sent = decider.decide(close, "ignored")
+    halts = [order for order in sent.orders if isinstance(order, HaltIntent)]
+    assert halts == []
+    notes = _result(tmp_path).get("notes") or []
+    assert isinstance(notes, list)
+    assert not any("the enemy is closing: the line stands and fires" in str(note) for note in notes)
+
+
+def test_line_advance_is_refused_while_closing_then_accepted_after_holding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    start, book = _formed_row(enemy_z=370)
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(start, "ignored")
+    arrived = _row_at(200, 370, tick=5)
+    _drop(tmp_path, 5, [])
+    decider.decide(arrived, "ignored")
+    _stand(decider, arrived, 6, 8)
+    close = _row_at(200, 350, tick=9)
+    _drop(tmp_path, 9, [{"action": "line_advance", "distance": 40}])
+    refused = decider.decide(close, "ignored")
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    assert "the enemy is closing: the line stands and fires" in reasons
+    assert _groups(refused.orders) == []
+    held = _row_at(200, 350, tick=10)
+    _stand(decider, held, 10, 18)
+    _drop(tmp_path, 19, [{"action": "line_advance", "distance": 40}])
+    advanced = decider.decide(_state(*held.units, tick=19), "ignored")
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    assert "the enemy is closing: the line stands and fires" not in reasons
+    assert _groups(advanced.orders)
+
+
+def test_detach_of_a_free_end_unit_is_accepted_while_closing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    start, book = _formed_row(enemy_z=370)
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(start, "ignored")
+    arrived = _row_at(200, 370, tick=5)
+    _drop(tmp_path, 5, [])
+    decider.decide(arrived, "ignored")
+    _stand(decider, arrived, 6, 8)
+    close = _row_at(200, 350, tick=9)
+    _drop(tmp_path, 9, [{"action": "detach", "unit": 6}])
+    sent = decider.decide(close, "ignored")
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    assert "the enemy is closing: the line stands and fires" not in reasons
+    accepted = _result(tmp_path)["accepted"]
+    assert isinstance(accepted, list)
+    assert any(
+        isinstance(item, dict) and item.get("action") == "halt" and item.get("unit") == 6
+        for item in accepted
+    )
+    del sent
+
+
+def test_first_line_forms_in_place_when_the_enemy_is_closing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    start, book = _behind_row(enemy_z=200)
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _stand(decider, start, 5, 8)
+    close = _behind_row(enemy_z=180, tick=9)[0]
+    _drop(tmp_path, 9, [{"action": "line", "z": 160}])
+    sent = decider.decide(close, "ignored")
+    notes = _result(tmp_path).get("notes")
+    assert isinstance(notes, list)
+    assert any("the enemy is closing: the line stands and fires" in str(note) for note in notes)
+    groups = _groups(sent.orders)
+    if groups:
+        assert groups[0].z == pytest.approx(0.0)
+    else:
+        moves = [order for order in sent.orders if isinstance(order, MoveIntent)]
+        assert all(order.z == pytest.approx(0.0) for order in moves)
