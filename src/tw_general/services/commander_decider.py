@@ -946,7 +946,10 @@ class CommanderDecider:
         accepted: list[OrderIntent],
         owners: dict[int, str] | None,
     ) -> tuple[list[MoveIntent], list[dict[str, object]]]:
-        """Move free line units beside the fight. Fighting units stay."""
+        """Move free line units beside the fight. Fighting units stay.
+
+        While the enemy is closing, or has held for less than 15 s, send nothing.
+        """
         if self._wing is not None:
             return [], []
         fighting, free = split_line_contact(
@@ -958,6 +961,10 @@ class CommanderDecider:
         )
         if not free or (not fighting and not self._contact.had_contact):
             self._side_text = None
+            return [], []
+        if self._line_blocked(state):
+            self._side_text = None
+            self._forward_units = set()
             return [], []
         ordered = {
             unit

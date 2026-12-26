@@ -30,7 +30,6 @@ SIDE_SLOT_M = 30.0
 SIDE_RESEND_S = 15.0
 SIDE_STEPS = 8
 LANE_M = 45.0
-FORWARD_SIDE_M = 50.0
 FLANKING_OFF = "flanking is off for now: the line fights as a group"
 NO_FREE_MOVE = "the line is fighting: no free unit can move up"
 
@@ -94,8 +93,9 @@ def side_spot_orders(
     Fighting units are never moved. A free unit takes the nearest free spot on
     its own side of the fight first, and only within 150 m of where it stands.
     The other side is allowed only when that spot is also within 150 m. With no
-    such spot it walks forward in its own lane to musket range. With no forward
-    spot either it holds where it is.
+    such spot it walks forward in its own lane to musket range, but only when a
+    living enemy infantry unit is within 45 m sideways of that lane. With no
+    forward spot either it holds where it is.
     """
     tracks = {} if memory is None else memory
     fighting, free = split_line_contact(
@@ -360,9 +360,6 @@ def forward_spot(
         if dest_along <= along + 1.0:
             return None
     spot = point_at(across, dest_along, facing)
-    sideways = abs(across_facing(spot[0], spot[1], facing) - across)
-    if sideways > FORWARD_SIDE_M:
-        return None
     own_friends = [point for point in friends if distance(unit.x, unit.z, point[0], point[1]) > 0.1]
     if not forward_spot_is_free(
         spot,
@@ -382,7 +379,7 @@ def lane_enemy(
     *,
     target: Unit | None = None,
 ) -> Unit | None:
-    """Enemy in this lane, else the nearest living infantry still ahead."""
+    """Living enemy infantry in this lane, within 45 m sideways. None if the lane is empty."""
     unit_across = across_facing(unit.x, unit.z, facing)
     ahead = [
         enemy for enemy in enemies if _along_from(unit.x, unit.z, enemy.x, enemy.z, facing) > 0.0
@@ -394,17 +391,16 @@ def lane_enemy(
         for enemy in ahead
         if abs(across_facing(enemy.x, enemy.z, facing) - unit_across) <= LANE_M
     ]
-    if target is not None and any(enemy.index == target.index for enemy in ahead):
-        target_across = abs(across_facing(target.x, target.z, facing) - unit_across)
-        if target_across <= LANE_M:
-            return target
-    pool = in_lane or ahead
+    if target is not None and any(enemy.index == target.index for enemy in in_lane):
+        return target
+    if not in_lane:
+        return None
     closing = [
         enemy
-        for enemy in pool
+        for enemy in in_lane
         if _along_from(unit.x, unit.z, enemy.x, enemy.z, facing) > STAND_OFF_M
     ]
-    chosen = closing or pool
+    chosen = closing or in_lane
     return min(
         chosen,
         key=lambda enemy: (

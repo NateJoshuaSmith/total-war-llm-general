@@ -14,7 +14,7 @@ from tw_general.services.line_order import LineFront
 from tw_general.services.line_regroup import regroup_orders
 from tw_general.services.report import distance
 from tw_general.services.side_spot import (
-    FORWARD_SIDE_M,
+    LANE_M,
     SIDE_CLEAR_M,
     SIDE_REACH_M,
     SIDE_STEP_M,
@@ -40,6 +40,7 @@ _FLANK = "flanking is off for now: the line fights as a group"
 REPLAY = Path(__file__).resolve().parents[2] / "fixtures" / "replay" / "test9_side"
 TICK_194 = Path(__file__).resolve().parents[2] / "fixtures" / "replay" / "test9_tick194.txt"
 TICK_150 = Path(__file__).resolve().parents[2] / "fixtures" / "replay" / "test9_tick150.txt"
+TICK_140 = Path(__file__).resolve().parents[2] / "fixtures" / "replay" / "test9_tick140.txt"
 
 
 def _unit(
@@ -208,7 +209,7 @@ def test_no_side_spot_in_musket_range_walks_forward_in_lane() -> None:
         _unit(2, 4, -75.0, 200.0),
         _unit(2, 5, -25.0, 200.0),
     ]
-    enemy = _unit(1, 11, -50.0, 280.0)
+    enemy = _unit(1, 11, -175.0, 280.0)
     state = _state(*ours, enemy)
     book = _book(2, 4, 5)
     front = LineFront()
@@ -341,10 +342,10 @@ def test_tick_194_unit_3_gets_no_order_when_the_spot_is_across_the_line() -> Non
         sideways = abs(
             across_facing(order.x, order.z, 180.0) - across_facing(unit.x, unit.z, 180.0)
         )
-        assert sideways <= FORWARD_SIDE_M
+        assert sideways <= LANE_M
 
 
-def test_tick_150_units_3_to_6_walk_forward_in_their_lanes() -> None:
+def test_tick_150_units_3_to_6_hold_when_nothing_is_in_their_lane() -> None:
     state = parse_state(TICK_150.read_text(encoding="ascii"))
     front = LineFront()
     ours = [
@@ -365,21 +366,39 @@ def test_tick_150_units_3_to_6_walk_forward_in_their_lanes() -> None:
     assert {unit.index for unit in free} >= {3, 4, 5, 6}
     orders, picks = side_spot_orders(state, 1, front, facing=183.2)
     by_unit = {order.unit: order for order in orders}
-    assert {3, 4, 5, 6} <= set(by_unit)
-    dests: list[tuple[float, float]] = []
     for unit_id in (3, 4, 5, 6):
-        unit = next(item for item in ours if item.index == unit_id)
-        order = by_unit[unit_id]
-        sideways = abs(
-            across_facing(order.x, order.z, 183.2) - across_facing(unit.x, unit.z, 183.2)
-        )
-        assert sideways <= FORWARD_SIDE_M
+        assert unit_id not in by_unit
         pick = next(item for item in picks if item.unit == unit_id)
-        assert pick.kind == "forward"
-        dests.append((order.x, order.z))
-    for index, first in enumerate(dests):
-        for second in dests[index + 1 :]:
-            assert distance(first[0], first[1], second[0], second[1]) >= SIDE_CLEAR_M
+        assert pick.holding
+        assert pick.spot is None
+        assert pick.kind != "forward"
+
+
+def test_tick_140_unit_3_gets_no_forward_move() -> None:
+    state = parse_state(TICK_140.read_text(encoding="ascii"))
+    unit3 = next(unit for unit in state.units if unit.alliance == 1 and unit.index == 3)
+    assert unit3.x == pytest.approx(-124.4, abs=0.1)
+    assert unit3.z == pytest.approx(179.7, abs=0.1)
+    front = LineFront()
+    ours = [
+        unit
+        for unit in state.units
+        if unit.alliance == 1 and unit.army == 1 and unit.type is UnitType.inf and unit.men > 0
+    ]
+    ordered = sorted(ours, key=lambda unit: (unit.x, unit.index))
+    front.form(
+        sum(unit.z for unit in ordered) / len(ordered),
+        0.0,
+        82.0,
+        [unit.index for unit in ordered],
+    )
+    front.angle = 181.0
+    orders, picks = side_spot_orders(state, 1, front, facing=181.0)
+    pick3 = next(pick for pick in picks if pick.unit == 3)
+    assert pick3.kind != "forward"
+    assert pick3.holding
+    assert pick3.spot is None
+    assert not any(order.unit == 3 for order in orders)
 
 
 def test_replay_side_spots_keep_line_destinations_45_m_apart() -> None:

@@ -1339,3 +1339,42 @@ def test_line_attack_walks_free_units_forward_when_part_of_the_line_is_fighting(
             start = next(unit for unit in contact.units if unit.index == order.unit)
             assert abs(order.x - start.x) <= 50.0
             assert order.z > start.z
+
+
+def test_no_side_or_forward_moves_while_the_enemy_is_closing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
+    start, book = _formed_row(enemy_z=500)
+    decider = _decider(tmp_path, book)
+    decider.decide(start, "ignored")
+    _drop(tmp_path, 4, [{"action": "line", "z": 200}])
+    decider.decide(start, "ignored")
+    contact = _formed_row(enemy_z=250, tick=5)[0]
+    _drop(tmp_path, 5, [])
+    decider.decide(contact, "ignored")
+    pulled = _formed_row(enemy_z=370, tick=6)[0]
+    _drop(tmp_path, 6, [])
+    decider.decide(pulled, "ignored")
+    _stand(decider, pulled, 7, 10)
+    close = _formed_row(enemy_z=350, tick=11)[0]
+    _drop(tmp_path, 11, [])
+    sent = decider.decide(close, "ignored")
+    assert "closing" in _report(tmp_path)
+    line_moves = [
+        order for order in sent.orders if isinstance(order, MoveIntent) and order.unit in {3, 5, 6}
+    ]
+    assert line_moves == []
+    accepted = _result(tmp_path)["accepted"]
+    assert isinstance(accepted, list)
+    assert not any(
+        isinstance(item, dict) and item.get("mark") in {"side", "forward"} for item in accepted
+    )
+    _drop(tmp_path, 12, [{"action": "line_advance", "distance": 40}])
+    refused = decider.decide(_state(*close.units, tick=12), "ignored")
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    assert "the enemy is closing: the line stands and fires" in reasons
+    assert _groups(refused.orders) == []
+    assert not any(
+        isinstance(order, MoveIntent) and order.unit in {3, 5, 6} for order in refused.orders
+    )
