@@ -1,8 +1,6 @@
 from tw_general.models.battle_state import BattleState, Unit, UnitType
 from tw_general.services.opportunities import (
     CAVALRY_FREE_M,
-    FLANK_NEAR_M,
-    FLANK_OPEN_M,
     GUN_GUARD_M,
     GUN_LINE_SLACK_M,
     opportunities,
@@ -90,37 +88,13 @@ def test_wavering_on_and_off_just_past_the_limit() -> None:
     assert not any("wavering" in line for line in early)
 
 
-def test_open_flank_on_and_off_just_past_the_limit() -> None:
+def test_the_report_has_no_open_flank_opening() -> None:
     enemy = _unit(1, 5, 0, 0, bearing=0.0)
-    # bearing 0 faces +z. Right is +x, left is -x.
-    clear_right = _unit(2, 3, FLANK_OPEN_M + 0.1, 0)
-    clear_left = _unit(2, 4, -(FLANK_OPEN_M + 0.1), 0)
-    close_right = _unit(2, 3, FLANK_OPEN_M, 0)
-    close_left = _unit(2, 4, -FLANK_OPEN_M, 0)
-    on = opportunities(_state(clear_right, clear_left, enemy), 2)
-    off = opportunities(_state(close_right, close_left, enemy), 2)
-    assert any("flank" in line and "open" in line for line in on)
-    assert not any("flank" in line for line in off)
-
-
-def test_no_flank_line_when_the_armies_are_far_apart() -> None:
-    ours = _unit(2, 3, 0, 600)
-    enemy = _unit(1, 5, 0, 0, bearing=0.0)
-    found = opportunities(_state(ours, enemy), 2)
-    assert not any("flank" in line for line in found)
-
-
-def test_no_flank_line_for_a_unit_in_the_middle_of_their_line() -> None:
-    left = _unit(1, 3, -80, 0, bearing=0.0)
-    middle = _unit(1, 4, 0, 0, bearing=0.0)
-    right = _unit(1, 5, 80, 0, bearing=0.0)
-    # Cover both outer flanks, and stand in front so our infantry is within 300 m.
-    cover_left = _unit(2, 3, -80 - (FLANK_OPEN_M - 10), 0)
-    cover_right = _unit(2, 4, 80 + (FLANK_OPEN_M - 10), 0)
-    in_front = _unit(2, 5, 0, 150)
-    found = opportunities(_state(cover_left, cover_right, in_front, left, middle, right), 2)
-    assert not any("flank" in line for line in found)
-    assert FLANK_NEAR_M == 300.0
+    clear_right = _unit(2, 3, 200.1, 0)
+    clear_left = _unit(2, 4, -200.1, 0)
+    found = opportunities(_state(clear_right, clear_left, enemy), 2)
+    assert not any("flank" in line and "open" in line for line in found)
+    assert not any("line_shift or detach" in line for line in found)
 
 
 def test_free_cavalry_on_and_off_just_past_the_limit() -> None:

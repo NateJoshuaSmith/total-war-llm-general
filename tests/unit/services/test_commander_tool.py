@@ -309,9 +309,10 @@ def test_menu_lists_every_action_except_camera() -> None:
     text = menu_text()
     headings = [line for line in text.splitlines() if line and not line.startswith(" ")]
     actions = _model_actions()
+    hidden = {"camera", "line_shift", "line_wheel", "detach", "rejoin"}
     assert "camera" in actions
     for action in actions:
-        if action == "camera":
+        if action in hidden:
             assert action not in headings
         else:
             assert action in headings
@@ -331,7 +332,10 @@ def test_menu_lists_every_action_except_camera() -> None:
             continue
         order = adapter.validate_json(raw)
         examples.append(order.action)
-    assert examples == [action for action in actions if action != "camera"] + ["assign", "intent"]
+    assert examples == [action for action in actions if action not in hidden] + [
+        "assign",
+        "intent",
+    ]
     assert ">= 1" in text
     assert "finite" in text
     assert "square_formation" in text

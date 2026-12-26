@@ -92,7 +92,7 @@ def test_ask_runs_print_mode_with_the_prompt_on_stdin() -> None:
     tools_at = cmd.index("--tools")
     assert cmd[tools_at + 1] == ""
     assert captured["input"] == "decide now"
-    assert captured["timeout"] == 40.0
+    assert captured["timeout"] == 30.0
     cwd = Path(str(captured["cwd"])).resolve()
     assert cwd != repo
     assert repo not in cwd.parents
@@ -109,7 +109,7 @@ def test_ask_runs_print_mode_with_the_prompt_on_stdin() -> None:
 
 def test_timeout_is_not_ok() -> None:
     def fake_run(cmd, **kwargs):
-        raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout", 40))
+        raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout", 30))
 
     client = ClaudeCliClient(["claude"], run=fake_run, clock=lambda: 0.0)
     reply = client.ask("decide now", model="haiku", system_prompt="playbook")
