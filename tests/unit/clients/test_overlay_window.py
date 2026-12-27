@@ -23,11 +23,11 @@ def test_font_picker_falls_back_when_palatino_linotype_is_missing() -> None:
     assert pick_font_family(("Palatino Linotype", "Georgia")) == "Palatino Linotype"
 
 
-def test_overlay_sits_on_the_left_below_the_menu() -> None:
+def test_overlay_sits_on_the_left_below_the_advisor_box() -> None:
     x, y, width, max_height = overlay_box((100, 40, 1920, 1080))
     assert width == OVERLAY_WIDTH == 340
     assert x == 100 + 16
-    assert y == 40 + 100
+    assert y == 40 + 260
     assert max_height == int(1080 * 0.4)
 
 
@@ -35,7 +35,7 @@ def test_overlay_menu_offset_and_height_cap_scale_with_client_height() -> None:
     x, y, width, max_height = overlay_box((0, 0, 1280, 720))
     assert width == OVERLAY_WIDTH
     assert x == 16
-    assert y == round(100 * 720 / 1080)
+    assert y == round(260 * 720 / 1080)
     assert max_height == int(720 * 0.4)
 
 
