@@ -13,7 +13,8 @@ from pathlib import Path
 WINDOW_CLASS = "Napoleon"
 OVERLAY_WIDTH = 340
 MARGIN = 16
-MENU_OFFSET_1080 = 100
+# Below the game's advisor box (it ends about 248 px down at 1080p).
+MENU_OFFSET_1080 = 260
 MAX_HEIGHT_FRACTION = 0.4
 PANEL_PADX = 12
 PANEL_PADY = 10
@@ -302,7 +303,7 @@ class OverlayWindow:
 def overlay_box(
     client: tuple[int, int, int, int] | None = None,
 ) -> tuple[int, int, int, int]:
-    """Left of the game client, below the Menu bar, or of the screen if the game is missing.
+    """Left of the game client, below the advisor box, or of the screen if the game is missing.
 
     The fourth value is the height cap (40 percent of the client height). Tk sizes
     the window to its content up to that cap.
