@@ -13,7 +13,7 @@ from pathlib import Path
 from tw_general.models.claude_cli import ClaudeCliResult
 
 DEFAULT_COMMAND = "claude"
-TIMEOUT_S = 40.0
+TIMEOUT_S = 30.0
 ENV_COMMAND = "TWLLM_CLAUDE_CMD"
 FALLBACK_CLI = Path(".local") / "bin" / "claude.exe"
 
@@ -86,15 +86,7 @@ class ClaudeCliClient:
         started = self._clock()
         try:
             with tempfile.TemporaryDirectory(prefix="twllm-claude-") as cwd:
-                completed = self._run(
-                    args,
-                    input=prompt,
-                    capture_output=True,
-                    text=True,
-                    timeout=self._timeout_s,
-                    check=False,
-                    cwd=cwd,
-                )
+                completed = self._run_cli(args, prompt, cwd)
         except subprocess.TimeoutExpired:
             return ClaudeCliResult(
                 ok=False,
@@ -120,6 +112,59 @@ class ClaudeCliClient:
                 error=detail,
             )
         return _from_stdout(stdout, seconds, completed.returncode)
+
+    def _run_cli(
+        self,
+        args: list[str],
+        prompt: str,
+        cwd: str,
+    ) -> subprocess.CompletedProcess[str]:
+        if self._run is not subprocess.run:
+            return self._run(
+                args,
+                input=prompt,
+                capture_output=True,
+                text=True,
+                timeout=self._timeout_s,
+                check=False,
+                cwd=cwd,
+            )
+        proc = subprocess.Popen(
+            args,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            cwd=cwd,
+        )
+        try:
+            stdout, stderr = proc.communicate(input=prompt, timeout=self._timeout_s)
+        except subprocess.TimeoutExpired:
+            _kill_process_tree(proc)
+            try:
+                proc.communicate(timeout=2)
+            except (subprocess.TimeoutExpired, OSError, ValueError):
+                pass
+            raise
+        return subprocess.CompletedProcess(args, proc.returncode or 0, stdout, stderr)
+
+
+def _kill_process_tree(proc: subprocess.Popen[str]) -> None:
+    """Stop the CLI and any child that would keep the pipes open."""
+    if proc.pid is None:
+        return
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+            capture_output=True,
+            check=False,
+        )
+    else:
+        proc.kill()
+    try:
+        proc.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        proc.kill()
 
 
 def _from_stdout(stdout: str, seconds: float, exit_code: int) -> ClaudeCliResult:

@@ -29,6 +29,7 @@ def auto_engage_orders(
     moved: Collection[int],
     *,
     owned: Collection[int] | None = None,
+    skip: Collection[int] = (),
 ) -> list[MoveIntent]:
     """Walk idle infantry to musket range of the nearest enemy.
 
@@ -45,6 +46,7 @@ def auto_engage_orders(
     square = set(squared)
     busy = set(moved)
     allowed = None if owned is None else set(owned)
+    held = set(skip)
     ours = [
         unit
         for unit in state.units
@@ -67,6 +69,7 @@ def auto_engage_orders(
         and not unit.shattered
         and unit.index not in square
         and unit.index not in busy
+        and unit.index not in held
         and (allowed is None or unit.index in allowed)
     ]
     candidates.sort(key=lambda unit: unit.index)

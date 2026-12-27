@@ -178,23 +178,21 @@ def test_line_advance_sends_one_group_move(tmp_path: Path, monkeypatch: pytest.M
     assert describe_staff(marked) == "The line advances 60 m"
 
 
-def test_line_shift_and_wheel_move_the_group(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_line_shift_and_wheel_are_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
     state, book = _row()
     decider = _decider(tmp_path, book)
     _form(tmp_path, decider, state)
     _drop(tmp_path, 5, [{"action": "line_shift", "dx": 80}])
     shifted = decider.decide(_state(*state.units, tick=5), "ignored")
-    group = _groups(shifted.orders)[0]
-    assert group.x == pytest.approx(80.0)
-    assert group.z == pytest.approx(200.0)
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    assert "flanking is off for now: the line fights as a group" in reasons
+    assert _groups(shifted.orders) == []
     _drop(tmp_path, 6, [{"action": "line_wheel", "end": "left", "angle": 30}])
     wheeled = decider.decide(_state(*state.units, tick=6), "ignored")
-    turned = _groups(wheeled.orders)[0]
-    assert turned.angle == pytest.approx(30.0)
-    assert turned.units == [3, 5, 6]
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    assert "flanking is off for now: the line fights as a group" in reasons
+    assert _groups(wheeled.orders) == []
 
 
 def test_line_attack_stands_off_and_follows_a_moving_target(
@@ -240,7 +238,9 @@ def test_squared_units_are_left_out_of_a_line_advance(
     assert 3 not in group.units
 
 
-def test_single_unit_orders_need_a_detach(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_single_unit_orders_are_refused_for_line_units(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
     state, book = _row()
     decider = _decider(tmp_path, book)
@@ -250,7 +250,7 @@ def test_single_unit_orders_need_a_detach(tmp_path: Path, monkeypatch: pytest.Mo
     assert not any(isinstance(order, MoveIntent) and order.unit == 5 for order in sent.orders)
     rejected = _result(tmp_path)["rejected"]
     assert isinstance(rejected, list)
-    assert rejected[0]["reason"] == "unit 5 is in the line: detach it first"
+    assert rejected[0]["reason"] == "flanking is off for now: the line fights as a group"
     _drop(
         tmp_path,
         6,
@@ -260,12 +260,10 @@ def test_single_unit_orders_need_a_detach(tmp_path: Path, monkeypatch: pytest.Mo
         ],
     )
     freed = decider.decide(_state(*state.units, tick=6), "ignored")
-    moved = next(
-        order for order in freed.orders if isinstance(order, MoveIntent) and order.unit == 5
-    )
-    assert moved.x == 10
-    assert _groups(freed.orders) == []
-    assert "detached: 5" in _report(tmp_path)
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    assert reasons.count("flanking is off for now: the line fights as a group") >= 1
+    assert not any(isinstance(order, MoveIntent) and order.unit == 5 for order in freed.orders)
+    assert "detached: 5" not in _report(tmp_path)
 
 
 def test_line_attack_accepts_guns_and_refuses_cavalry(
@@ -388,37 +386,21 @@ def test_line_attack_allows_a_gun_at_the_same_range_as_their_infantry(
     assert rejected == []
 
 
-def test_detach_alone_halts_the_unit_and_leaves_the_rest(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_detach_and_rejoin_are_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
     state, book = _row()
     decider = _decider(tmp_path, book)
     _form(tmp_path, decider, state)
     _drop(tmp_path, 5, [{"action": "detach", "unit": 5}])
     sent = decider.decide(_state(*state.units, tick=5), "ignored")
-    halted = [order for order in sent.orders if isinstance(order, HaltIntent) and order.unit == 5]
-    assert len(halted) == 1
-    assert _groups(sent.orders) == []
-    accepted = _result(tmp_path)["accepted"]
-    assert isinstance(accepted, list)
-    marked = next(item for item in accepted if isinstance(item, dict) and item.get("mark"))
-    assert marked["mark"] == "detach"
-    assert marked["unit"] == 5
-
-
-def test_rejoin_puts_the_unit_back_in_the_group(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("TWLLM_AUTO_ENGAGE", "0")
-    state, book = _row()
-    decider = _decider(tmp_path, book)
-    _form(tmp_path, decider, state)
-    _drop(tmp_path, 5, [{"action": "detach", "unit": 5}])
-    decider.decide(_state(*state.units, tick=5), "ignored")
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    assert "flanking is off for now: the line fights as a group" in reasons
+    assert not any(isinstance(order, HaltIntent) and order.unit == 5 for order in sent.orders)
     _drop(tmp_path, 6, [{"action": "rejoin", "unit": 5}])
-    sent = decider.decide(_state(*state.units, tick=6), "ignored")
-    assert _groups(sent.orders)[0].units == [3, 5, 6]
+    rejoined = decider.decide(_state(*state.units, tick=6), "ignored")
+    reasons = [item["reason"] for item in _result(tmp_path)["rejected"]]  # type: ignore[index]
+    assert "flanking is off for now: the line fights as a group" in reasons
+    assert _groups(rejoined.orders) == []
     assert "detached:" not in _report(tmp_path)
 
 

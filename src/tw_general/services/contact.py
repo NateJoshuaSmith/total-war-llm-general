@@ -19,7 +19,7 @@ from tw_general.services.line_order import (
 from tw_general.services.report import distance
 from tw_general.services.unit_abilities import AbilityBook
 
-CONTACT_M = 120.0
+CONTACT_M = 90.0
 REFORM_CLEAR_M = 150.0
 REFORM_WAIT_S = 20.0
 REFORM_SLOT_M = 30.0

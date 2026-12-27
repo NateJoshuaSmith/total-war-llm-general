@@ -2,6 +2,7 @@
 
 import json
 import re
+import threading
 import time
 from collections.abc import Callable
 from typing import Protocol
@@ -22,6 +23,7 @@ KEEP_DECISIONS = 2
 DEFAULT_EVERY_S = 20.0
 DEFAULT_MODEL = "haiku"
 WAIT_TIMEOUT_S = 120.0
+ASK_TIMEOUT_S = 35.0
 MAX_WAIT_TIMEOUTS = 3
 PLAN_MAX = 120
 _SEND_KEYS = frozenset({"request_id", "plan", "orders"})
@@ -55,6 +57,7 @@ class CommanderAuto:
         model: str = DEFAULT_MODEL,
         every_s: float = DEFAULT_EVERY_S,
         wait_timeout_s: float = WAIT_TIMEOUT_S,
+        ask_timeout_s: float = ASK_TIMEOUT_S,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         log: Callable[[str], None] | None = None,
@@ -65,6 +68,7 @@ class CommanderAuto:
         self._model = model
         self._every_s = float(every_s)
         self._wait_timeout_s = float(wait_timeout_s)
+        self._ask_timeout_s = float(ask_timeout_s)
         self._clock = clock
         self._sleep = sleep
         self._log = log if log is not None else (lambda _line: None)
@@ -147,7 +151,7 @@ class CommanderAuto:
         assert isinstance(request_id, int)
         system = self.system_prompt()
         prompt = self.user_prompt_for(payload)
-        reply = self._client.ask(prompt, model=self._model, system_prompt=system)
+        reply = self._ask(prompt, system)
         record: dict[str, object] = {
             "request_id": request_id,
             "model": self._model,
@@ -200,6 +204,43 @@ class CommanderAuto:
         record["sent"] = True
         self._write_log(record)
         self._log(text if text.endswith("\n") else text + "\n")
+
+    def _ask(self, prompt: str, system: str) -> ClaudeCliResult:
+        """Ask the client, and give up if it never returns."""
+        box: dict[str, ClaudeCliResult | Exception] = {}
+
+        def worker() -> None:
+            try:
+                box["reply"] = self._client.ask(prompt, model=self._model, system_prompt=system)
+            except Exception as exc:
+                box["error"] = exc
+
+        started = self._clock()
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+        thread.join(self._ask_timeout_s)
+        if thread.is_alive():
+            return ClaudeCliResult(
+                ok=False,
+                timed_out=True,
+                error="timeout",
+                seconds=self._clock() - started,
+            )
+        error = box.get("error")
+        if isinstance(error, Exception):
+            return ClaudeCliResult(
+                ok=False,
+                error=str(error) or "no reply",
+                seconds=self._clock() - started,
+            )
+        reply = box.get("reply")
+        if isinstance(reply, ClaudeCliResult):
+            return reply
+        return ClaudeCliResult(
+            ok=False,
+            error="no reply",
+            seconds=self._clock() - started,
+        )
 
     def _remember(self, raw: str) -> None:
         try:

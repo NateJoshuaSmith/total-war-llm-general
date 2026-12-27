@@ -1,23 +1,18 @@
 """Opportunity lines for the commander: at most three short openings."""
 
-import math
-
 from tw_general.models.battle_state import BattleState, Unit, UnitType
-from tw_general.services.report import distance, facing_side
+from tw_general.services.report import distance
 
 GUN_GUARD_M = 150.0
 GUN_LINE_SLACK_M = 100.0
 WAVER_FRACTION = 0.30
 WAVER_WINDOW_S = 60.0
-FLANK_OPEN_M = 200.0
-FLANK_NEAR_M = 300.0
 CAVALRY_FREE_M = 300.0
 MAX_OPPORTUNITIES = 3
 MAX_WHEN_SITUATION_LONG = 2
 LONG_SITUATION_CHARS = 90
 OPENING_CHARS = 56
 SCRIPT_TICK_S = 3.0
-_END_SLOP = 1e-6
 
 
 def opportunities_line(
@@ -47,9 +42,6 @@ def opportunities(
     found: list[str] = []
     found.extend(_unguarded_guns(ours, enemies))
     found.extend(_wavering(enemies, state.tick, history or []))
-    flank = _open_flank(ours, enemies)
-    if flank is not None:
-        found.append(flank)
     found.extend(_free_cavalry(ours, enemies))
     limit = MAX_OPPORTUNITIES
     if situation is not None and len(situation) >= LONG_SITUATION_CHARS:
@@ -127,71 +119,6 @@ def _wavering(
         percent = int(round(lost * 100))
         lines.append(f"{ident} wavering {percent}%: line_attack {ident}")
     return lines
-
-
-def _open_flank(ours: list[Unit], enemies: list[Unit]) -> str | None:
-    infantry = [unit for unit in enemies if unit.type is UnitType.inf and unit.bearing is not None]
-    if not infantry:
-        return None
-    our_inf = [unit for unit in ours if unit.type is UnitType.inf]
-    ends = _line_ends(infantry)
-    infantry.sort(key=lambda unit: (unit.alliance, unit.army, unit.index))
-    for unit in infantry:
-        sides = ends.get((unit.alliance, unit.army, unit.index))
-        if not sides:
-            continue
-        if not _any_within(unit, our_inf, FLANK_NEAR_M):
-            continue
-        for side in sides:
-            if _flank_open(unit, side, ours):
-                ident = _unit_id(unit)
-                return f"{side} flank {ident} open: line_shift or detach"
-    return None
-
-
-def _line_ends(infantry: list[Unit]) -> dict[tuple[int, int, int], tuple[str, ...]]:
-    """Leftmost and rightmost enemy infantry, across their facing.
-
-    A lone unit is both ends. A unit in the middle of the line is neither.
-    """
-    facing = _mean_bearing(infantry)
-    spots = [_across(unit, facing) for unit in infantry]
-    left_at = min(spots)
-    right_at = max(spots)
-    ends: dict[tuple[int, int, int], tuple[str, ...]] = {}
-    for unit, across in zip(infantry, spots, strict=True):
-        sides: list[str] = []
-        if abs(across - left_at) <= _END_SLOP:
-            sides.append("left")
-        if abs(across - right_at) <= _END_SLOP:
-            sides.append("right")
-        if sides:
-            ends[(unit.alliance, unit.army, unit.index)] = tuple(sides)
-    return ends
-
-
-def _mean_bearing(infantry: list[Unit]) -> float:
-    bearings = [unit.bearing for unit in infantry if unit.bearing is not None]
-    if not bearings:
-        return 0.0
-    return sum(bearings) / len(bearings)
-
-
-def _across(unit: Unit, facing: float) -> float:
-    """Position along the unit's right, so smaller is further left."""
-    rad = math.radians(facing)
-    return unit.x * math.cos(rad) - unit.z * math.sin(rad)
-
-
-def _flank_open(unit: Unit, side: str, ours: list[Unit]) -> bool:
-    assert unit.bearing is not None
-    for other in ours:
-        gap = distance(unit.x, unit.z, other.x, other.z)
-        if gap > FLANK_OPEN_M:
-            continue
-        if facing_side(unit.bearing, other.x - unit.x, other.z - unit.z) == side:
-            return False
-    return True
 
 
 def _free_cavalry(ours: list[Unit], enemies: list[Unit]) -> list[str]:

@@ -1,4 +1,5 @@
 import json
+import threading
 from pathlib import Path
 
 from tw_general.models.claude_cli import ClaudeCliResult
@@ -86,6 +87,8 @@ def _loop(
     wing: str | None = None,
     every_s: float = 20.0,
     playbook: Path | None = None,
+    ask_timeout_s: float = 30.0,
+    log: list[str] | None = None,
 ) -> tuple[CommanderAuto, Path]:
     folder = tmp_path / "commander"
     if wing is not None:
@@ -107,9 +110,10 @@ def _loop(
         client,
         every_s=every_s,
         wait_timeout_s=0.0,
+        ask_timeout_s=ask_timeout_s,
         clock=clock,
         sleep=clock.sleep,
-        log=lambda _line: None,
+        log=(lambda line: log.append(line)) if log is not None else (lambda _line: None),
     )
     return auto, folder
 
@@ -313,7 +317,7 @@ def test_garbage_timeout_and_nonzero_send_nothing(tmp_path: Path) -> None:
     client = _FakeClient(
         [
             _ok("I think we should hold"),
-            ClaudeCliResult(ok=False, timed_out=True, error="timeout", seconds=40.0),
+            ClaudeCliResult(ok=False, timed_out=True, error="timeout", seconds=30.0),
             ClaudeCliResult(ok=False, exit_code=2, error="exit 2", seconds=0.2),
         ]
     )
@@ -562,3 +566,55 @@ def test_usage_is_logged_when_the_cli_gives_it(tmp_path: Path) -> None:
     assert line["cache_creation_tokens"] == 20
     assert line["cost_usd"] == 0.01
     assert line["seconds"] == 5.0
+
+
+def test_a_hanging_client_times_out_and_the_loop_carries_on(tmp_path: Path) -> None:
+    clock = _Clock()
+    hang = threading.Event()
+    logs: list[str] = []
+
+    class _HangThenReply:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def ask(self, prompt: str, *, model: str, system_prompt: str) -> ClaudeCliResult:
+            del prompt, model, system_prompt
+            self.calls += 1
+            if self.calls == 1:
+                hang.wait()
+                return ClaudeCliResult(ok=False, error="late")
+            return _ok('{"plan": "hold", "orders": []}')
+
+    client = _HangThenReply()
+    auto, folder = _loop(
+        tmp_path,
+        client,  # type: ignore[arg-type]
+        clock,
+        every_s=0.0,
+        ask_timeout_s=0.2,
+        log=logs,
+    )
+
+    def on_wait() -> None:
+        if client.calls == 1:
+            _write_request(folder, 2)
+        elif client.calls >= 2:
+            _write_request(folder, 3, battle_over=True)
+
+    original_wait = auto._tool.wait
+
+    def wait(timeout: float) -> tuple[int, str]:
+        on_wait()
+        return original_wait(timeout)
+
+    auto._tool.wait = wait  # type: ignore[method-assign]
+    _write_request(folder, 1)
+    assert auto.run() == EXIT_BATTLE_OVER
+    hang.set()
+    lines = _log_lines(folder)
+    assert len(lines) == 2
+    assert lines[0]["sent"] is False
+    assert lines[0]["error"] == "timeout"
+    assert lines[1]["sent"] is True
+    assert any("timeout" in line for line in logs)
+    assert (folder / "decision.json").exists()
