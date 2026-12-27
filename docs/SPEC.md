@@ -345,6 +345,13 @@ python -m tw_general.controllers.test_run --battle showcase_march --decider comm
 python -m tw_general.controllers.commander auto --model haiku --every 10
 ```
 
+`showcase_square` is the clip for the square reflex. Two of our line infantry stand side by side, and one enemy dragoon unit starts about 250 m in front of them. `timeout_winner` is 0, so the clock favours us and the enemy AI has to charge. When the cavalry closes, the Lua reflex forms square without waiting for Claude, and takes the units out of square once the threat is gone.
+
+```
+python -m tw_general.controllers.test_run --battle showcase_square --decider commander --full-battle --max-minutes 4 --windowed --overlay
+python -m tw_general.controllers.commander auto --model haiku --every 10
+```
+
 ### What the battle file does in Napoleon
 
 Confirmed in game, 2026-12-18. Napoleon has no AI planner. `create_ai_unit_planner` is nil, so the script does not call it.
