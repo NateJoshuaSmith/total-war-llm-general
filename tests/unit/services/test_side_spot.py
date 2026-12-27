@@ -14,6 +14,7 @@ from tw_general.services.line_order import LineFront
 from tw_general.services.line_regroup import regroup_orders
 from tw_general.services.report import distance
 from tw_general.services.side_spot import (
+    FORWARD_MAX_M,
     LANE_M,
     SIDE_CLEAR_M,
     SIDE_REACH_M,
@@ -41,6 +42,7 @@ REPLAY = Path(__file__).resolve().parents[2] / "fixtures" / "replay" / "test9_si
 TICK_194 = Path(__file__).resolve().parents[2] / "fixtures" / "replay" / "test9_tick194.txt"
 TICK_150 = Path(__file__).resolve().parents[2] / "fixtures" / "replay" / "test9_tick150.txt"
 TICK_140 = Path(__file__).resolve().parents[2] / "fixtures" / "replay" / "test9_tick140.txt"
+TICK_147 = Path(__file__).resolve().parents[2] / "fixtures" / "replay" / "test9_tick147.txt"
 
 
 def _unit(
@@ -205,7 +207,7 @@ def test_a_spot_behind_a_fighting_unit_is_never_chosen() -> None:
 
 def test_no_side_spot_in_musket_range_walks_forward_in_lane() -> None:
     ours = [
-        _unit(2, 2, -175.0, 80.0),
+        _unit(2, 2, -175.0, 120.0),
         _unit(2, 4, -75.0, 200.0),
         _unit(2, 5, -25.0, 200.0),
     ]
@@ -372,6 +374,35 @@ def test_tick_150_units_3_to_6_hold_when_nothing_is_in_their_lane() -> None:
         assert pick.holding
         assert pick.spot is None
         assert pick.kind != "forward"
+
+
+def test_tick_147_unit_8_gets_no_forward_move() -> None:
+    state = parse_state(TICK_147.read_text(encoding="ascii"))
+    unit8 = next(unit for unit in state.units if unit.alliance == 1 and unit.index == 8)
+    assert unit8.x == pytest.approx(121.1, abs=0.1)
+    assert unit8.z == pytest.approx(237.0, abs=0.1)
+    front = LineFront()
+    ours = [
+        unit
+        for unit in state.units
+        if unit.alliance == 1 and unit.army == 1 and unit.type is UnitType.inf and unit.men > 0
+    ]
+    ordered = sorted(ours, key=lambda unit: (unit.x, unit.index))
+    front.form(
+        sum(unit.z for unit in ordered) / len(ordered),
+        0.0,
+        82.0,
+        [unit.index for unit in ordered],
+    )
+    front.angle = 181.0
+    orders, picks = side_spot_orders(state, 1, front, facing=181.0)
+    pick8 = next(pick for pick in picks if pick.unit == 8)
+    assert pick8.kind != "forward"
+    assert pick8.holding
+    assert pick8.spot is None
+    assert not any(order.unit == 8 for order in orders)
+    far = (117.8, 45.3)
+    assert distance(unit8.x, unit8.z, far[0], far[1]) > FORWARD_MAX_M
 
 
 def test_tick_140_unit_3_gets_no_forward_move() -> None:
