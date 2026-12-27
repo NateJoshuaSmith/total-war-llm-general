@@ -29,26 +29,14 @@
         },
         {
           "type": "Inf_Line_Austrian_German_Fusiliers",
-          "x": -150,
-          "z": 338,
+          "x": -60,
+          "z": 340,
           "experience": 0
         },
         {
           "type": "Inf_Line_Austrian_German_Fusiliers",
-          "x": -40,
-          "z": 362,
-          "experience": 0
-        },
-        {
-          "type": "Inf_Line_Austrian_German_Fusiliers",
-          "x": 55,
-          "z": 348,
-          "experience": 0
-        },
-        {
-          "type": "Inf_Line_Austrian_German_Fusiliers",
-          "x": 145,
-          "z": 355,
+          "x": 60,
+          "z": 360,
           "experience": 0
         }
       ]
@@ -77,25 +65,7 @@
         },
         {
           "type": "Inf_Line_French_Fusiliers",
-          "x": -120,
-          "z": 100,
-          "experience": 0
-        },
-        {
-          "type": "Inf_Line_French_Fusiliers",
-          "x": -40,
-          "z": 100,
-          "experience": 0
-        },
-        {
-          "type": "Inf_Line_French_Fusiliers",
-          "x": 40,
-          "z": 100,
-          "experience": 0
-        },
-        {
-          "type": "Inf_Line_French_Fusiliers",
-          "x": 120,
+          "x": 0,
           "z": 100,
           "experience": 0
         }
