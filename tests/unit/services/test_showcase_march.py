@@ -57,7 +57,8 @@ def test_showcase_march_loads_and_builds() -> None:
     our_z = [unit.z for unit in our_line]
     assert max(our_z) - min(our_z) >= 10
     assert all(abs(unit.z - 350) <= 20 for unit in our_line)
-    assert [unit.z for unit in their_line] == [-50, -50, -50, -50]
+    assert [unit.z for unit in their_line] == [100, 100, 100, 100]
+    assert 230 <= sum(our_z) / len(our_z) - 100 <= 270
     their_x = [unit.x for unit in their_line]
     assert their_x == sorted(their_x)
     gaps = [their_x[i + 1] - their_x[i] for i in range(len(their_x) - 1)]
