@@ -334,6 +334,17 @@ The game's own Custom Battle menu can't run our script, so we make our own battl
 - To play one, `user.script.txt` gets the line `game_startup_mode battle data/twllm_battles/<name>/<name>.xml;`. That file is UTF-16 LE with BOM and CRLF line endings. Every other line in it is kept, and a backup is made before the first change. Removing the line puts the game back to its normal menu.
 - Reference output: `tests/fixtures/battles/test1.xml`, the file that worked in game on 2026-11-01 (script renamed from `twllm_test` to `test1`).
 
+### Showcase clips
+
+`showcase_march` is a short staged battle for a portfolio clip. Claude commands the player. Four of our line infantry start a little spread and uneven, march out as one line, stop in front of four matching enemy line infantry, and fire. There is no cavalry or guns besides each side's general, kept well behind its own army. The enemy stands in a straight row in the middle of the field. `timeout_winner` is 1, so the clock favours the enemy, the AI holds, and waiting does not win. The overlay shows Claude's quoted plan and the line orders in plain words.
+
+Run it with the overlay on, and start the general beside it:
+
+```
+python -m tw_general.controllers.test_run --battle showcase_march --decider commander --full-battle --max-minutes 3 --windowed --overlay
+python -m tw_general.controllers.commander auto --model haiku
+```
+
 ### What the battle file does in Napoleon
 
 Confirmed in game, 2026-12-18. Napoleon has no AI planner. `create_ai_unit_planner` is nil, so the script does not call it.

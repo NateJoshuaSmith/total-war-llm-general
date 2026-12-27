@@ -216,7 +216,40 @@ def describe_order(order: object) -> str:
         action = "move"
     if action == "line":
         z = _number(order.get("z"))
-        return f"Line at z {z}" if z is not None else "Line"
+        return f"The line forms at z {z}" if z is not None else "The line forms"
+    if action == "line_advance":
+        distance = _number(order.get("distance"))
+        if distance is None:
+            return _with_running("The line advances", order)
+        return _with_running(f"The line advances {distance} m", order)
+    if action == "line_attack":
+        target = order.get("target_id") or order.get("target")
+        if isinstance(target, str) and target:
+            return _with_running(f"The line attacks {target}", order)
+        if isinstance(target, int) and not isinstance(target, bool):
+            return _with_running(f"The line attacks unit {target}", order)
+        return _with_running("The line attacks", order)
+    if action == "line_shift":
+        dx = _number(order.get("dx"))
+        if dx is None:
+            return _with_running("The line shifts", order)
+        return _with_running(f"The line shifts {dx} m", order)
+    if action == "line_wheel":
+        end = order.get("end")
+        angle = _number(order.get("angle"))
+        if isinstance(end, str) and angle is not None:
+            return _with_running(f"The line wheels {end} {angle} degrees", order)
+        return _with_running("The line wheels", order)
+    if action == "detach":
+        unit = order.get("unit")
+        if isinstance(unit, int) and not isinstance(unit, bool):
+            return f"Unit {unit}: leaves the line"
+        return "A unit leaves the line"
+    if action == "rejoin":
+        unit = order.get("unit")
+        if isinstance(unit, int) and not isinstance(unit, bool):
+            return f"Unit {unit}: rejoins the line"
+        return "A unit rejoins the line"
     if action == "group_move":
         units = order.get("units")
         x = _number(order.get("x"))

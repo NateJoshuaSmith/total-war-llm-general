@@ -378,6 +378,45 @@ def test_merged_orders_keep_the_last_five_across_decisions() -> None:
     assert "Staff actions" not in view.lines()
 
 
+def test_overlay_shows_quoted_plan_and_plain_line_orders() -> None:
+    text = "\n".join(
+        [
+            '{"kind": "decision", "plan": "March the line out and fire", "accepted": ['
+            '{"action": "group_move", "units": [2, 3, 4, 5], "x": 0.0, "z": 80.0, '
+            '"run": false, "mark": "line-advance", "distance": 60}'
+            '], "rejected": [], "seconds": 5}',
+        ]
+    )
+    view = format_decisions(text)
+    assert view.plan == "\u201cMarch the line out and fire\u201d"
+    assert view.signature == SIGNATURE
+    assert view.orders == ("The line advances 60 m",)
+    assert "line_advance" not in view.orders[0]
+    assert "group_move" not in view.orders[0]
+
+
+def test_plain_english_line_orders() -> None:
+    assert describe_order({"action": "line", "z": 190}) == "The line forms at z 190"
+    assert describe_order({"action": "line_advance", "distance": 60}) == "The line advances 60 m"
+    assert describe_order({"action": "line_advance"}) == "The line advances"
+    assert describe_order({"action": "line_attack", "target": 4}) == "The line attacks unit 4"
+    assert describe_order({"action": "line_shift", "dx": 40}) == "The line shifts 40 m"
+    assert describe_order({"action": "line_wheel", "end": "left", "angle": 15}) == (
+        "The line wheels left 15 degrees"
+    )
+    assert describe_order({"action": "detach", "unit": 3}) == "Unit 3: leaves the line"
+    assert describe_order({"action": "rejoin", "unit": 3}) == "Unit 3: rejoins the line"
+    refused = format_decisions(
+        '{"kind": "decision", "plan": "Advance", "accepted": [], "rejected": [{'
+        '"order": {"action": "line_advance", "distance": 60}, '
+        '"reason": "the line is fighting"'
+        '}], "seconds": 5}'
+    )
+    assert refused.rejected == (
+        "Refused by the staff: The line advances 60 m - the line is fighting",
+    )
+
+
 def test_wing_reflexes_are_left_out_of_claude_orders() -> None:
     text = "\n".join(
         [
