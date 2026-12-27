@@ -336,13 +336,13 @@ The game's own Custom Battle menu can't run our script, so we make our own battl
 
 ### Showcase clips
 
-`showcase_march` is a short staged battle for a portfolio clip. Claude commands the player. Four of our line infantry start a little spread and uneven, march out as one line, stop in front of four matching enemy line infantry, and fire. There is no cavalry or guns besides each side's general, kept well behind its own army. The enemy stands in a straight row in the middle of the field. `timeout_winner` is 1, so the clock favours the enemy, the AI holds, and waiting does not win. The overlay shows Claude's quoted plan and the line orders in plain words.
+`showcase_march` is a short staged battle for a portfolio clip. Claude commands the player. Two of our line infantry start a little uneven, march out as one line, stop in front of a single enemy line infantry unit of the same strength, and fire. There is no cavalry or guns besides each side's general, kept well behind its own army. The enemy unit stands about 250 m in front of our line, so the march and the firing fit in a short clip. `timeout_winner` is 1, so the clock favours the enemy, the AI holds, and waiting does not win. The overlay shows Claude's quoted plan and the line orders in plain words.
 
 Run it with the overlay on, and start the general beside it:
 
 ```
-python -m tw_general.controllers.test_run --battle showcase_march --decider commander --full-battle --max-minutes 3 --windowed --overlay
-python -m tw_general.controllers.commander auto --model haiku
+python -m tw_general.controllers.test_run --battle showcase_march --decider commander --full-battle --max-minutes 5 --windowed --overlay
+python -m tw_general.controllers.commander auto --model haiku --every 10
 ```
 
 ### What the battle file does in Napoleon

@@ -41,27 +41,24 @@ def test_showcase_march_loads_and_builds() -> None:
     assert battle.our_side == 0
     assert battle.our_alliance == 1
     assert battle.timeout_winner == 1
-    assert [len(side) for side in sides] == [5, 5]
+    assert [len(side) for side in sides] == [3, 2]
     ours, theirs = battle.sides
     assert ours.units[0].general is not None
     assert theirs.units[0].general is not None
     our_line = _line_units(ours)
     their_line = _line_units(theirs)
-    assert len(our_line) == 4
-    assert len(their_line) == 4
+    assert len(our_line) == 2
+    assert len(their_line) == 1
     assert {unit.type for unit in our_line} == {"Inf_Line_Austrian_German_Fusiliers"}
     assert {unit.type for unit in their_line} == {"Inf_Line_French_Fusiliers"}
-    assert [unit.experience for unit in our_line] == [unit.experience for unit in their_line]
+    assert {unit.experience for unit in our_line} == {unit.experience for unit in their_line}
     assert all(not unit.type.startswith(("Cav_", "Art_")) for unit in ours.units[1:])
     assert all(not unit.type.startswith(("Cav_", "Art_")) for unit in theirs.units[1:])
     our_z = [unit.z for unit in our_line]
     assert max(our_z) - min(our_z) >= 10
     assert all(abs(unit.z - 350) <= 20 for unit in our_line)
-    assert [unit.z for unit in their_line] == [-50, -50, -50, -50]
-    their_x = [unit.x for unit in their_line]
-    assert their_x == sorted(their_x)
-    gaps = [their_x[i + 1] - their_x[i] for i in range(len(their_x) - 1)]
-    assert max(gaps) - min(gaps) < 1e-6
+    assert [(unit.x, unit.z) for unit in their_line] == [(0, 100)]
+    assert 230 <= sum(our_z) / len(our_z) - 100 <= 270
     assert ours.units[0].z > max(our_z)
     assert theirs.units[0].z < min(unit.z for unit in their_line)
     for side in battle.sides:
